@@ -1,0 +1,64 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+image=refql-dev:16.2
+action=${1:-help}
+preset=${2:-debug}
+
+usage() {
+    echo 'Usage: ./dev image | shell | {configure|build|test|clean} [debug|release]'
+}
+
+case "$action" in
+    help|-h|--help) usage; exit 0 ;;
+    image) exec docker build -t "$image" . ;;
+    shell|configure|build|test|clean) ;;
+    *) usage >&2; exit 2 ;;
+esac
+case "$preset" in
+    debug|release) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker build -t "$image" .
+fi
+
+# Keep absolute paths valid for WSL diagnostics and GDB. Only the Docker
+# build tree is writable, and native CMake presets use a separate cache.
+prefix=docker/gcc-16.2
+output="$PWD/build/$prefix"
+mkdir -p "$output"
+set -- docker run --rm
+if [ "$action" = shell ]; then
+    set -- "$@" -it
+fi
+set -- "$@" --user "$(id -u):$(id -g)" -w "$PWD" \
+    -v "$PWD:$PWD:ro" -v "$output:$output" \
+    -e "REFQL_BUILD_PREFIX=$prefix/" "$image"
+
+if [ "$action" = shell ]; then
+    exec "$@" bash
+fi
+
+# Give WSL IntelliSense the matching C++ headers without installing GCC.
+if [ ! -d "$output/headers/target" ]; then
+    "$@" sh -ec '
+        headers="build/${REFQL_BUILD_PREFIX}headers"
+        mkdir -p "$headers"
+        cp -R "/usr/local/include/c++/$(g++ -dumpfullversion)/." "$headers/"
+        ln -s "$(g++ -dumpmachine)" "$headers/target"
+    '
+fi
+
+if [ "$action" = configure ] || [ ! -f "$output/$preset/build.ninja" ]; then
+    "$@" cmake --preset "$preset"
+fi
+case "$action" in
+    clean) "$@" cmake --build --preset "$preset" --target clean ;;
+    build|test) "$@" cmake --build --preset "$preset" ;;
+esac
+if [ "$action" = test ]; then
+    "$@" ctest --preset "$preset"
+fi

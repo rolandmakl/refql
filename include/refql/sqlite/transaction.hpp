@@ -1,0 +1,35 @@
+#pragma once
+
+#include <refql/error.hpp>
+#include <refql/refql.hpp>
+
+#include <memory>
+
+namespace refql::sqlite {
+
+namespace detail { struct connection_state; }
+
+class transaction
+{
+public:
+    REFQL_COPY_PROTECTOR(transaction);
+
+    transaction(transaction&&) noexcept = default;
+    transaction& operator=(transaction&&) = delete;
+    ~transaction() noexcept;
+
+    [[nodiscard]] bool active() const noexcept;
+    [[nodiscard]] result<void> commit();
+    [[nodiscard]] result<void> rollback();
+
+private:
+    std::shared_ptr<detail::connection_state> state_;
+
+    friend class connection;
+
+    explicit transaction(std::shared_ptr<detail::connection_state>) noexcept;
+
+    result<void> finish(const char* operation);
+};
+
+} // namespace refql::sqlite

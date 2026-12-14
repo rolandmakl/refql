@@ -1,0 +1,7 @@
+foreach(probe IN ITEMS field_visitor annotations expected)
+    add_executable(${probe} ${probe}.cpp)
+    target_compile_options(${probe} PRIVATE -std=c++26 -Wall -Wextra -Wpedantic)
+    add_test(NAME ${probe} COMMAND ${probe})
+endforeach()
+target_compile_options(field_visitor PRIVATE -freflection)
+target_compile_options(annotations PRIVATE -freflection)

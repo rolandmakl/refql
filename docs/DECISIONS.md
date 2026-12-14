@@ -1,0 +1,249 @@
+# refql — Architectural decisions and handoff context
+
+This log records the outcome of an earlier ChatGPT discussion, not a verbatim transcript. It distinguishes explicit owner intent from proposed design directions and unresolved implementation choices. Do not treat illustrative code as a compiler-verified contract.
+
+Status vocabulary:
+
+- **Established intent:** explicitly requested or endorsed by the project owner.
+- **Proposed baseline:** design suggested during discussion; use as a starting point, not an irrevocable decision.
+- **Open:** requires investigation or a later design choice.
+- **Superseded:** retained for history after a replacement decision is made.
+
+## D001 — Independent reusable library
+
+**Status:** Established intent.
+
+**Context:** The original project idea was a terminal email client supporting Gmail, Microsoft and other accounts. SQLite was proposed for local persistence and caches. The owner identified the SQL portion as a worthwhile independent project that could serve other SQLite or database-backed applications.
+
+**Decision:** Develop this as a separate library/project. The email client may consume it but must not define its architecture or introduce dependencies into it.
+
+**Consequences:** Domain models, synchronization logic, provider APIs, terminal UI, OAuth and mail-specific behavior stay outside this repository. Independent tests/examples and a public consumer interface matter.
+
+## D002 — Modern C++ as an explicit learning objective
+
+**Status:** Established intent.
+
+**Context:** The owner wants practical experience with C++20/23/26 for professional development and is willing to use experimental toolchains for a personal project. Prior work includes C++17 template-heavy serialization and embedded libraries.
+
+**Decision:** Treat modern language exploration as an important project objective alongside usefulness. Use C++26 static reflection to investigate automatic relational mapping.
+
+**Consequences:** An older-standard implementation or third-party ORM might deliver functionality sooner but would bypass the intended learning exercise. Experimental support must be verified; do not use macro registration as a silent substitute. Older C++ compatibility is not a goal at present.
+
+## D003 — SQLite first, other engines possible
+
+**Status:** Proposed baseline, consistent with the owner's interest in reusable SQLite or other database applications.
+
+**Decision:** Implement only SQLite initially. Distinguish reflection/relational metadata, mapping, SQL dialect, and native driver responsibilities. Consider PostgreSQL later as a practical test of these boundaries.
+
+**Alternatives considered:** SQLite-only ORM (simplest immediate implementation); a fully generic SQL engine abstraction from day one (broader but speculative).
+
+**Rationale:** Keep the initial scope practical while avoiding unnecessary coupling. Other engines differ in types, SQL syntax, locking, error behavior, connection handling and extensions; a universal lowest-common-denominator interface is not desired.
+
+## D004 — Three complementary abstraction levels
+
+**Status:** Proposed baseline.
+
+**Decision:** Offer raw SQL and RAII resources, reflection-based object mapping, and optional typed SQL expression construction. Do not force consumers into the highest abstraction layer.
+
+**Rationale:** Routine CRUD should require little boilerplate, but advanced queries and database-specific capabilities must remain accessible. The typed DSL is a valuable independent learning opportunity, not a requirement for using the library.
+
+**Consequences:** Design and test the lower layers before the upper layers. Typed SQL must have explicit execution and bound runtime values. Avoid hiding database behavior behind ordinary member access.
+
+## D005 — Static metadata, ordinary C++ entities
+
+**Status:** Proposed baseline.
+
+**Decision:** Use compile-time member inspection and reflection-visible annotations for relational metadata; avoid mandatory base classes, registration macros, and runtime reflection registries. Start with simple accessible named fields and add more complex object shapes only as needed.
+
+**Rationale:** This is the project's central exploration of C++26. Reflection discovers metadata at compile time; runtime objects still use conventional C++ storage and driver calls.
+
+**Consequences:** The pinned compiler must support the specific reflection operations used. Annotation vocabulary, exact syntax, supported type categories, diagnostics, and storage of compile-time metadata must be tested before being finalized.
+
+## D006 — Codecs separate from reflection
+
+**Status:** Proposed baseline.
+
+**Decision:** Use typed, extensible codecs for C++ to database representations. Reflection enumerates members and associates them with codecs rather than trying to infer every conversion from a member name or type.
+
+**Rationale:** Value conversion is useful without reflection and can be tested independently. Custom domain types should have explicit conversion contracts. SQLite's dynamic typing makes strict NULL/range/type handling important.
+
+**Open details:** Codec concept and customization mechanism, backend-specific representation, conversion policies, default chrono/enum representation and text/blob lifetimes.
+
+## D007 — Explicit resource and execution semantics
+
+**Status:** Proposed baseline.
+
+**Decision:** Use RAII for native resources, explicit transaction boundaries and execution. Prefer compile-time backend selection when static, with runtime polymorphism only if actually needed.
+
+**Rationale:** A C++ library should make ownership, failure, cost and lifetime understandable. Do not hide I/O in entity access, automatically load relationships, or introduce a global identity map. Use standard-library features where they fit rather than reproducing every embedded restriction.
+
+**Open details:** Error model (`std::expected` candidate), optional throwing APIs, connection/statement lifetime enforcement, row cursor design, threading and cancellation.
+
+## D008 — Schema generation is not migration
+
+**Status:** Proposed baseline.
+
+**Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support explicit stable SQL names and later schema validation/versioned migrations.
+
+**Rationale:** C++ entities and physical databases evolve independently. Some consumers use disposable caches; others persist irreplaceable drafts, user data or business records. The library cannot assume all data can be regenerated.
+
+**Consequences:** Destructive migrations and cache rebuilds require explicit application policy. Even `CREATE TABLE IF NOT EXISTS` does not validate schema compatibility.
+
+## D009 — Reproducible experimental toolchain
+
+**Status:** Established willingness to use experimental compilers; specific toolchain is a proposed baseline.
+
+**Decision:** Investigate a GCC 16-series compiler and its C++26 reflection support using a Docker-based CMake environment suitable for WSL. Verify actual capabilities before pinning compiler version and flags. A compatible alternative experimental compiler is acceptable if needed.
+
+**Rationale:** Reproducibility and feature probes are more reliable than assumptions about standard-mode support. The earlier discussion mentioned GCC 16.2 and `-std=c++26 -freflection`; these are candidates, not verified build results.
+
+**Consequences:** M0 records actual feature support for reflection, expansion statements and annotations. If support is missing, report and reconsider the relevant milestone rather than silently reverting to C++17 workarounds.
+
+## D010 — No blanket header-only requirement
+
+**Status:** Proposed baseline.
+
+**Decision:** Compile-time machinery naturally lives in templates/headers or eventually modules. Non-template driver wrappers may use compiled implementation files. CMake targets should reflect actual dependency boundaries.
+
+**Rationale:** Header-only delivery is not inherently advantageous for every component. Keep compile times, dependency exposure and usability in view.
+
+## D011 — Project identity: refql
+
+**Status:** Established intent (owner selected `refql`).
+
+**Decision:** Use `refql` as the project name and public C++ namespace; public headers use `include/refql/`. The name evokes reflection and querying without tying the project permanently to one C++ standard or database engine.
+
+**Consequences:** Replace the provisional `db` namespace in documentation and future examples. Individual API names, package/export conventions and licensing remain open. No name-availability or trademark checks have been performed.
+
+## D012 — Runtime operands and runtime query construction
+
+**Status:** Established requirement for runtime flexibility; hybrid builder architecture is a proposed baseline.
+
+**Context:** The owner specifically asked whether reflected `where` and `group_by` APIs support runtime values. The library must be usable by applications whose filters and grouping selections are not known until execution.
+
+**Decision:** Separate static field/type metadata, runtime operands, and runtime query shape. Typed expressions must accept ordinary runtime values and bind them safely. Support optional predicates and validated runtime field selection (including ordering and grouping). Static reflection is an enabling technology, not a requirement that every query be constant-evaluated.
+
+**Proposed implementation:** A typed expression path and a stable-type dynamic builder share relational metadata, field/operator semantics, codecs, dialect lowering and prepared statement execution. Static nodes can encode member identity/operator in their type and own runtime values in their object. Dynamic nodes may use type erasure, a structured AST or another justified representation; a `.dynamic()` conversion is optional. Runtime field choices resolve against generated ordinary descriptors, not runtime `std::meta::info` template arguments.
+
+**Alternatives considered:** Compile-time-only query builder (rejects ordinary runtime composition); raw SQL as the sole runtime escape hatch (inadequate for the intended typed query layer, although raw SQL remains supported); independent duplicated static/dynamic query engines (unnecessary unless evidence justifies divergence).
+
+**Consequences:** M6 is split into typed runtime operands and dynamic composition. Values are bound; identifiers are validated and quoted, never bound as values. Preserve compile-time validation wherever field and operand types are known; use runtime validation otherwise. Own operands by default and define deterministic parameter order and SQL-specific semantics. Compile-time SQL generation is optional rather than an absolute requirement.
+
+## D013 — Grouping and runtime-dependent result shapes
+
+**Status:** Proposed baseline supporting the owner's runtime grouping requirement.
+
+**Decision:** Support `GROUP BY` over compile-time fields and validated runtime-selected fields, with explicit grouping keys and aggregates/projections. A runtime grouping field may change the result key type; a stable typed projection is only valid if compatible with the selected field. Otherwise use an explicit variant/dynamic row or compile-time dispatch over known alternatives.
+
+**Rationale:** SQL grouping changes the meaning and often the shape of the result. Binding a column name as a value does not select that column, and selecting full entities without valid grouped projections can produce misleading or backend-dependent results.
+
+**Consequences:** Projection design in M7 precedes full grouping support in M8; grouping can move earlier once these prerequisites exist. Test static/dynamic equivalent results, NULL groups, differing key types, aggregate result types, identifier rejection and invalid projections. Exact grouping API, variant representation and support for HAVING and dialect-specific grouping remain open.
+
+## D014 — M0 toolchain verified (2026-12-14)
+
+**Status:** Accepted. Resolves the compiler choice in D009.
+
+Use the Dockerfile's digest-pinned official GCC 16.2.0 image with CMake, Ninja
+and CTest. The [M0 probes](../README.md#verified-m0-results) passed with
+`-std=c++26` and target-specific `-freflection`, including annotation extraction.
+This covers our immediate needs without a development compiler or changes to
+the host toolchain. Run the probes again before changing the compiler pin.
+The initial disposable build directory was superseded by D015.
+
+## D015 — Persistent container builds for VS Code and the terminal (2026-12-14)
+
+**Status:** Superseded by D016.
+
+Use the same [Dockerfile](../Dockerfile) and [CMake presets](../CMakePresets.json)
+in the former VS Code Dev Container and the
+[host helper](../dev). CMake, Ninja, GCC, CTest and GDB run together so compiler
+discovery, runtime libraries and debugger source paths agree. The project still
+uses standard CMake commands without depending on Docker for each compiler call.
+
+Mount the checkout at `/src` in both environments. Keep Debug and Release in
+separate Git-ignored build trees owned by the developer. This preserves incremental
+builds across container restarts. The cache uses absolute container paths, so
+native builds require a separate tree. See the [workflow](../README.md#building-and-testing).
+
+## D016 — VS Code in WSL with Docker tasks (2026-12-14)
+
+**Status:** Accepted. Supersedes D015.
+
+WSL CMake Tools and the Dev Container configured the same build directory
+using different absolute paths. The WSL compiler then rejected the C++26 flags.
+Run the [VS Code tasks](../.vscode/tasks.json) through [dev](../dev) from
+Linux or WSL. Disable automatic host configuration and keep the editor outside
+Docker. Use the C++ debug adapter's pipe transport for GDB in Docker.
+
+The helper mounts the project at its host path for diagnostics and breakpoints
+and sets `REFQL_BUILD_PREFIX` to isolate the Docker cache from native presets.
+The first build copies libstdc++ headers for editor navigation. Compiler checks
+still run inside the pinned GCC image. See the [workflow](../README.md#building-and-testing).
+
+## D017 — Native SQLite resource ownership and results (2026-12-14)
+
+**Status:** Accepted for M1. Implements D007 for SQLite.
+
+The compiled C++23 target `refql::sqlite` links the SQLite C library discovered by
+CMake. The Docker image uses Debian's SQLite development package. The driver
+has no dependency on reflection, which remains a requirement for automatic mapping.
+
+Move-only connections and statements plus a move-constructible transaction guard
+retain shared connection state. Borrowing the public connection object would
+couple validity to its address and lifetime. Instead, explicit close reports
+busy when dependents exist and destruction releases the last owner's native state.
+Transaction move assignment is deleted because replacing a live guard could
+discard a rollback failure. Both protector macros in
+[`protectors.hpp`](../include/refql/refql.hpp) take the class name to spell
+the deleted constructor and assignment operator. Internal native owners use both.
+
+A row holds a weak reference to statement state and a generation number.
+This costs one control block per statement and a weak lock per checked access,
+but detects stale rows without extending resource lifetimes. Extracted string
+and byte views remain borrowed. Bindings copy runtime data by default.
+
+Use `std::expected` for recoverable failures and an optional row for successful
+iteration. This separates failure from exhaustion and allows named operations
+to report cleanup failures that destructors cannot return. Primitive reads check
+storage classes before SQLite can coerce them. General conversions belong to M2.
+
+See the [driver contracts](SQLITE.md), [implementation](../src/sqlite/) and
+[integration tests](../tests/sqlite/).
+
+## Open design questions
+
+| Topic | Question / decision trigger |
+|---|---|
+| Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
+| Error model | D017 covers M1. How should codec and query errors extend the model? |
+| Native resource lifetime | D017 covers SQLite. How will lazy results in M7 retain their statement? |
+| Mapping | How should custom SQL projections map to fields: name, explicit positional contract, or both? |
+| Codecs | What customization mechanism and exact conversion policy should be public? |
+| Keys | Which generated-key, composite-key and affected-row semantics belong in initial CRUD? |
+| Annotations | What vocabulary and defaults give useful metadata without overdesign? |
+| Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |
+| Query API | Expression templates versus other representations, static/dynamic builder interface, operand ownership, and SQL NULL behavior. |
+| Dynamic query representation | AST, type erasure or structured buffers; how to share lowering and whether to support `.dynamic()`. |
+| Runtime field selection | Stable ID/name lookup, runtime value compatibility, supported operations and error reporting. |
+| Grouping / projections | Fixed compatible projection, variant/dynamic key or typed dispatch; aggregate types and grouping validation. |
+| Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
+| Migrations | How are schema versions, explicit migration operations, and transactional limits represented? |
+| Backend portability | Which shared contracts survive actual implementation against PostgreSQL? |
+| Distribution | Test framework, dependency strategy, CI, packaging and public API stability policy. |
+
+## Alternatives not to pursue by default
+
+- A complete SQL parser or database engine: outside project scope.
+- Conventional macros or manual field registration as the automatic-mapping foundation: conflicts with the reflection learning objective.
+- Replacing the project with an existing ORM: useful for comparison, not for implementing the intended core.
+- A universal abstraction before implementing a working SQLite vertical slice: postpones useful validation.
+- Automatic destructive schema changes: unsafe for durable application data.
+- Mandatory coroutine/async interface for synchronous SQLite operations: adds semantics that must be justified and implemented explicitly.
+
+## Decision log maintenance
+
+For each consequential future decision, append an entry containing ID, date if known, status, context, chosen approach, alternatives, rationale, and consequences. Link relevant tests or implementation when they exist. If a prior decision changes, mark it superseded and link to its replacement. Keep speculative ideas distinct from established owner requirements.
+
+## Initial Codex handoff
+
+Read `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `ROADMAP.md` and this file. Continue from the baseline above rather than repeating the entire design discussion. Start M0 with a compiler feature probe and reproducible minimal build. Explain the unfamiliar language mechanisms as they are introduced. Do not implement the entire ORM in one pass.

@@ -1,0 +1,212 @@
+# refql
+
+**A reflection-driven relational database library for modern C++.**
+
+Static reflection. Native types. Relational data.
+
+The project and public C++ namespace are named `refql`. The license and distribution conventions remain undecided.
+
+## Motivation
+
+refql is an independent, reusable modern C++ library for working with relational databases. It originated in the design of a terminal-based email client, which needs a local SQLite database for messages, accounts, synchronization state, drafts, and other cached information. The persistence component is valuable enough to develop as its own project, independent of email or any other application domain.
+
+The project has two equally important objectives:
+
+1. Produce a practical, maintainable database library that other C++ applications can consume.
+2. Develop hands-on proficiency with C++20, C++23, and particularly C++26, using real engineering problems rather than isolated language exercises.
+
+The educational objective is deliberate: implementing some mechanisms ourselves is desirable even where existing libraries provide comparable functionality. This does not imply reimplementing a database engine or avoiding mature infrastructure dependencies.
+
+## Vision
+
+Use C++26 static reflection to bridge ordinary C++ types and relational database schemas, providing automatic object mapping, annotation-driven schema generation, and optional type-safe SQL construction, including runtime query composition. Retain the ability to write SQL directly and make database interactions explicit.
+
+SQLite is the initial and only required backend. The design should allow future backends, such as PostgreSQL, without imposing a premature universal database abstraction. A second backend is a later architectural validation exercise, not a prerequisite for the first useful release.
+
+## Available now
+
+M1 provides a compiled C++23 SQLite driver. Link `refql::sqlite` and include
+`<refql/sqlite.hpp>` for explicit connections, prepared statements, checked
+row access and transactions. See the [working example and API contracts](docs/SQLITE.md).
+The C++26 reflection experiments remain in [tests/cpp](tests/cpp/).
+
+## Intended experience
+
+The examples below communicate the desired direction. They are **proposed API sketches, not implemented or compiler-verified interfaces**. Naming, error handling, annotation syntax, and return types may evolve as the design is tested.
+
+```cpp
+struct [[=refql::table{"users"}]] User
+{
+    [[=refql::primary_key{}]]
+    std::int64_t id;
+
+    [[=refql::unique{}]]
+    std::string email;
+
+    std::string name;
+    std::optional<int> age;
+    std::chrono::sys_seconds created_at;
+};
+```
+
+A database can be used through three complementary abstraction levels:
+
+### 1. Explicit SQL and RAII resources
+
+```cpp
+auto stmt = database.prepare("SELECT name FROM users WHERE id = ?");
+// Bind parameters and step through results explicitly.
+```
+
+### 2. Reflected object mapping and CRUD
+
+```cpp
+database.create_table<User>();
+database.insert(user);
+auto found = database.find<User>(42);
+auto users = database.query<User>(
+    "SELECT id, email, name, age, created_at FROM users WHERE age >= ?", 18);
+```
+
+### 3. Optional type-safe query construction
+
+```cpp
+int minimum_age = get_minimum_age(); // runtime input
+
+auto users = database.select<User>()
+    .where(refql::field<^^User::age> >= minimum_age &&
+           refql::field<^^User::name> != "John")
+    .order_by<^^User::created_at>(refql::descending)
+    .limit(10)
+    .execute();
+```
+
+The compiler should understand the types and ownership of reflected fields. Runtime values should be passed as bound SQL parameters, not interpolated into SQL strings. The query's type may encode its structure; the query object holds runtime operands.
+
+#### Dynamic composition within the query layer
+
+Applications must also be able to construct queries from optional filters and runtime-selected grouping or sorting fields. This is another mode of the third abstraction level, not a separate mandatory persistence API.
+
+```cpp
+auto query = database.dynamic_select<User>();
+
+if (minimum_age_filter)
+    query.where(refql::field<^^User::age> >= *minimum_age_filter);
+
+if (name_filter)
+    query.where(refql::field<^^User::name> == *name_filter);
+
+query.order_by<^^User::created_at>(refql::descending);
+auto users = query.execute();
+```
+
+A runtime field selector should resolve a name or stable column ID against reflected persisted-field metadata, rather than accepting arbitrary SQL. For example, a grouping query could have a fixed result shape (a nullable integer age and a count), or return a documented variant/dynamic key if the grouping field is chosen at runtime. `GROUP BY` must not simply return full entities with arbitrary non-grouped columns.
+
+Static and dynamic queries should share field metadata, expression semantics, codecs, dialect rules and prepared-statement execution. Separate builders and an optional `.dynamic()` transition are proposed API directions, not settled implementation requirements.
+
+## Design principles
+
+- Use compile-time information wherever available without restricting runtime decisions: values, conditional predicates, sorting and grouping must not require compile-time inputs.
+- Static reflection is a foundational feature, not an optional optimization or a macro-based substitute.
+- Persisted entities should not require a base class, registration macros, or a runtime metadata registry.
+- C++ types describe object mapping; they do not automatically replace the live database schema or its migration history.
+- Keep resource ownership, execution, transactions, error handling, and expensive operations visible.
+- Provide raw SQL as a first-class escape hatch at every relevant abstraction level.
+- Prefer compile-time polymorphism when the choice is genuinely static; use runtime polymorphism only when it solves a real problem.
+- Avoid needless allocations, intermediate representations, and hidden database operations. Measure before claiming performance advantages.
+- Keep backend-specific functionality accessible instead of reducing every database to the lowest common denominator.
+- Build the smallest working vertical slice first, then grow from concrete requirements.
+
+## Technology direction
+
+- C++26 (including C++20 and C++23 facilities where appropriate).
+- GCC 16.2.0 with `-std=c++26` and `-freflection` for reflection targets.
+- CMake, SQLite's native C API, automated tests, and a Docker-based Linux development environment usable from WSL.
+- Templates/headers for compile-time machinery; compiled implementation files are welcome for non-template resource wrappers.
+
+C++ modules, asynchronous database access, sender/receiver execution, and additional database engines are potential learning opportunities, not baseline requirements. Compiler and standard-library support must be checked independently for each feature.
+
+## Scope
+
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, and eventually typed queries, dynamic composition, runtime field selection and grouping. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+
+Out of scope for the initial library: implementing a SQL engine, email functionality, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every SQL dialect.
+
+## Documentation
+
+- [AGENTS.md](AGENTS.md): instructions for Codex and other coding agents.
+- [ARCHITECTURE.md](ARCHITECTURE.md): component boundaries and proposed technical contracts.
+- [ROADMAP.md](ROADMAP.md): incremental implementation and acceptance criteria.
+- [docs/DECISIONS.md](docs/DECISIONS.md): established project intent, proposed decisions, rationale, and unresolved questions.
+
+## Building and testing
+
+The Dockerfile installs SQLite development files alongside the pinned GCC
+toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
+need SQLite headers and the library discoverable by CMake. Setting
+`BUILD_TESTING=OFF` builds just the driver.
+
+### CLion
+
+Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
+CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
+`BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
+test targets under `tests/sqlite` to exercise the driver.
+
+
+### VS Code on Linux or WSL
+
+Open this checkout directly in Linux or WSL with Docker running (`code .`).
+If moving from the old Dev Container, open the repository in a WSL window.
+Use **Developer: Reload Window** if it was already open. The C/C++ extension
+(`ms-vscode.cpptools`) runs in WSL. GCC, CMake, Ninja, CTest and GDB run in
+short-lived Docker containers. The Dev Containers extension is optional.
+
+| Action | VS Code | Terminal |
+|---|---|---|
+| Build Debug | **Ctrl+Shift+B** | `./dev build` |
+| Build and test Debug | **Tasks: Run Test Task** → **refql: test** | `./dev test` |
+| Build and test Release | **Tasks: Run Task** → **refql: test release** | `./dev test release` |
+| Reconfigure Debug | **Tasks: Run Task** → **refql: configure** | `./dev configure` |
+| Clean Debug targets | **Tasks: Run Task** → **refql: clean** | `./dev clean` |
+
+Use the **refql** tasks for this project. The CMake Tools extension's own build
+button invokes the host compiler. Automatic host configuration is disabled in this
+workspace. To debug, set a breakpoint in `tests/field_visitor.cpp`, press **F5**,
+choose **refql (Docker GDB)** and select `field_visitor`.
+
+The first build creates the Docker image if missing and copies the matching
+libstdc++ headers into the ignored build directory for editor navigation.
+IntelliSense may flag experimental reflection syntax that GCC accepts.
+Use the build output to check compiler diagnostics.
+
+### Docker workflow
+
+Run `./dev image` after Dockerfile changes. Use `./dev shell` to run the underlying
+commands interactively in the toolchain image.
+
+```sh
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug -V
+```
+
+The helper mounts the source tree read-only at the same absolute path as on
+the host. Only `build/docker/gcc-16.2/` is writable in the checkout. Its
+`debug/` and `release/` caches persist across runs. Native presets use
+`build/debug/` and `build/release/` instead. The old `build/gcc-16.2/`
+directory is unused. No host compiler installation is required.
+
+### Verified M0 results
+
+All three tests passed on Linux amd64 with GCC 16.2.0 and its bundled libstdc++,
+CMake/CTest 3.31.6 and Ninja 1.12.1. The Dockerfile pins the compiler image by
+digest. Debian package versions for CMake and Ninja may change on a fresh build.
+
+| Probe | Verified behavior | Observed feature macros |
+|---|---|---|
+| [Field visitor](tests/field_visitor.cpp) | Enumerate members, retain metadata with `std::define_static_array`, expand in order, read names and mutate an integer and a string via splicing | `__cpp_impl_reflection=202603`, `__cpp_expansion_statements=202506` |
+| [Annotations](tests/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
+| [Standard library](tests/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
+
+M1 was tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
