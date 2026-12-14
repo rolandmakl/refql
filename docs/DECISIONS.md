@@ -194,7 +194,7 @@ couple validity to its address and lifetime. Instead, explicit close reports
 busy when dependents exist and destruction releases the last owner's native state.
 Transaction move assignment is deleted because replacing a live guard could
 discard a rollback failure. Both protector macros in
-[`protectors.hpp`](../include/refql/refql.hpp) take the class name to spell
+[`refql.hpp`](../include/refql/refql.hpp) take the class name to spell
 the deleted constructor and assignment operator. Internal native owners use both.
 
 A row holds a weak reference to statement state and a generation number.
@@ -210,15 +210,39 @@ storage classes before SQLite can coerce them. General conversions belong to M2.
 See the [driver contracts](SQLITE.md), [implementation](../src/sqlite/) and
 [integration tests](../tests/sqlite/).
 
+## D018 — Checked, owning SQLite codecs (2026-12-14)
+
+**Status:** Accepted for M2. Resolves D006 for the SQLite backend.
+
+Specialize `refql::sqlite::codec<T>` and use the constrained free functions
+`bind_value` and `read_value<T>`. Keep the customization point backend-specific
+while only SQLite is implemented. Storage classes and integer limits are
+SQLite contracts. This lets the codec reuse prepared statements and checked
+row access directly, without a common intermediate variant or entity metadata.
+The M1 primitive API remains available for explicitly borrowed reads.
+
+The C++20 `codable` concept checks the interface. Runtime checks enforce range,
+exact float conversion, finite values, 0/1 booleans and non-NULL storage types.
+Strict narrowing can reject a decimal stored as double when read as float.
+Choose double for those values. String and BLOB reads own their data, at the
+cost of copying it while the row is valid. Only one optional layer is supported
+because SQL NULL cannot distinguish nested missing values. Use explicit
+representations for domain types to keep storage stable across source edits.
+
+Codec validation reports `SQLITE_MISMATCH` with operation `codec`. M1 errors
+retain their original diagnostics. See the [contract](CODECS.md),
+[boundary tests](../tests/sqlite/codec.cpp) and
+[custom enum example](../tests/sqlite/custom_codec.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
 |---|---|
 | Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
-| Error model | D017 covers M1. How should codec and query errors extend the model? |
+| Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
 | Native resource lifetime | D017 covers SQLite. How will lazy results in M7 retain their statement? |
 | Mapping | How should custom SQL projections map to fields: name, explicit positional contract, or both? |
-| Codecs | What customization mechanism and exact conversion policy should be public? |
+| Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
 | Keys | Which generated-key, composite-key and affected-row semantics belong in initial CRUD? |
 | Annotations | What vocabulary and defaults give useful metadata without overdesign? |
 | Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |

@@ -1,3 +1,5 @@
+#include <refql/sqlite/codec.hpp>
+
 #include "state.hpp"
 
 namespace refql::sqlite::detail {
@@ -28,3 +30,17 @@ result<void> check(sqlite3* db, int code, const char* operation)
 }
 
 } // namespace refql::sqlite::detail
+
+namespace refql::sqlite {
+
+std::unexpected<error> codec_error(std::string message)
+{
+    return std::unexpected(error{
+        .code = SQLITE_MISMATCH,
+        .extended_code = SQLITE_MISMATCH,
+        .message = std::move(message),
+        .operation = "codec"
+    });
+}
+
+} // namespace refql::sqlite

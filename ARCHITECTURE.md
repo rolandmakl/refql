@@ -88,17 +88,21 @@ Compile-time descriptors must not hold references into ephemeral constant-evalua
 
 ## 5. Codecs and representation
 
-Keep type conversion distinct from member discovery. A codec customization point (provisional `refql::codec<T>` or backend-aware equivalent) should describe supported representation and binding/reading behavior, with clear null, range, and lifetime semantics.
+Keep type conversion distinct from member discovery. M2 implements [SQLite value codecs](docs/CODECS.md) through
+`refql::sqlite::codec<T>`. The `codable<T>` concept checks the declared storage class,
+binding and reading operations. Each non-NULL value maps to a single SQLite storage
+class. The optional specialization adds NULL handling. The table summarizes the
+initial mapping, with the linked contracts governing conversion and ownership.
 
 | C++ type | Initial SQLite representation | Notes |
 |---|---|---|
-| Signed integers, within range | INTEGER | SQLite integer range is signed 64-bit |
-| `bool` | INTEGER | Encode as 0/1; define strict decoding |
-| `float`, `double` | REAL | Define handling of precision loss and non-finite values |
-| `std::string` | TEXT | Preserve length; define text encoding contract |
+| Signed and unsigned integers, within range | INTEGER | SQLite integer range is signed 64-bit |
+| `bool` | INTEGER | Require 0 or 1 |
+| `float`, `double` | REAL | Finite values, exact conversion only |
+| `std::string` | TEXT | Sized UTF-8, including embedded NUL |
 | Byte buffers | BLOB | Distinguish empty BLOB from NULL |
 | `std::optional<T>` | T or NULL | SQL NULL is not a default value |
-| `std::chrono::sys_seconds` | INTEGER | Document epoch/unit and precision |
+| `std::chrono::sys_seconds` | INTEGER | Whole Unix seconds |
 | Enums / strong types | Explicit codec | Do not assume representation is stable |
 
 SQLite storage classes and column affinities are not the same as a statically enforced C++ type system. Use checked conversions, test mismatches and overflow, and consider STRICT tables where useful without making them a hidden assumption.

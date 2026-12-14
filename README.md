@@ -28,7 +28,8 @@ SQLite is the initial and only required backend. The design should allow future 
 M1 provides a compiled C++23 SQLite driver. Link `refql::sqlite` and include
 `<refql/sqlite.hpp>` for explicit connections, prepared statements, checked
 row access and transactions. See the [working example and API contracts](docs/SQLITE.md).
-The C++26 reflection experiments remain in [tests/cpp](tests/cpp/).
+M2 adds [checked SQLite value codecs](docs/CODECS.md) for binding and reading
+owning values, optional fields and custom types. The C++26 reflection experiments remain in [tests/cpp](tests/cpp/).
 
 ## Intended experience
 
@@ -172,7 +173,7 @@ short-lived Docker containers. The Dev Containers extension is optional.
 
 Use the **refql** tasks for this project. The CMake Tools extension's own build
 button invokes the host compiler. Automatic host configuration is disabled in this
-workspace. To debug, set a breakpoint in `tests/field_visitor.cpp`, press **F5**,
+workspace. To debug, set a breakpoint in `tests/cpp/field_visitor.cpp`, press **F5**,
 choose **refql (Docker GDB)** and select `field_visitor`.
 
 The first build creates the Docker image if missing and copies the matching
@@ -205,8 +206,8 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 
 | Probe | Verified behavior | Observed feature macros |
 |---|---|---|
-| [Field visitor](tests/field_visitor.cpp) | Enumerate members, retain metadata with `std::define_static_array`, expand in order, read names and mutate an integer and a string via splicing | `__cpp_impl_reflection=202603`, `__cpp_expansion_statements=202506` |
-| [Annotations](tests/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
-| [Standard library](tests/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
+| [Field visitor](tests/cpp/field_visitor.cpp) | Enumerate members, retain metadata with `std::define_static_array`, expand in order, read names and mutate an integer and a string via splicing | `__cpp_impl_reflection=202603`, `__cpp_expansion_statements=202506` |
+| [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
+| [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 
-M1 was tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 and M2 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

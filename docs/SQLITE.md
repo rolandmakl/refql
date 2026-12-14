@@ -3,6 +3,8 @@
 Include `<refql/sqlite.hpp>` and link the CMake target `refql::sqlite`.
 The driver uses C++23 and the SQLite C library. It has no reflection dependency.
 
+See [M2 value codecs](CODECS.md) for typed binding and owning reads.
+
 ## A prepared statement and a transaction
 
 ```cpp
@@ -85,7 +87,7 @@ types. The SQL itself is checked by SQLite when prepared and executed.
   Wrapper validation uses SQLite codes such as `SQLITE_RANGE` and
   `SQLITE_MISMATCH`. Native diagnostics may include data from SQL. C++
   allocation failures may throw. There are no automatic application retries.
-- `native_handle()` returns a borrowed pointer. Include `<sqlite3.h>` to use
+- `handle()` returns a borrowed pointer. Include `<sqlite3.h>` to use
   it. Never close or finalize managed handles, change the wrapper's execution
   state, or invalidate live views through native calls.
 

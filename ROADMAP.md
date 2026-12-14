@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 and M1 are complete. M2 is next. This is a proposed sequence, not a schedule or an implementation commitment. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M2 are complete. M3 is next. This is a proposed sequence, not a schedule or an implementation commitment. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -147,7 +147,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 |---|---|
 | M0 — Toolchain | Complete ([verified probes](README.md#building-and-testing)) |
 | M1 — RAII | Complete ([driver](docs/SQLITE.md), [tests](tests/sqlite/)) |
-| M2 — Codecs | Pending |
+| M2 — Codecs | Complete ([contract](docs/CODECS.md), [tests](tests/sqlite/codec.cpp)) |
 | M3 — Reflection mapping | Pending |
 | M4 — Schema | Pending |
 | M5 — CRUD | Pending |
