@@ -65,7 +65,13 @@ The query builder should not make I/O implicit; `.execute()` or an equivalent ex
 
 ## 4. Reflection and entity metadata
 
-Start with ordinary accessible, named, non-static data members of simple record types. C++26 static reflection and expansion statements provide heterogeneous member iteration. Evaluate `^^T`, member enumeration, member splicing, and annotations with actual compiler probes in M0. Do not assume illustrative syntax in older discussion is correct for the pinned implementation.
+M3 implements the [record descriptor and visitor](include/refql/reflection/record.hpp)
+in the SQLite-independent `refql::reflection` target. A static member sequence
+supports compile-time expansion and a separate array exposes names at runtime.
+The shape check inspects all non-static data members and rejects records with
+inaccessible fields to avoid accidental partial mappings. Inheritance and
+bit-fields are excluded. The [M3 contract](docs/MAPPING.md) covers the supported
+record subset. Table names, constraints and annotation policies remain M4 work.
 
 A reflected entity should conceptually yield:
 
@@ -109,7 +115,11 @@ SQLite storage classes and column affinities are not the same as a statically en
 
 The SQLite driver should expose value binding and row reading primitives, while mapping composes them into entity operations. Do not make a backend-neutral variant representation mandatory if direct typed binding is sufficient; revisit this when a second backend demonstrates the need.
 
-For generated SQL, descriptor order can define both column order and parameter order. For user-written SQL, never assume `SELECT *` order is compatible: establish either explicit named-column mapping or a clearly documented positional projection contract with validation. Test missing, duplicate, reordered, and incompatible result columns. Default-construct-and-assign is acceptable for the first record subset; support for non-default-constructible types can be a later design choice.
+M3 binds one anonymous parameter per field in declaration order. It reads
+hand-written SQL by exact column name, checking the complete projection before
+default construction and field assignment. Missing and duplicate names are
+errors even when a field is optional. The mapper delegates each value to its
+codec. See [D019](docs/DECISIONS.md#d019--reflected-record-mapping-2026-12-14).
 
 ## 6. RAII, errors, and lifetimes
 
@@ -125,7 +135,7 @@ specifies the detailed ownership, threading, error and invalidation contracts.
   and generation. Extracted text and byte views borrow the current row.
 - `refql::result<T>` carries either a value or an owning error. Stepping returns
   an optional row on success. Explicit cleanup reports errors. Destructors never throw.
-- Future mapping should produce owning records by default and distinguish a
+- M3 returns owning records. Future lookup operations should distinguish a
   successful lookup with no matching row from failure. Error categories beyond
   the native driver and throwing convenience APIs remain open.
 

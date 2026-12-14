@@ -29,7 +29,14 @@ M1 provides a compiled C++23 SQLite driver. Link `refql::sqlite` and include
 `<refql/sqlite.hpp>` for explicit connections, prepared statements, checked
 row access and transactions. See the [working example and API contracts](docs/SQLITE.md).
 M2 adds [checked SQLite value codecs](docs/CODECS.md) for binding and reading
-owning values, optional fields and custom types. The C++26 reflection experiments remain in [tests/cpp](tests/cpp/).
+owning values, optional fields and custom types.
+
+M3 adds [reflected record mapping](docs/MAPPING.md). Link `refql::sqlite_mapping`
+and include `<refql/sqlite/mapping.hpp>` to bind a record to a prepared statement
+and read an owning record from a row. Bind parameters follow declaration order.
+Result columns match member names, so SQL aliases and reordered projections work.
+For member visitation alone, use `refql::reflection` and
+`<refql/reflection/record.hpp>`.
 
 ## Intended experience
 
@@ -152,7 +159,7 @@ need SQLite headers and the library discoverable by CMake. Setting
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver.
+test targets under `tests/sqlite` to exercise the driver and `tests/mapping` for reflection and record mapping.
 
 
 ### VS Code on Linux or WSL
@@ -210,4 +217,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 
-M1 and M2 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M3 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
