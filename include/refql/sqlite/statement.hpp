@@ -1,0 +1,59 @@
+#pragma once
+
+#include <refql/refql.hpp>
+#include <refql/sqlite/row_view.hpp>
+
+#include <concepts>
+#include <limits>
+#include <optional>
+#include <utility>
+
+namespace refql::sqlite {
+
+class statement
+{
+public:
+    REFQL_COPY_PROTECTOR(statement);
+    REFQL_MOVE_DEFAULT(statement);
+
+    // One-based parameters. SQLite copies text and blob data before returning.
+    [[nodiscard]] result<void> bind(int index, std::nullptr_t);
+    [[nodiscard]] result<void> bind(int index, std::int64_t value);
+    [[nodiscard]] result<void> bind(int index, double value);
+    [[nodiscard]] result<void> bind(int index, const char* value);
+    [[nodiscard]] result<void> bind(int index, std::string_view value);
+    [[nodiscard]] result<void> bind(int index, std::span<const std::byte> value);
+
+    template<std::integral T>
+    [[nodiscard]] result<void> bind(int index, T value)
+    {
+        if constexpr (std::numeric_limits<T>::digits > std::numeric_limits<std::int64_t>::digits) {
+            if (!std::in_range<std::int64_t>(value))
+                return integer_overflow();
+        }
+        return bind(index, static_cast<std::int64_t>(value));
+    }
+
+    // An empty optional means completion. Call reset() before another execution.
+    [[nodiscard]] result<std::optional<row_view>> step();
+    [[nodiscard]] result<void> execute(); // Only statements without result columns.
+    [[nodiscard]] result<void> reset();   // Retains bound values.
+    [[nodiscard]] result<void> clear_bindings();
+    [[nodiscard]] result<void> finalize();
+    [[nodiscard]] sqlite3_stmt* handle() const noexcept;
+
+private:
+    std::shared_ptr<detail::statement_state> state_;
+
+    static result<void> integer_overflow();
+
+    friend class connection;
+
+    explicit statement(std::shared_ptr<detail::statement_state> state)
+        : state_(std::move(state))
+    { }
+
+    result<void> check_binding(int index) const;
+};
+
+} // namespace refql::sqlite

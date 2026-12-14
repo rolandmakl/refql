@@ -1,0 +1,57 @@
+#pragma once
+
+#include <refql/error.hpp>
+#include <refql/refql.hpp>
+
+#include <sqlite3.h>
+
+#include <cstdint>
+#include <memory>
+#include <utility>
+
+namespace refql::sqlite::detail {
+
+struct connection_state
+{
+    REFQL_COPY_PROTECTOR(connection_state);
+    REFQL_MOVE_PROTECTOR(connection_state);
+    connection_state() = default;
+    ~connection_state() noexcept
+    {
+        if (db)
+            sqlite3_close_v2(db);
+    }
+
+    sqlite3* db = nullptr;
+    bool has_guard = false;
+};
+
+enum class phase
+{
+    ready,
+    row,
+    finished,
+};
+
+struct statement_state
+{
+    REFQL_COPY_PROTECTOR(statement_state);
+    REFQL_MOVE_PROTECTOR(statement_state);
+
+    explicit statement_state(std::shared_ptr<connection_state> owner)
+        : connection(std::move(owner))
+    { }
+
+    ~statement_state() noexcept { sqlite3_finalize(stmt); }
+
+    std::shared_ptr<connection_state> connection;
+    sqlite3_stmt* stmt = nullptr;
+    phase status = phase::ready;
+    std::uint64_t generation = 0;
+};
+
+std::unexpected<error> failure(int code, const char* operation, const char* message);
+std::unexpected<error> native_error(sqlite3* db, int code, const char* operation);
+result<void> check(sqlite3* db, int code, const char* operation);
+
+} // namespace refql::sqlite::detail

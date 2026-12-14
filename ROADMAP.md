@@ -1,0 +1,160 @@
+# refql — Development roadmap
+
+M0 and M1 are complete. M2 is next. This is a proposed sequence, not a schedule or an implementation commitment. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+
+## M0 — Reproducible C++26 environment
+
+**Goal:** establish that the required experimental language features work before designing around them.
+
+- Investigate a GCC 16-series release with static reflection support. Check the actual version, compiler documentation, flags (including `-freflection` if applicable), and standard library.
+- Pin a verified Docker image or compiler installation and document how to build under Linux/WSL. Establish a minimal CMake configure/build/test workflow.
+- Write minimal probes for reflection of a type and its members, member names, splicing, expansion statements, and reflection-visible annotations. Check constant-evaluation storage and supported annotation syntax. Record separate results for language and library features.
+- Build a generic field visitor over an ordinary record; demonstrate heterogeneous member access and mutation where valid.
+- Probe `std::expected` and any other standard-library features required by the next milestone; do not make modules or senders/receivers mandatory.
+
+**Acceptance:** a fresh documented build compiles and runs the field-visitor test; feature support and any unsupported requirements are recorded with compiler version/flags. If annotations are unavailable, preserve the reflection requirement, report the limitation, and explicitly decide whether to defer annotation-dependent work. No ORM implementation is required yet.
+
+## M1 — Native SQLite RAII layer
+
+**Goal:** useful modern C++ SQLite access without reflection.
+
+- Wrap connection and prepared statement ownership, open/close, prepare, step, reset, finalization and useful native error reporting.
+- Implement primitive binding and row reading, including explicit NULL and text/blob lifetime policies.
+- Provide explicit transaction handling with rollback on scope exit when uncommitted; document ownership, connection lifetime, and threading assumptions.
+
+**Acceptance:** create a table with raw SQL, insert bound values, read rows, reuse a prepared statement, reopen a file-backed database, and verify rollback. Tests cover invalid SQL, constraint errors, invalid paths, resource moves and relevant lifetime behavior. No reflected types are needed.
+
+## M2 — Generic value codecs
+
+**Goal:** consistent C++ value conversion independent of entity reflection.
+
+- Define a codec customization contract and constrain unsupported types with concepts where practical.
+- Support integers, booleans, floating-point, strings, byte buffers, `std::optional<T>` and a documented chrono representation.
+- Provide a custom codec example for an enum or strong domain type.
+
+**Acceptance:** round-trip supported values through prepared statements; test NULL, empty text/blob, embedded NUL, integer boundaries, invalid conversions, and custom codec behavior. Distinguish a missing value from an empty/default value. Document supported representation and ownership.
+
+## M3 — Reflected record binding and decoding
+
+**Goal:** eliminate field-by-field serialization for simple records.
+
+- Build a reusable member visitor and basic entity descriptor from verified C++26 reflection facilities.
+- Compose codecs into record binding and row decoding. Support hand-written SQL with an explicit, validated mapping policy (named columns or documented positional projections).
+- Start with accessible named fields and straightforward default-constructible records; diagnose unsupported cases.
+
+**Acceptance:** one generic mapper round-trips at least two unrelated entity types without macros, handwritten member lists or per-entity serialization functions. A new supported member requires no mapper modification. Tests verify field order, NULL, type mismatches, missing columns, and result lifetime behavior.
+
+## M4 — Annotation-driven schema generation
+
+**Goal:** generate valid SQLite DDL from reflected relational metadata.
+
+- Introduce the smallest annotation vocabulary needed for table/column names, primary keys, nullability, unique/index constraints, and transient fields. Use verified annotation facilities rather than assumed syntax.
+- Separate logical metadata from physical SQLite type names and SQL spelling.
+- Provide schema generation and explicit creation operations. Define generated-key behavior only to the extent required for current examples.
+
+**Acceptance:** create a table directly from a reflected entity and verify the actual SQLite schema using introspection. Confirm constraints and indexes behave as documented. A transient member is omitted from schema and mapping. Invalid annotations and duplicate column names produce useful diagnostics. No automatic migration or destructive update.
+
+## M5 — Automatic CRUD (first application-ready milestone)
+
+**Goal:** a small but practical persistence library usable by the email client or another independent app.
+
+- Generate explicit-column INSERT, SELECT, UPDATE and DELETE statements for single-table entities with one supported primary key.
+- Implement bound values, clear not-found semantics, affected-row handling and explicit transaction composition. Decide how generated IDs are returned if supported.
+- Define a minimal consumable CMake target and a standalone example application, separate from the library internals.
+
+**Acceptance:** create, insert, find, update, list and erase records; reopen the database to verify persistence. Demonstrate duplicate-key and missing-record behavior, safe binding of strings containing SQL syntax, and batch rollback. A small external consumer can link the library without email-specific dependencies.
+
+At this point the email client can begin consuming the library; it need not wait for typed queries or additional backends.
+
+## M6 — Query expressions and runtime composition
+
+**Goal:** optional C++ expression-based SQL construction without imposing compile-time-only query structure or values.
+
+### M6a — Typed expressions with runtime operands
+
+- Represent reflected field references, comparisons, Boolean combinations, sorting and limits as structured expressions.
+- Constrain field ownership and operand compatibility. Separate static expression structure from runtime operands; bind those operands in deterministic order using existing codecs.
+- Define operand ownership, SQL NULL behavior, Boolean precedence and explicit execution. Keep raw SQL available. Start with runtime lowering if simpler; compile-time SQL generation is an optimization/learning opportunity.
+
+**Acceptance:** queries with runtime integer/string values, compound expressions and ordering match hand-written SQL. Test changed runtime values with identical SQL shape, parameter order, NULL predicates, invalid field/type combinations (negative compile tests), and operand lifetime. No I/O during query construction.
+
+### M6b — Dynamic queries and runtime field selection
+
+- Add a stable-type query builder or equivalent runtime composition mechanism for optional predicates, runtime sorting and variable-length inputs. Reuse typed expressions, metadata, codecs and dialect lowering where practical.
+- Generate runtime-accessible field descriptors from reflection; validate runtime identifiers against persisted fields and supported operations, then quote using the dialect. Preserve compile-time validation when adding statically known fields to a dynamic builder.
+- Define repeated `where` composition (proposed AND), OR/NOT behavior, empty filters and `IN` lists; handle variable placeholder counts and backend limits. Treat `.dynamic()` conversion from a static query as optional.
+
+**Acceptance:** zero, one and several optional filters work with a stable builder type; runtime sort selection works without changing result type; unknown/transient field names, incompatible runtime values and malicious identifier-like input are rejected. Test ownership after original values go out of scope, deterministic binding, and results against hand-written SQL. Keep raw SQL available.
+
+## M7 — Projections and lazy result sets
+
+**Goal:** efficient retrieval without requiring full entity materialization.
+
+- Explore C++20 ranges and C++23 `std::generator` where supported and appropriate.
+- Define owning versus borrowed rows, cursor movement, cancellation/early exit, and iteration error propagation.
+- Add typed projection mapping for selected columns. Define explicit dynamic or variant row/key contracts where runtime-selected projection fields vary in type; this is groundwork for grouped queries in M8.
+
+**Acceptance:** retrieve selected fields and iterate a large result set without eagerly materializing every row. Tests cover early termination, errors during iteration, statement lifetime and invalidation. Document whether iteration is single-pass and how errors are surfaced.
+
+## M8 — Relationships, joins and grouping
+
+**Goal:** represent common multi-table relational queries without hidden database activity.
+
+- Add explicit foreign-key metadata and composite-key support as required by a real consumer.
+- Extend the expression model with qualified fields, aliases, joins and suitable typed projections.
+- Add a supported subset of aggregates and explicit grouped projections, including static grouping fields and validated runtime-selected grouping fields. This can be developed as M8b after M8a joins, or earlier if a consumer requires it and projection contracts are ready.
+- Establish result shape for runtime grouping over different key types (variant/dynamic key, constrained compatible projection, or dispatch); handle NULL keys and aggregate types. Do not map grouped `SELECT *` to full entities.
+
+**Acceptance:** demonstrate an explicit relationship and a joined typed result, including nullable columns from an outer join if supported. Verify foreign-key enforcement is enabled where required and test ambiguous names and invalid joins. No implicit lazy-loading or cascade behavior beyond what is explicitly configured in SQL/schema. Demonstrate equivalent static/runtime grouping and `COUNT(*)` results against raw SQL, including nullable keys, runtime fields with different types, invalid field choices and invalid non-aggregate projections.
+
+## M9 — Schema validation and explicit migrations
+
+**Goal:** safe evolution of durable persisted data.
+
+- Compare supported metadata with the existing SQLite schema and report mismatches.
+- Introduce explicit schema versions and migration operations with well-defined transaction and failure behavior.
+- Preserve stable SQL names through C++ refactoring; document deliberate cache rebuild workflows separately.
+
+**Acceptance:** migrate a populated old-version fixture to a new schema while preserving data, verify version tracking, and test failed migrations/rollback. Unexpected schema drift is reported. No silent destructive migration.
+
+## M10 — Second backend validation (optional)
+
+**Goal:** validate that the design generalizes beyond SQLite without erasing database differences.
+
+- Use PostgreSQL as the first candidate; choose a driver and verify its supported API and error semantics.
+- Implement the minimum second dialect/driver needed to exercise a shared subset of reflected mapping and CRUD.
+- Refine backend concepts and capability boundaries using actual differences, including parameter syntax, type mapping, generated keys, errors and transaction handling.
+
+**Acceptance:** the same applicable mapping/CRUD tests run against both backends; backend-specific behavior is explicit and documented. SQLite continues to work without PostgreSQL dependencies. Unsupported features are not advertised as portable.
+
+## M11 — Benchmarks, documentation and packaging
+
+**Goal:** credible, consumable library with measured behavior.
+
+- Compare generated mapping with equivalent native prepared statements under matching conditions, including batch sizes and transaction boundaries.
+- Record compiler, build flags, SQLite version, workload and limitations. Distinguish runtime and compile-time costs.
+- Finalize public examples, build/install/export instructions, supported feature matrix, and license once selected by the owner.
+
+**Acceptance:** reproducible benchmark commands and results; clean consumer build; documented supported features, error/lifetime contracts and known limitations. No unsupported performance or portability claims.
+
+## Cross-cutting learning track
+
+Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
+
+## Progress tracking
+
+| Milestone | Status |
+|---|---|
+| M0 — Toolchain | Complete ([verified probes](README.md#building-and-testing)) |
+| M1 — RAII | Complete ([driver](docs/SQLITE.md), [tests](tests/sqlite/)) |
+| M2 — Codecs | Pending |
+| M3 — Reflection mapping | Pending |
+| M4 — Schema | Pending |
+| M5 — CRUD | Pending |
+| M6a — Typed queries with runtime operands | Pending |
+| M6b — Dynamic queries and runtime fields | Pending |
+| M7 — Results and projections | Pending |
+| M8 — Relationships, joins and grouping | Pending |
+| M9 — Migrations | Pending |
+| M10 — Additional backend | Optional / pending |
+| M11 — Benchmarks and packaging | Pending |

@@ -1,0 +1,6 @@
+foreach(test IN ITEMS connection statement binding transaction)
+    add_executable(sqlite_${test} ${test}.cpp)
+    target_link_libraries(sqlite_${test} PRIVATE refql::sqlite)
+    target_compile_options(sqlite_${test} PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME sqlite.${test} COMMAND sqlite_${test})
+endforeach()
