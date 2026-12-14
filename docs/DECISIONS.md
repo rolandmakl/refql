@@ -234,6 +234,29 @@ retain their original diagnostics. See the [contract](CODECS.md),
 [boundary tests](../tests/sqlite/codec.cpp) and
 [custom enum example](../tests/sqlite/custom_codec.cpp).
 
+## D019 — Reflected record mapping (2026-12-14)
+
+**Status:** Accepted for M3. Implements the simple record subset of D005.
+
+Keep the [descriptor and visitor](../include/refql/reflection/record.hpp)
+independent of SQLite. The C++26 target holds a static member sequence because
+GCC 16.2 needs a stable address for expansion. Names are ordinary string views.
+The [SQLite mapper](../include/refql/sqlite/mapping.hpp) combines reflected field
+types with D018 codecs, leaving the low-level driver usable in C++23.
+
+For hand-written SQL, use one anonymous parameter per member in declaration
+order. Reject named and numbered slots because repeated names and sparse slot
+numbers can break a one-to-one mapping. Matching result columns by exact name
+allows reordered projections and avoids silently swapping fields of the same
+type. Require a complete projection, with aliases for different SQL names.
+A missing column and an SQL NULL have different meanings.
+
+For small records the mapper checks names per row with a fixed-size index array.
+This incurs quadratic worst-case name comparisons and avoids cache invalidation
+across statements. Default construction followed by assignment keeps the first
+implementation simple and excludes immutable or non-default-constructible types.
+See the [contract](MAPPING.md) and [tests](../tests/mapping/).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -241,7 +264,7 @@ retain their original diagnostics. See the [contract](CODECS.md),
 | Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
 | Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
 | Native resource lifetime | D017 covers SQLite. How will lazy results in M7 retain their statement? |
-| Mapping | How should custom SQL projections map to fields: name, explicit positional contract, or both? |
+| Mapping | D019 uses exact names for full records. Which partial projections should M7 support? |
 | Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
 | Keys | Which generated-key, composite-key and affected-row semantics belong in initial CRUD? |
 | Annotations | What vocabulary and defaults give useful metadata without overdesign? |

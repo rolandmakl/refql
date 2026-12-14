@@ -6,6 +6,7 @@ add_library(refql_sqlite
     row_view.cpp
     transaction.cpp
     error.cpp
+    mapping.cpp
 )
 add_library(refql::sqlite ALIAS refql_sqlite)
 target_include_directories(refql_sqlite PUBLIC ${PROJECT_SOURCE_DIR}/include)
