@@ -57,7 +57,10 @@ A simple unique index satisfies a single-column UNIQUE declaration.
 
 Pass `validation_mode::compatible` as the second argument to opt in. Both
 modes distinguish `INT PRIMARY KEY` from SQLite's rowid alias
-`INTEGER PRIMARY KEY`. When extra columns are present, explicitly select and
+`INTEGER PRIMARY KEY`. For generated keys, both modes accept the rowid
+alias with or without explicit NOT NULL. A separate primary key index
+disqualifies an apparent alias such as `INTEGER PRIMARY KEY DESC`. The report
+does not distinguish AUTOINCREMENT reuse policy. When extra columns are present, explicitly select and
 insert the mapped columns. Full-record decoding still requires exactly those
 columns. The codec checks on actual database values still apply.
 

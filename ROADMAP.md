@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M4.2 are complete. M5 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M5 are complete. M6a is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -74,15 +74,14 @@ M0 through M4.2 are complete. M5 is next. The remaining milestones form a propos
 
 ## M5 — Automatic CRUD (first application-ready milestone)
 
-**Goal:** a small but practical persistence library usable by the email client or another independent app.
+**Goal:** provide a complete persistence API that applications can use through public headers and CMake targets.
 
+- Provide `refql` free functions that select compiled backend operations via ADL. Verify dispatch independently of SQLite.
 - Generate explicit-column INSERT, SELECT, UPDATE and DELETE statements for single-table entities with one supported primary key.
-- Implement bound values, clear not-found semantics, affected-row handling and explicit transaction composition. Decide how generated IDs are returned if supported.
+- Implement bound values, clear not-found semantics, affected-row handling and explicit transaction composition. Return typed keys from insert and support opt-in generation for `std::int64_t`.
 - Define a minimal consumable CMake target and a standalone example application, separate from the library internals.
 
-**Acceptance:** create, insert, find, update, list and erase records; reopen the database to verify persistence. Demonstrate duplicate-key and missing-record behavior, safe binding of strings containing SQL syntax, and batch rollback. A small external consumer can link the library without email-specific dependencies.
-
-At this point the email client can begin consuming the library; it need not wait for typed queries or additional backends.
+**Acceptance:** create, insert, find, update, list and erase records; reopen the database to verify persistence. Demonstrate duplicate-key and missing-record behavior, safe binding of strings containing SQL syntax, and batch rollback. A standalone example builds and runs using only the public library interface.
 
 ## M6 — Query expressions and runtime composition
 
@@ -98,8 +97,8 @@ At this point the email client can begin consuming the library; it need not wait
 
 ### M6b — Dynamic queries and runtime field selection
 
-- Add a stable-type query builder or equivalent runtime composition mechanism for optional predicates, runtime sorting and variable-length inputs. Reuse typed expressions, metadata, codecs and dialect lowering where practical.
-- Generate runtime-accessible field descriptors from reflection; validate runtime identifiers against persisted fields and supported operations, then quote using the dialect. Preserve compile-time validation when adding statically known fields to a dynamic builder.
+- Add a stable-type query builder or equivalent runtime composition mechanism for optional predicates, runtime sorting and variable-length inputs. Reuse typed expressions, metadata, codecs and backend lowering where practical.
+- Generate runtime-accessible field descriptors from reflection; validate runtime identifiers against persisted fields and supported operations, then quote using the backend. Preserve compile-time validation when adding statically known fields to a dynamic builder.
 - Define repeated `where` composition (proposed AND), OR/NOT behavior, empty filters and `IN` lists; handle variable placeholder counts and backend limits. Treat `.dynamic()` conversion from a static query as optional.
 
 **Acceptance:** zero, one and several optional filters work with a stable builder type; runtime sort selection works without changing result type; unknown/transient field names, incompatible runtime values and malicious identifier-like input are rejected. Test ownership after original values go out of scope, deterministic binding, and results against hand-written SQL. Keep raw SQL available.
@@ -140,7 +139,7 @@ At this point the email client can begin consuming the library; it need not wait
 **Goal:** validate that the design generalizes beyond SQLite without erasing database differences.
 
 - Use PostgreSQL as the first candidate; choose a driver and verify its supported API and error semantics.
-- Implement the minimum second dialect/driver needed to exercise a shared subset of reflected mapping and CRUD.
+- Implement the minimum second backend needed to exercise a shared subset of reflected mapping and CRUD.
 - Refine backend concepts and capability boundaries using actual differences, including parameter syntax, type mapping, generated keys, errors and transaction handling.
 
 **Acceptance:** the same applicable mapping/CRUD tests run against both backends; backend-specific behavior is explicit and documented. SQLite continues to work without PostgreSQL dependencies. Unsupported features are not advertised as portable.
@@ -170,7 +169,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M4 — Schema | Complete ([contract](docs/SCHEMA.md), [tests](tests/schema/)) |
 | M4.1 — Foreign keys | Complete ([contract](docs/SCHEMA.md#foreign-keys), [tests](tests/schema/foreign_key.cpp)) |
 | M4.2 — Schema validation | Complete ([contract](docs/VALIDATION.md), [tests](tests/schema/validation.cpp)) |
-| M5 — CRUD | Pending |
+| M5 — CRUD | Complete ([contract](docs/CRUD.md), [backend design](docs/BACKENDS.md), [tests](tests/crud/), [example](examples/basic/)) |
 | M6a — Typed queries with runtime operands | Pending |
 | M6b — Dynamic queries and runtime fields | Pending |
 | M7 — Results and projections | Pending |

@@ -4,20 +4,21 @@ This document describes the design baseline. The [SQLite driver contracts](docs/
 
 ## 1. System boundary
 
-The library bridges C++ data models and relational databases. Applications supply their own entity types and own their business rules. The terminal email client is the first intended consumer, not a dependency, and its models belong in its own repository.
+refql is a standalone library that bridges C++ data models and relational databases. Applications define their own entity types and business rules.
 
 ```mermaid
 flowchart TD
-    App[Email client or other application] --> API[Public database API]
+    App[Application] --> API[Public database API]
     API --> Query[Query and CRUD orchestration]
     API --> Driver[Driver / resource wrappers]
     Query --> Meta[Reflected relational metadata]
     Query --> Mapping[Record mapping and codecs]
-    Query --> Dialect[SQL dialect]
+    Query --> Requests[Operation requests and callbacks]
     Mapping --> Meta
     Mapping --> Driver
-    Dialect --> Meta
-    Query --> Driver
+    Requests --> Meta
+    Requests --> Backend[ADL-selected backend overloads]
+    Backend --> Driver
     Driver --> SQLite[SQLite native API]
 ```
 
@@ -32,10 +33,10 @@ Arrows indicate intended use/dependency direction, not runtime call order. The c
 | Relational metadata | Entity/table/column identities, constraints, logical SQL value descriptions | Connection state, statement execution |
 | Mapping and codecs | Convert values, bind objects, decode rows and projections | Schema mutation policy, hidden I/O |
 | Query / schema | Structured statements, CRUD, schema generation, query expression representation | Native handles, implicit persistence |
-| SQL dialect | SQL spelling, identifier quoting, placeholders, physical types, dialect features | Connection or transaction state |
+| Backend operations | Interpret requests, choose storage representation and execute using native resources | Application entity types |
 | Backend driver | Connect, prepare, bind, step, read, finalize, errors, transactions | Reflected entities or application models |
 
-The reflection and metadata layers must not include `sqlite3.h`. The SQLite driver must not depend on entity declarations or C++ reflection. The dialect is distinct from the driver: dialect code generates SQL; the driver executes it. Implement only the abstractions actually needed by SQLite at first, but keep these roles conceptually separate.
+The reflection and metadata layers must not include `sqlite3.h`. The SQLite driver must not depend on entity declarations or C++ reflection. SQLite operations generate their own SQL. The common request contract works with non-SQL storage as well. See the [backend diagram](docs/BACKENDS.md).
 
 ## 3. Public abstraction levels
 
@@ -84,8 +85,9 @@ declare single-column constraints and indexes.
 The [SQLite schema layer](include/refql/sqlite/schema.hpp) derives physical
 type names from the codecs at compile time. It formats quoted identifiers and
 SQL at runtime. The [M4 contract](docs/SCHEMA.md) covers validation, explicit
-creation and caller-owned transactions. Keys are caller-supplied. Generated
-keys, composite keys and migrations remain separate decisions.
+creation and caller-owned transactions. M5 retains assigned keys by default.
+An explicit generated `std::int64_t` key uses the SQLite rowid. Composite
+keys and migrations remain separate decisions.
 
 M4.1 resolves a foreign key's target member and checks its type and annotations
 at compile time. The runtime descriptor exposes the persisted table and column
@@ -136,19 +138,24 @@ specifies the detailed ownership, threading, error and invalidation contracts.
   and generation. Extracted text and byte views borrow the current row.
 - `refql::result<T>` carries either a value or an owning error. Stepping returns
   an optional row on success. Explicit cleanup reports errors. Destructors never throw.
-- M3 returns owning records. Future lookup operations should distinguish a
+- M3 returns owning records. M5 uses `result<std::optional<T>>` to distinguish a
   successful lookup with no matching row from failure. Error categories beyond
   the native driver and throwing convenience APIs remain open.
 
 ## 7. SQL generation and safety
 
-Generate SQL from structured metadata and, later, query expressions. Quote identifiers with dialect rules and bind runtime values through placeholders. Never construct SQL by concatenating untrusted values. Raw SQL is intentionally a first-class capability, but a raw fragment is distinct from a safe structured expression.
+Generate SQL from structured metadata and, later, query expressions. Quote identifiers with backend rules and bind runtime values through placeholders. Never construct SQL by concatenating untrusted values. Raw SQL is intentionally a first-class capability, but a raw fragment is distinct from a safe structured expression.
 
 Compile-time generation is desirable for static schemas, statements and query structures where it is useful and compiler-supported. Runtime query construction is valid for dynamic filters and variable-length inputs. Do not force compile-time SQL at the cost of brittle code.
 
 Define SQL-specific semantics explicitly. For example, SQL NULL comparisons require `IS NULL` / `IS NOT NULL`; ordinary equality with a bound NULL does not behave like C++ optional equality. AND/OR precedence, empty `IN` lists, ordering of NULLs, and unsupported backend operators must not silently change meaning.
 
-Start with single-table CRUD, explicit column lists, and one primary key. Composite keys, joins, projections, generated IDs, upsert behavior and returning rows can expand this model deliberately. An insert/update/delete affecting unexpected numbers of rows must be observable. Do not treat affected-row counts or generated IDs as portable without checking driver semantics.
+[M5 CRUD](docs/CRUD.md) uses single-table operations, explicit column lists
+and one primary key. Insert returns a typed key, find returns an optional
+record, and list returns owning records. Update and erase report the direct
+row count. SQLite binds the key last on update and steps INSERT RETURNING
+through completion. Transaction boundaries remain explicit.
+
 
 ### 7.1 Static metadata, runtime values and dynamic query structure
 
@@ -159,7 +166,7 @@ Start with single-table CRUD, explicit column lists, and one primary key. Compos
 | Entity member identities, types, annotations and SQL names | Compile-time reflection and metadata |
 | Operator and field compatibility for statically known operands | Compile-time constraints |
 | SQL shape for a fully static expression | Compile-time where useful; runtime lowering also valid |
-| Filter values, limits and offsets | Runtime bound parameters where the dialect permits |
+| Filter values, limits and offsets | Runtime bound parameters where the backend permits |
 | Optional predicates, runtime-length lists, grouping and sort field choices | Runtime query composition |
 | Database contents, preparation and execution | Runtime |
 
@@ -182,7 +189,7 @@ auto result = q.execute();
 
 Repeated `where` calls are proposed to combine with AND; OR and NOT require explicit expression composition, with parentheses generated as necessary. A zero-predicate query must remain valid. Runtime list sizes (e.g. `IN`) may alter placeholder counts even when field and operator are static. Define the empty-list contract, check backend limits, and keep values bound. Runtime null tests must use an appropriate SQL predicate, not ordinary equality with a bound NULL.
 
-**Runtime field selection.** A `std::meta::info` template argument cannot come from runtime input. Instead, generate an ordinary runtime-accessible descriptor table from reflected persisted fields. Descriptors may contain stable logical IDs, SQL identifiers, value category and supported operations; do not require runtime reflection objects. Resolve runtime user choices through this table, with explicit errors for unknown names, transient members, ambiguous/out-of-scope columns, unsupported operations and incompatible values. A runtime selector must not accept an unchecked SQL expression. Column identifiers cannot be supplied as bound parameters: validate and quote the canonical identifier via the dialect. Sort direction and operators should come from constrained enums or expression nodes rather than arbitrary strings. If a selector is created from a name, specify whether it matches stable logical names or SQL names.
+**Runtime field selection.** A `std::meta::info` template argument cannot come from runtime input. Instead, generate an ordinary runtime-accessible descriptor table from reflected persisted fields. Descriptors may contain stable logical IDs, SQL identifiers, value category and supported operations; do not require runtime reflection objects. Resolve runtime user choices through this table, with explicit errors for unknown names, transient members, ambiguous/out-of-scope columns, unsupported operations and incompatible values. A runtime selector must not accept an unchecked SQL expression. Column identifiers cannot be supplied as bound parameters: validate and quote the canonical identifier in the backend. Sort direction and operators should come from constrained enums or expression nodes rather than arbitrary strings. If a selector is created from a name, specify whether it matches stable logical names or SQL names.
 
 **Grouping and projections.** `GROUP BY` takes field/expression identities, not ordinary value parameters. A grouping field can be selected statically or at runtime; both paths must have defined result shapes. For example, a static grouping could yield an explicit projection of nullable `age` and `COUNT(*)`. A runtime grouping can vary the key's SQL/C++ type, so use either a fixed compatible projection with validation, a discriminated key/row representation, or compile-time dispatch over known alternatives. Do not assume one full `User` per group or silently rely on SQLite's permissive bare-column aggregate behavior. Validate non-aggregate projections against grouping rules for the supported subset; expose dialect-specific extensions explicitly. Handle NULL groups and aggregate result types (including count width and nullable aggregates). Grouping and aggregates are read-only query operations and do not change entity persistence metadata.
 
@@ -207,7 +214,7 @@ flowchart TD
     M[Reflected entity metadata and codecs] --> S
     M --> D
     M --> L
-    L --> B[Dialect + native prepared statements]
+    L --> B[Backend execution]
     B --> R[Typed or explicitly dynamic result mapping]
 ```
 
@@ -226,7 +233,11 @@ Separate schema generation from schema migration. Creating a table for a new dat
 
 ## 9. Backend extension strategy
 
-SQLite first. A plausible later API is `refql::database<refql::sqlite>` and `refql::database<refql::postgresql>`. Concepts may describe the minimum backend and dialect capabilities once those requirements are known. A template parameter is not a requirement for the initial RAII wrapper.
+[M5 dispatch](docs/BACKENDS.md) selects ordinary backend functions using
+argument-dependent lookup on the concrete connection. Reflected C++26
+templates supply synchronous, type-erased callbacks to compiled operations.
+A test-only memory backend exercises the same insert and list templates
+without SQLite. The production backend remains SQLite.
 
 Portable concepts include entity metadata, many query expression nodes, and common value semantics. SQL syntax, type mapping, placeholder spelling, generated keys, migrations, transactions, full-text search, concurrency, error codes, connection handling and extensions differ. Keep capabilities explicit and offer backend-specific escape hatches. A future PostgreSQL spike should validate real boundaries rather than force superficial interchangeability.
 
@@ -242,13 +253,13 @@ Portable concepts include entity metadata, many query expression nodes, and comm
 ├── ROADMAP.md
 ├── docs/DECISIONS.md
 ├── include/refql/
-│   ├── core/
+│   ├── crud.hpp
+│   ├── operations.hpp
+│   ├── metadata.hpp
 │   ├── reflection/
-│   ├── mapping/
-│   ├── schema/
+│   ├── schema.hpp
 │   ├── query/
-│   ├── dialect/
-│   └── backend/sqlite/
+│   └── sqlite/
 ├── src/
 ├── tests/
 ├── examples/
@@ -261,4 +272,4 @@ Create directories as their implementations arrive. No need for empty modules, a
 
 Prefer prepared statements, predictable ownership, explicit transactions for batches, and typed decoding over repeated intermediate JSON or dynamic field maps. Avoid claiming zero overhead or universal allocation-free execution. Compare reflected mapping with equivalent hand-written SQLite C API operations under the same schema and transaction conditions in later benchmarks. Include cold vs warm preparation costs and meaningful workload sizes.
 
-Make failure context useful without logging parameter values or sensitive application data by default. The library may be used for email or other private records.
+Make failure context useful without logging parameter values or sensitive application data by default.

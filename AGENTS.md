@@ -14,7 +14,7 @@ The project and public namespace are `refql`; use `include/refql/` for public he
 - Experimental compilers and isolated development environments are explicitly acceptable.
 - Make appropriate use of C++20 concepts, ranges, constant evaluation, and C++23 facilities such as `std::expected`, monadic operations, or explicit object parameters when they improve the design. Explore C++26 features where supported. Do not force a feature into production code solely because it is new.
 - SQLite is the initial backend. Preserve reasonable backend boundaries, but do not implement PostgreSQL or invent a universal driver before concrete requirements justify it.
-- Keep the library independent of the email client, ERA, and any application-specific types or workflows.
+- Keep refql standalone and independent of application-specific types and workflows.
 - Do not use a third-party ORM as a substitute for the educational core. Prefer mature dependencies for unrelated infrastructure rather than reimplementing SQLite, TLS, or other established systems.
 
 ## Working method
