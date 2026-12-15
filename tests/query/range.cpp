@@ -22,6 +22,10 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
         || query.has_offset || !query.ordering.empty())
         return std::unexpected(refql::error{1, 1, "unsupported shape", "select"});
 
+    db.projected = !query.projection.empty();
+    if (db.projected && (query.projection.size() != 1 || query.projection[0].field_index != 0))
+        return std::unexpected(refql::error{1, 1, "unsupported projection", "select"});
+
     writer out;
     if (auto result = request.write(out); !result)
         return result;

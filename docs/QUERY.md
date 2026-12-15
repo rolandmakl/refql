@@ -95,7 +95,15 @@ runtime field choices and variable-length `in` lists. Calling `.dynamic()`
 preserves the current query. Passing a dynamic predicate to `where` also
 returns a dynamic builder.
 
+Both builders support [typed projections](PROJECTIONS.md). Use `.project`
+last to select a scalar, a tuple or a named record. Both builders also
+accept [runtime-selected columns](DYNAMIC_PROJECTIONS.md). The result below
+describes the default full-entity query.
+
 ## Execution and backend contract
+
+For incremental reads, [`refql::stream(db, query)`](STREAMING.md) accepts
+the same builders and projections and exposes a single-pass result set.
 
 `refql::execute(db, query)` returns `refql::result<std::vector<T>>`. Each
 execution prepares and runs one statement on the supplied SQLite connection.

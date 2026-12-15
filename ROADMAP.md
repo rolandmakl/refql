@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M6b are complete. M7 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M7c are complete. M8 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -105,13 +105,30 @@ M0 through M6b are complete. M7 is next. The remaining milestones form a propose
 
 ## M7 — Projections and lazy result sets
 
-**Goal:** efficient retrieval without requiring full entity materialization.
+The three increments separate the shape of the result from how rows are retrieved.
 
-- Explore C++20 ranges and C++23 `std::generator` where supported and appropriate.
-- Define owning versus borrowed rows, cursor movement, cancellation/early exit, and iteration error propagation.
-- Add typed projection mapping for selected columns. Define explicit dynamic or variant row/key contracts where runtime-selected projection fields vary in type; this is groundwork for grouped queries in M8.
+### M7a — Typed projections and eager results
 
-**Acceptance:** retrieve selected fields and iterate a large result set without eagerly materializing every row. Tests cover early termination, errors during iteration, statement lifetime and invalidation. Document whether iteration is single-pass and how errors are surfaced.
+- Finish a static or dynamic query with `.project(field)`, `.project(first, second, ...)` or `.project<Record>()` for scalar, tuple or named records.
+- Resolve persisted source indexes at compile time. Check ownership, uniqueness, exact names for named projections, member types and optionality.
+- Pass the ordered selection through the existing ADL `execute_select` request. Decode only selected fields and return an owning vector.
+
+**Acceptance** covers comparison with hand-written SQL, reordered and renamed members, repeated types, NULLs, decoding errors, unselected columns, negative compilation tests and dispatch to an independent backend.
+
+### M7b — Runtime-selected projections
+
+- Both builders accept resolved `dynamic_field<T>` arguments or a range. Construction rejects empty or duplicate selections. Resolution and type constraints reject transient and out-of-scope fields.
+- `dynamic_row<T>` owns selected values in request order. Its variant indexes identify persisted fields and preserve optionality and repeated types. Checked typed and runtime access distinguish missing fields from SQL NULL.
+
+**Acceptance** covers varying projection widths and types, stable field identity, requested order, invalid inputs, equivalent typed results and the distinction between an unselected column and SQL NULL.
+
+### M7c — Lazy result sets
+
+- `stream(db, query)` opens a move-only result set through ADL. SQLite reuses its prepared statement. Eager-only backends retain `execute`.
+- Read owning rows through `next()` or iterate a single-pass C++20 input range of checked results. Exhaustion, failure and explicit `close()` release the cursor.
+- The [C++23 generator probe](tests/cpp/generator.cpp) verifies lazy suspension and early exit. The public range shares the explicit cursor state.
+
+**Acceptance** covers large result sets with bounded client-side row storage, equivalence with eager execution, errors during iteration, early termination, moved cursors, statement lifetime and invalidation. Document single-pass behavior and error propagation.
 
 ## M8 — Relationships, joins and grouping
 
@@ -172,7 +189,9 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M5 — CRUD | Complete ([contract](docs/CRUD.md), [backend design](docs/BACKENDS.md), [tests](tests/crud/), [example](examples/basic/)) |
 | M6a — Typed queries with runtime operands | Complete ([contract](docs/QUERY.md), [tests](tests/query/)) |
 | M6b — Dynamic queries and runtime fields | Complete ([contract](docs/DYNAMIC.md), [tests](tests/query/dynamic.cpp)) |
-| M7 — Results and projections | Pending |
+| M7a — Typed projections and eager results | Complete ([contract](docs/PROJECTIONS.md), [tests](tests/query/projection.cpp)) |
+| M7b — Runtime-selected projections | Complete ([contract](docs/DYNAMIC_PROJECTIONS.md), [tests](tests/query/dynamic_projection.cpp)) |
+| M7c — Lazy result sets | Complete ([contract](docs/STREAMING.md), [SQLite tests](tests/query/streaming.cpp), [ADL tests](tests/query/streaming_dispatch.cpp)) |
 | M8 — Relationships, joins and grouping | Pending |
 | M9 — Migrations | Pending |
 | M10 — Additional backend | Optional / pending |

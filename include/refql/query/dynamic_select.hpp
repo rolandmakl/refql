@@ -6,7 +6,7 @@
 namespace refql {
 
 template<reflected_record T>
-class dynamic_select_query
+class dynamic_select_query : public detail::projectable<T>
 {
     std::optional<dynamic_predicate<T>> predicate_;
     std::vector<sort_term> ordering_;

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <limits>
 
-#include <refql/query/field.hpp>
+#include <refql/query/projection.hpp>
 
 namespace refql {
 
@@ -59,7 +59,7 @@ template<reflected_record T, class P = detail::unfiltered, bool Limit = false,
     requires (std::same_as<P, detail::unfiltered>
               || (detail::predicate<P> && std::same_as<typename P::owner_type, T>))
           && (detail::order_for<Order, T> && ...)
-struct select_query
+struct select_query : detail::projectable<T>
 {
     [[no_unique_address]] P predicate;
     std::int64_t limit_count = 0;
@@ -85,11 +85,11 @@ struct select_query
     {
         if constexpr (std::same_as<P, detail::unfiltered>) {
             return select_query<T, Next, Limit, Offset, Order...>{
-                std::move(next), self.limit_count, self.offset_count};
+                {}, std::move(next), self.limit_count, self.offset_count};
         } else {
             auto combined = std::move(self.predicate) && std::move(next);
             return select_query<T, decltype(combined), Limit, Offset, Order...>{
-                std::move(combined), self.limit_count, self.offset_count};
+                {}, std::move(combined), self.limit_count, self.offset_count};
         }
     }
 
@@ -97,19 +97,19 @@ struct select_query
     [[nodiscard]] auto order_by(this auto self, Next...)
     {
         return select_query<T, P, Limit, Offset, Order..., Next...>{
-            std::move(self.predicate), self.limit_count, self.offset_count};
+            {}, std::move(self.predicate), self.limit_count, self.offset_count};
     }
 
     [[nodiscard]] auto limit(this auto self, detail::page_integer auto count)
     {
         return select_query<T, P, true, Offset, Order...>{
-            std::move(self.predicate), detail::page_count(count), self.offset_count};
+            {}, std::move(self.predicate), detail::page_count(count), self.offset_count};
     }
 
     [[nodiscard]] auto offset(this auto self, detail::page_integer auto count)
     {
         return select_query<T, P, Limit, true, Order...>{
-            std::move(self.predicate), self.limit_count, detail::page_count(count)};
+            {}, std::move(self.predicate), self.limit_count, detail::page_count(count)};
     }
 };
 

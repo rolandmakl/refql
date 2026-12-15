@@ -75,8 +75,11 @@ The temporary list has already been destroyed when execution begins.
   order. The last limit and offset win independently. Both builders use
   the [same paging and NULL rules](QUERY.md).
 - Construction performs no database I/O. Calling `execute(db, q)` gives
-  `result<std::vector<T>>` containing complete records. Filters and sorting
-  never change the projection. Synchronize mutations with any concurrent
+  `result<std::vector<T>>` containing complete records by default. Finish
+  with a [typed projection](PROJECTIONS.md) or a [runtime-selected
+  projection](DYNAMIC_PROJECTIONS.md) to choose a different row type.
+  [Streaming](STREAMING.md) uses the same queries and preserves their row
+  types. Filters and sorting preserve the projection. Synchronize mutations with any concurrent
   use. A description borrows spans until mutation, move or destruction.
 
 ## Selecting a field at runtime

@@ -51,8 +51,8 @@ For ordinary persisted records, generate mapping descriptors from supported fiel
 ### Typed and dynamic query generation
 
 [M6a](docs/QUERY.md) provides typed comparisons, Boolean predicates,
-sorting, limits and offsets. A query owns runtime operands. Only
-`refql::execute` requires a connection.
+sorting, limits and offsets. A query owns runtime operands. Supply a
+connection when calling `refql::execute` or `refql::stream`.
 
 ```cpp
 int minimum_age = get_minimum_age();
@@ -179,11 +179,11 @@ sort terms and paging flags. The description contains no backend syntax or
 application types. Changing a value preserves the shape. Adding a predicate
 changes the type. Repeated `where` calls combine with AND.
 
-At execution, ADL selects the backend's compiled `execute_select` overload.
+For eager execution, ADL selects the backend's compiled `execute_select` overload.
 The SQLite implementation renders the postfix sequence using an expression
 stack, prepares the statement, then invokes the writer in the request.
 The writer visits comparison operands left to right, then limit and offset.
-Each row is decoded through the M3 mapper. The [range test](tests/query/range.cpp)
+Full rows are decoded through the M3 mapper. The [range test](tests/query/range.cpp)
 consumes the same request contract in C++23 without SQLite.
 
 **Dynamic query path (M6b).** `dynamic_select<T>()` creates a stable,
@@ -209,7 +209,46 @@ compile-time diagnostics. Ordering terms carry the owner type and a fixed
 direction. SQLite quotes the canonical name. See the
 [dynamic query contract](docs/DYNAMIC.md).
 
-**Grouping and projections.** `GROUP BY` takes field/expression identities, not ordinary value parameters. A grouping field can be selected statically or at runtime; both paths must have defined result shapes. For example, a static grouping could yield an explicit projection of nullable `age` and `COUNT(*)`. A runtime grouping can vary the key's SQL/C++ type, so use either a fixed compatible projection with validation, a discriminated key/row representation, or compile-time dispatch over known alternatives. Do not assume one full `User` per group or silently rely on SQLite's permissive bare-column aggregate behavior. Validate non-aggregate projections against grouping rules for the supported subset; expose dialect-specific extensions explicitly. Handle NULL groups and aggregate result types (including count width and nullable aggregates). Grouping and aggregates are read-only query operations and do not change entity persistence metadata.
+**Typed projections (M7a).** Both builders inherit the same `project`
+operations. An explicit object parameter captures the complete builder by
+value inside `projected_query<Query, Projection>`. The source entity drives
+table metadata, filtering and ordering. The projection determines the
+output row type and a static sequence of persisted field indexes. The ADL
+request borrows this sequence. SQLite renders only the selected columns.
+
+The [projection decoder](include/refql/query/projection.hpp) reads scalar
+and tuple fields by position in the generated list, using checked codecs.
+A named output record matches source columns at compile time by exact
+persisted name and type. At runtime the complete output record goes through
+the M3 mapper. No partial source entity is constructed. See the
+[projection contract](docs/PROJECTIONS.md).
+
+**Runtime-selected projections (M7b).** A checked `project` overload
+accepts one or more validated selectors or an input range from the same
+entity. A projected query owns its ordered indexes. Empty and duplicate
+selections fail before execution. Both builders share the M7a SELECT request.
+
+The decoder uses the persisted index to pick a function from a compile-time
+table. That function reads the next output position with the corresponding
+member codec. Each [dynamic row](include/refql/query/dynamic_row.hpp) owns
+a vector of variants in projection order. Each variant keeps its source
+index and original member type, so nullable values and repeated types
+retain their meaning. See the [runtime projection contract](docs/DYNAMIC_PROJECTIONS.md).
+
+**Lazy result sets (M7c).** `stream` shares validation, binding and
+decoding with `execute`. It dispatches `open_select` synchronously, then
+retains a native cursor and a copy of the projection decoder. Runtime
+projections own their indexes. No request spans or callback references
+escape. SQLite uses its existing move-only statement as the cursor.
+
+The [result set](include/refql/result_set.hpp) calls `next_row` and
+`close_cursor` through ADL. A single-pass input range exposes one checked
+element at a time. Explicit `next()` returns an optional owning row inside
+a result. Both paths release the cursor on exhaustion or failure. Early
+exit supports continuation, explicit cleanup or RAII destruction.
+See the [streaming contract](docs/STREAMING.md).
+
+**Future grouping and projections.** `GROUP BY` takes field/expression identities, not ordinary value parameters. A grouping field can be selected statically or at runtime; both paths must have defined result shapes. For example, a static grouping could yield an explicit projection of nullable `age` and `COUNT(*)`. A runtime grouping can vary the key's SQL/C++ type, so use either a fixed compatible projection with validation, a discriminated key/row representation, or compile-time dispatch over known alternatives. Do not assume one full `User` per group or silently rely on SQLite's permissive bare-column aggregate behavior. Validate non-aggregate projections against grouping rules for the supported subset; expose dialect-specific extensions explicitly. Handle NULL groups and aggregate result types (including count width and nullable aggregates). Grouping and aggregates are read-only query operations and do not change entity persistence metadata.
 
 ```cpp
 // Possible future API, intentionally not a finalized signature.
@@ -233,8 +272,13 @@ flowchart TD
     M --> D
     M --> L
     S -->|.dynamic| D
+    P[Typed or runtime-selected projection] --> L
     L --> B[ADL execute_select]
-    B --> R[Complete mapped records]
+    L --> C[ADL open_select]
+    C --> N[Result set with native cursor]
+    N -->|next_row| R[Projection decoder]
+    B -->|read callback| R
+    R --> V[Entity, scalar, tuple, named record or dynamic row]
 ```
 
 Both builders keep values independent of connections. SQLite prepares a
