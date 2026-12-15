@@ -5,3 +5,7 @@ foreach(probe IN ITEMS field_visitor annotations expected)
 endforeach()
 target_compile_options(field_visitor PRIVATE -freflection)
 target_compile_options(annotations PRIVATE -freflection)
+
+add_executable(generator generator.cpp)
+target_compile_options(generator PRIVATE -std=c++23 -Wall -Wextra -Wpedantic)
+add_test(NAME generator COMMAND generator)

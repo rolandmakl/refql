@@ -7,7 +7,11 @@
 
 namespace numbers {
 
-struct connection { std::vector<std::int64_t> data; };
+struct connection
+{
+    std::vector<std::int64_t> data;
+    bool projected = false;
+};
 struct writer { std::vector<std::int64_t> values; };
 struct reader { std::int64_t value; };
 

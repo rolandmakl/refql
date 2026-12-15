@@ -73,6 +73,15 @@ struct erase_request
     operation_callback<Writer> write_key;
 };
 
+// Only the returned cursor may survive open_select. Bind during this call.
+template<class Writer>
+struct open_select_request
+{
+    table_metadata table;
+    select_description query;
+    operation_callback<Writer> write;
+};
+
 template<class Writer, class Reader>
 struct select_request
 {

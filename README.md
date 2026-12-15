@@ -58,8 +58,10 @@ uses argument-dependent lookup (ADL) to select compiled overloads.
 
 M6 adds [typed SELECT queries](docs/QUERY.md) and [dynamic queries](docs/DYNAMIC.md)
 via `<refql/query.hpp>`.
-Build a query independently of a connection and run it with
-`refql::execute(db, query)`. Link the same `refql::sqlite_mapping` target.
+Build a query independently of a connection. M7 adds projections and
+[lazy result sets](docs/STREAMING.md). Use `refql::execute(db, query)` to
+collect a vector or `refql::stream(db, query)` to read incrementally.
+Link the same `refql::sqlite_mapping` target.
 
 ## Using refql
 
@@ -142,8 +144,74 @@ auto users = refql::execute(database, query);
 Lookups use exact persisted column names. Repeated filters combine with AND.
 An empty list matches no rows. Call `.dynamic()` on a typed query to keep
 its existing filters, sorting and pagination. Both builders use the same
-backend operation and return complete records. See the [working example
+backend operation and return complete records by default. See the [working example
 and runtime comparison API](docs/DYNAMIC.md).
+
+#### Typed projections
+
+Both builders accept a [typed projection](docs/PROJECTIONS.md) as the final
+step. Reuse a base query to select a single value, a tuple or a named record.
+
+```cpp
+struct UserSummary
+{
+    std::string username;
+    std::optional<int> age;
+};
+
+auto base = refql::select<User>().order_by(refql::field<^^User::id>.ascending());
+auto names = base.project(refql::field<^^User::username>);
+auto pairs = base.project(refql::field<^^User::username>, refql::field<^^User::age>);
+auto summaries = refql::execute(database, base.project<UserSummary>());
+```
+
+The last line returns `refql::result<std::vector<UserSummary>>`. SQLite
+selects only `username` and `age`. Reflection verifies the persisted names
+and exact types of the output members, including optionality.
+
+#### Runtime-selected projections
+
+When the caller chooses columns, resolve each persisted name first. Either
+builder accepts individual selectors or a range of them.
+
+```cpp
+auto column = refql::dynamic_field<User>::resolve(requested_name);
+if (!column)
+    return std::unexpected(column.error());
+auto query = refql::select<User>().project(*column);
+if (!query)
+    return std::unexpected(query.error());
+auto rows = refql::execute(database, *query);
+```
+
+Even a single runtime field produces a `dynamic_row<User>`. Read a field
+by its typed member or its selector, or iterate the selected values in
+request order. See [runtime-selected projections](docs/DYNAMIC_PROJECTIONS.md)
+for a working example and the distinction between an omitted field and NULL.
+
+#### Lazy result sets
+
+Pass any of the queries above to `stream` to read rows one at a time.
+Check opening and iteration separately.
+
+```cpp
+auto rows = refql::stream(database, refql::select<User>()
+    .order_by(refql::field<^^User::id>.ascending())
+    .project(refql::field<^^User::username>));
+if (!rows)
+    return std::unexpected(rows.error());
+
+for (const auto& username : *rows) {
+    if (!username)
+        return std::unexpected(username.error());
+    process(*username);
+}
+```
+
+The move-only result set is a single-pass C++20 input range. Use
+`rows->next()` for explicit stepping and `rows->close()` to release a
+cursor early and check cleanup. See [streaming](docs/STREAMING.md) for
+ownership, invalidation and error handling.
 
 ## Design principles
 
@@ -169,7 +237,7 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 ## Scope
 
-Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, and runtime field selection. Grouping is planned for M8. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. Grouping is planned for M8. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
 Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every database engine.
 
@@ -194,7 +262,7 @@ the schema generator and inspector.
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, SQLite execution and an independent range backend.
+test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, projections, SQLite streaming and independent eager and cursor backends.
 
 
 ### VS Code on Linux or WSL
@@ -240,9 +308,9 @@ the host. Only `build/docker/gcc-16.2/` is writable in the checkout. Its
 `build/debug/` and `build/release/` instead. The old `build/gcc-16.2/`
 directory is unused. No host compiler installation is required.
 
-### Verified M0 results
+### Verified toolchain probes
 
-All three tests passed on Linux amd64 with GCC 16.2.0 and its bundled libstdc++,
+The feature probes passed on Linux amd64 with GCC 16.2.0 and its bundled libstdc++,
 CMake/CTest 3.31.6 and Ninja 1.12.1. The Dockerfile pins the compiler image by
 digest. Debian package versions for CMake and Ninja may change on a fresh build.
 
@@ -251,5 +319,6 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Field visitor](tests/cpp/field_visitor.cpp) | Enumerate members, retain metadata with `std::define_static_array`, expand in order, read names and mutate an integer and a string via splicing | `__cpp_impl_reflection=202603`, `__cpp_expansion_statements=202506` |
 | [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
+| [C++23 generator](tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
 
-M1 through M6b were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M7c were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

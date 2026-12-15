@@ -144,7 +144,7 @@ Status vocabulary:
 **Status:** Accepted. Resolves the compiler choice in D009.
 
 Use the Dockerfile's digest-pinned official GCC 16.2.0 image with CMake, Ninja
-and CTest. The [M0 probes](../README.md#verified-m0-results) passed with
+and CTest. The [M0 probes](../README.md#verified-toolchain-probes) passed with
 `-std=c++26` and target-specific `-freflection`, including annotation extraction.
 This covers our immediate needs without a development compiler or changes to
 the host toolchain. Run the probes again before changing the compiler pin.
@@ -400,14 +400,91 @@ choose how to handle large inputs without silently changing query semantics.
 See the [contract](DYNAMIC.md), [SQLite tests](../tests/query/dynamic.cpp)
 and [backend dispatch tests](../tests/query/dispatch.cpp).
 
+## D027 — Typed projections for eager SELECT (2026-12-15)
+
+Accepted for M7a. Extends D025 and D026 while preserving D019 and D023.
+
+Call `project` last on either builder. The result owns the base query so
+several projections can reuse its filters without changing their meaning.
+One selected member yields its own declared type. Multiple members yield
+a tuple in argument order. Named output records match by exact persisted
+name and type, including optionality. Reject duplicate and ambiguous
+selections. A full record remains the default.
+
+A partial source entity would conflate an omitted column with a default
+value or SQL NULL. Instead, a named projection defines a complete, smaller
+record. The existing name-based mapper handles it. Scalar and tuple
+projections use checked positional reads because the backend receives
+an explicit ordered list. The source descriptor stays intact for clauses
+that refer to unselected fields.
+
+Store the selection in static metadata and pass a span through the existing
+synchronous ADL request. This changes the layout of `select_description`
+and requires rebuilding compiled backends. The driver still compiles as
+C++23 without application types or reflection. Execution remains eager.
+See the [contract](PROJECTIONS.md), [SQLite tests](../tests/query/projection.cpp)
+and [non-SQL dispatch test](../tests/query/dispatch.cpp).
+
+## D028 — Runtime-selected projections and owning rows (2026-12-15)
+
+Accepted for M7b. Extends D026 and D027.
+
+Return a checked projected query when the caller provides resolved fields
+or a range of them. Preserve the requested order and reject duplicate and
+empty selections. An empty span already means a complete entity in D027.
+Keep that meaning exclusive to queries without an explicit projection.
+
+Reuse the synchronous SELECT request. The query owns the indexes and
+lends them during execution. Generate one checked decoder per persisted
+member so each result position can be read using its source codec. The
+backend API and parameter numbering stay unchanged.
+
+Use one owning variant per selected value. Unlike predicate operands,
+output values preserve optional wrappers. Field indexes distinguish
+repeated types. This keeps the same row type for any selection width and
+avoids constructing a partial entity. The costs are one vector per row,
+storage for the largest variant alternative per value and a linear search
+for checked `get` access. A read-only `values()` span permits inspection
+without copying. A missing field is a lookup error and a selected NULL is
+a successful empty optional.
+
+See the [contract](DYNAMIC_PROJECTIONS.md), [SQLite tests](../tests/query/dynamic_projection.cpp)
+and [backend dispatch test](../tests/query/dispatch.cpp).
+
+## D029 — Lazy SELECT through an owning cursor
+
+Accepted for M7c. Extends D017, D023, D027 and D028.
+
+The M6 request borrows callbacks from the caller. A cursor can outlive
+that stack frame. Add a synchronous ADL `open_select` operation that takes
+only the metadata, query description and writer. Bind during opening.
+Keep eager dispatch independent so backends can offer either capability.
+SQLite shares preparation and binding and returns its RAII statement.
+The common result set owns this cursor and a copy of the projection decoder.
+
+Use `result<std::optional<Row>>` for `next()` so a backend error, exhaustion
+and a row containing SQL NULL remain distinguishable. Release the cursor
+at exhaustion or on failure. Prefer the original step or decoding error
+when cleanup also fails. An explicit `close()` reports cleanup failures.
+Early loop exit allows continuation. Destruction relies on cursor RAII.
+
+Expose a single-pass C++20 input range with one cached `result<Row>`.
+The iterator reports a late failure once. The result set invalidates
+iterator copies when the cursor advances. The [generator probe](../tests/cpp/generator.cpp)
+verified coroutine suspension, input iteration and early exit in the
+pinned toolchain. Sharing the explicit cursor with a small iterator keeps
+checked cleanup and explicit stepping available without another coroutine
+frame. The library has no generator dependency.
+
+See the [streaming contract](STREAMING.md), [SQLite tests](../tests/query/streaming.cpp)
+and [independent backend tests](../tests/query/streaming_dispatch.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
 |---|---|
 | Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
 | Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
-| Native resource lifetime | D017 covers SQLite. How will lazy results in M7 retain their statement? |
-| Mapping | D019 uses exact names for full records. Which partial projections should M7 support? |
 | Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
 | Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |

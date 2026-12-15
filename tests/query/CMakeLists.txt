@@ -26,3 +26,28 @@ add_executable(sqlite_dynamic_query dynamic.cpp)
 target_link_libraries(sqlite_dynamic_query PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_dynamic_query PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.dynamic_query COMMAND sqlite_dynamic_query)
+
+add_executable(sqlite_projection projection.cpp)
+target_link_libraries(sqlite_projection PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_projection PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.projection COMMAND sqlite_projection)
+
+add_executable(sqlite_dynamic_projection dynamic_projection.cpp)
+target_link_libraries(sqlite_dynamic_projection PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_dynamic_projection PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.dynamic_projection COMMAND sqlite_dynamic_projection)
+
+add_executable(sqlite_streaming streaming.cpp)
+target_link_libraries(sqlite_streaming PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_streaming PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.streaming COMMAND sqlite_streaming)
+
+add_library(stream_test_backend STATIC sequence.cpp)
+target_compile_features(stream_test_backend PRIVATE cxx_std_23)
+target_include_directories(stream_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(stream_test_backend PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(streaming_dispatch streaming_dispatch.cpp)
+target_link_libraries(streaming_dispatch PRIVATE refql::refql stream_test_backend)
+target_compile_options(streaming_dispatch PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME query.streaming_dispatch COMMAND streaming_dispatch)

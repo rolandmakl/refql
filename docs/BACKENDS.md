@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5 and M6)
+# Backend operations and ADL (M5 through M7c)
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -75,7 +75,7 @@ chooses its own writer and reader types. Binding slots start at one.
 | `execute_list` | Table metadata | Invoke `read` once per record |
 | `execute_update` | Non-key fields in order, key last | Direct affected-row count |
 | `execute_erase` | Key at slot one | Direct affected-row count |
-| `execute_select` | Postfix description, predicate values, limit and offset | Invoke `read` once per matching result row |
+| `execute_select` | Projection, postfix description, predicate values, limit and offset | Invoke `read` once per matching result row |
 
 [Typed](QUERY.md) and [dynamic queries](DYNAMIC.md) use the same callback
 wrapper and ADL dispatch. The description uses persisted column indexes
@@ -87,8 +87,26 @@ limit first. SQLite checks the total against the connection's variable limit.
 
 Dynamic binding visits a variant containing each persisted field's
 underlying value type. The writer must support those types and signed
-64-bit paging values. The query owns the backing storage for both spans
-during the call. Rebuild compiled backends when updating the node layout.
+64-bit paging values. The dynamic query owns its predicate and ordering
+storage during the call.
+
+[Typed projections](PROJECTIONS.md) add a span of `projection_term` to
+`select_description`. Rebuild compiled backends with the updated layout.
+An empty span requests the complete record. Otherwise the backend must
+return exactly the indicated columns in order, preserving persisted names,
+or report an unsupported selection. Each index addresses the original
+source table. Filtering and ordering still use that table's full metadata.
+Projection terms consume no binding slots. The common decoder calls
+`read_value<V>(row, position)` for scalar and tuple elements using zero-based
+output positions, or `read_record<R>(row)` for a named result. Both calls
+use ADL. The projection span refers to static storage for M7a.
+
+[Runtime-selected projections](DYNAMIC_PROJECTIONS.md) use the same request.
+The span borrows the projected query's vector of field indexes. The common
+decoder selects a checked `read_value<V>` function for each requested
+column and stores the result by persisted index in an owning variant.
+The backend reader must support all persisted member types because any
+member can be selected. Only selected columns are read at runtime.
 
 The [C++23 range test](../tests/query/range.cpp) handles a bounded interval
 without SQL or reflection.
@@ -103,6 +121,33 @@ with its codec type names in `table_definition`. The compiled
 `execute_create_table` and `execute_validate_table` overloads consume that
 definition. CRUD takes only the common part. The SQLite schema preview,
 native handles, transactions and raw SQL remain backend-specific.
+
+## Cursor operations
+
+[`stream(db, query)`](STREAMING.md) requires a backend opening operation.
+The eager `execute_select` request stays available independently. The
+[range backend](../tests/query/range.cpp) implements only eager execution
+and the [sequence backend](../tests/query/sequence.cpp) only streaming.
+
+| ADL operation | Contract |
+|---|---|
+| `open_select(connection&, open_select_request<Writer>)` | Return `result<Cursor>` after preparation and binding. |
+| `next_row(Cursor&)` | Return `result<std::optional<Reader>>`. An empty optional means completion. |
+| `close_cursor(Cursor&)` | Release the cursor and return `result<void>`, including cleanup failures. |
+
+The opening request contains the same table, SELECT description and write
+callback as eager SELECT. It has no read callback. Consume the writer
+synchronously and own any required data before returning. The cursor must
+be movable and release resources without throwing on destruction, including
+when abandoned before the first read. The common result set owns the
+decoder. It converts each backend reader to an owning row before advancing.
+A reader may borrow storage until the next cursor operation.
+
+The connection type selects `open_select`. The returned cursor type
+selects `next_row` and `close_cursor`. SQLite returns its existing statement.
+The [compiled overloads](../src/sqlite/query.cpp) share statement opening
+between eager and lazy reads, and delegate stepping and cleanup to
+`statement::step` and `statement::finalize`.
 
 ## CMake boundaries
 

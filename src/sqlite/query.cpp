@@ -16,14 +16,21 @@ std::string target(table_metadata table)
     return "main." + quote_identifier(table.name);
 }
 
-std::string select_sql(table_metadata table)
+std::string select_sql(table_metadata table, std::span<const projection_term> fields)
 {
     std::string projection;
-    for (const auto& column : table.columns) {
+    auto append = [&](const column_metadata& column) {
         if (!projection.empty())
             projection += ", ";
         const auto quoted = quote_identifier(column.name);
         projection += "t." + quoted + " AS " + quoted;
+    };
+    if (fields.empty()) {
+        for (const auto& column : table.columns)
+            append(column);
+    } else {
+        for (auto field : fields)
+            append(table.columns[field.field_index]);
     }
     return "SELECT " + projection + " FROM " + target(table) + " AS t";
 }
@@ -126,7 +133,10 @@ result<std::string> select_statement(table_metadata table, select_description qu
         }
     }
 
-    auto sql = detail::select_sql(table);
+    for (auto field : query.projection)
+        if (field.field_index >= table.columns.size())
+            return invalid_query("unknown projection field");
+    auto sql = detail::select_sql(table, query.projection);
     if (stack.size() > 1)
         return invalid_query("uncombined predicates");
     if (!stack.empty())
@@ -156,7 +166,7 @@ result<std::string> select_statement(table_metadata table, select_description qu
 
 } // namespace
 
-result<void> execute_select(connection& db, select_request<statement, row_view> request)
+result<statement> open_select(connection& db, open_select_request<statement> request)
 {
     if (!db.handle())
         return invalid_query("connection is closed");
@@ -168,7 +178,25 @@ result<void> execute_select(connection& db, select_request<statement, row_view> 
     if (!stmt)
         return std::unexpected(std::move(stmt.error()));
     if (auto bound = request.write(*stmt); !bound)
-        return bound;
+        return std::unexpected(std::move(bound.error()));
+    return stmt;
+}
+
+result<std::optional<row_view>> next_row(statement& cursor)
+{
+    return cursor.step();
+}
+
+result<void> close_cursor(statement& cursor)
+{
+    return cursor.finalize();
+}
+
+result<void> execute_select(connection& db, select_request<statement, row_view> request)
+{
+    auto stmt = open_select(db, {request.table, request.query, request.write});
+    if (!stmt)
+        return std::unexpected(std::move(stmt.error()));
     return detail::read_all(*stmt, request.read);
 }
 

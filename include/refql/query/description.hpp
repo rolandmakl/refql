@@ -40,12 +40,19 @@ struct sort_term
     sort_direction direction;
 };
 
+struct projection_term
+{
+    std::size_t field_index;
+};
+
 struct select_description
 {
     std::span<const expression_node> predicate;
     std::span<const sort_term> ordering;
     bool has_limit;
     bool has_offset;
+    // Empty selects the entire entity. Explicit fields are in output order.
+    std::span<const projection_term> projection{};
 };
 
 } // namespace refql
