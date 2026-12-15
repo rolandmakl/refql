@@ -100,3 +100,13 @@ void invalid_references()
     (void)schema_sql<not_member>();
     (void)schema_sql<not_nullable>();
 }
+
+struct generated_string
+{
+    [[=refql::primary_key{.generated = true}]] std::string id;
+};
+
+void invalid_generation()
+{
+    (void)refql::sqlite::schema_sql<generated_string>();
+}

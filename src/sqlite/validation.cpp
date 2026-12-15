@@ -1,6 +1,8 @@
 #include <refql/sqlite/schema.hpp>
 
-namespace refql::sqlite::detail {
+#include "identifier.hpp"
+
+namespace refql::sqlite {
 
 namespace {
 
@@ -110,7 +112,9 @@ void compare_columns(schema_report& report, std::span<const column_metadata> col
             && !expected.primary_key && affinity(types[i]) == affinity(field.declared);
         if (types[i] != field.declared && !same_affinity)
             issues.push_back({issue::type_mismatch, field.name, std::string(types[i]), field.declared});
-        if (expected.nullable == field.required)
+        // INTEGER PRIMARY KEY is implicitly non-null even without explicit NOT NULL.
+        if (expected.nullable == field.required && !(expected.generated && field.pk == 1
+                                                      && field.declared == "INTEGER"))
             issues.push_back({issue::nullability_mismatch, field.name,
                               expected.nullable ? "nullable" : "NOT NULL",
                               field.required ? "NOT NULL" : "nullable"});
@@ -172,7 +176,7 @@ void compare_indexes(schema_report& report, std::span<const column_metadata> col
 std::string describe_reference(std::string_view parent, std::string_view target,
                                std::string_view on_delete, std::string_view on_update)
 {
-    return quote_identifier(parent) + "(" + quote_identifier(target) + ") ON DELETE "
+    return detail::quote_identifier(parent) + "(" + detail::quote_identifier(target) + ") ON DELETE "
            + std::string(on_delete) + " ON UPDATE " + std::string(on_update);
 }
 
@@ -188,8 +192,8 @@ void compare_references(schema_report& report, std::span<const column_metadata> 
         if (!field.reference)
             continue;
         const auto& fk = *field.reference;
-        const auto expected = describe_reference(fk.table, fk.column, action_sql(fk.on_delete),
-                                                 action_sql(fk.on_update));
+        const auto expected = describe_reference(fk.table, fk.column, detail::action_sql(fk.on_delete),
+                                                 detail::action_sql(fk.on_update));
         const auto found = std::ranges::find(actual, field.name, &foreign_info::field);
         if (found == actual.end()) {
             report.issues.push_back({issue::foreign_key_mismatch, std::string(field.name),
@@ -197,8 +201,8 @@ void compare_references(schema_report& report, std::span<const column_metadata> 
             continue;
         }
         if (found->parent != fk.table || found->target != fk.column
-            || found->on_delete != action_sql(fk.on_delete)
-            || found->on_update != action_sql(fk.on_update))
+            || found->on_delete != detail::action_sql(fk.on_delete)
+            || found->on_update != detail::action_sql(fk.on_update))
             report.issues.push_back({issue::foreign_key_mismatch, found->field, expected,
                 describe_reference(found->parent, found->target.value_or(""),
                                    found->on_delete, found->on_update)});
@@ -217,11 +221,12 @@ void compare_references(schema_report& report, std::span<const column_metadata> 
 
 } // namespace
 
-result<schema_report> inspect_table(connection& db, std::string_view table,
-                                    std::span<const column_metadata> columns,
-                                    std::span<const std::string_view> types,
-                                    validation_mode mode)
+result<schema_report> execute_validate_table(connection& db, table_definition definition,
+                                             validation_mode mode)
 {
+    const auto table = definition.name;
+    const auto columns = definition.columns;
+    const auto types = definition.types;
     schema_report report{std::string(table), {}};
     auto tables = inspect<table_info>(db, R"(
         SELECT type, wr, strict, (SELECT foreign_keys FROM pragma_foreign_keys) AS enforced
@@ -259,6 +264,13 @@ result<schema_report> inspect_table(connection& db, std::string_view table,
     if (!indexes)
         return std::unexpected(std::move(indexes.error()));
     compare_indexes(report, columns, *indexes, mode);
+    // INTEGER PRIMARY KEY DESC has a separate index and cannot generate rowids.
+    if (std::ranges::contains(*indexes, std::string_view{"pk"}, &index_info::origin)) {
+        for (const auto& column : columns)
+            if (column.generated)
+                report.issues.push_back({issue::primary_key_mismatch, std::string(column.name),
+                                         "rowid alias", "separate primary key index"});
+    }
 
     auto references = inspect<foreign_info>(db, R"(
         SELECT "from" AS field, "table" AS parent, "to" AS target,
@@ -271,4 +283,4 @@ result<schema_report> inspect_table(connection& db, std::string_view table,
     return report;
 }
 
-} // namespace refql::sqlite::detail
+} // namespace refql::sqlite

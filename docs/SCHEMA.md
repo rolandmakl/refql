@@ -15,7 +15,7 @@ caller-owned transaction.
 struct [[=refql::table{"users"}]] user
 {
     [[=refql::primary_key{}]] std::int64_t id;
-    [[=refql::unique{}]] std::string email;
+    [[=refql::unique{}]] std::string username;
     [[=refql::column{"display_name"}, =refql::indexed{}]] std::string name;
     std::optional<int> age;
     [[=refql::transient{}]] std::string cache;
@@ -50,7 +50,7 @@ int main()
 The two statements are returned separately, in execution order.
 
 ```sql
-CREATE TABLE "users" ("id" INT NOT NULL PRIMARY KEY, "email" TEXT NOT NULL UNIQUE, "display_name" TEXT NOT NULL, "age" INTEGER)
+CREATE TABLE "users" ("id" INT NOT NULL PRIMARY KEY, "username" TEXT NOT NULL UNIQUE, "display_name" TEXT NOT NULL, "age" INTEGER)
 CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 ```
 
@@ -61,6 +61,7 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | `table{"users"}` | Override the unqualified C++ type name. Anonymous types need an explicit table name for DDL. |
 | `column{"display_name"}` | Override the member name for DDL and result matching. |
 | `primary_key{}` | One optional key declaration per table. Its value must be supplied and non-NULL. |
+| `primary_key{.generated = true}` | M5 opt-in for a generated `std::int64_t` key. |
 | `unique{}` | Add a single-column UNIQUE constraint. SQLite permits multiple NULLs. |
 | `indexed{}` | Generate a separate non-unique index on this column. |
 | `foreign_key{^^user::id}` | Reference a persisted primary or unique member. |
@@ -69,12 +70,13 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 
 Use the `refql::` prefix as in the example. All persisted non-optional fields
 are NOT NULL. Optional fields are nullable. Columns use the [codec](CODECS.md)
-storage class, with one intentional SQLite spelling choice. Integer primary
+storage class, with one intentional SQLite spelling choice. Caller-supplied integer primary
 keys use `INT NOT NULL PRIMARY KEY` because [SQLite gives the exact type
 INTEGER special rowid behavior](https://www.sqlite.org/lang_createtable.html#rowid).
-There is no generated key or AUTOINCREMENT policy in M4. SQLite's usual
-column affinity rules still apply. The schema does not enforce every codec
-invariant, such as a boolean's allowed numeric values.
+[Generated keys](CRUD.md) use `INTEGER NOT NULL PRIMARY KEY` without
+AUTOINCREMENT. SQLite's usual column affinity rules still apply. The schema
+does not enforce every codec invariant, such as a boolean's allowed numeric
+values.
 
 Names are nonempty literal identifiers without embedded NULs. Embedded double
 quotes are doubled. A dot is part of the name. SQLite column names must be
@@ -111,7 +113,7 @@ match after removing one optional wrapper. A transient member cannot be a
 target. A self-reference may name an earlier member of the same record.
 
 The generated clause is `REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE CASCADE`.
-Both actions default to `no_action`. Other choices are `restrict`, `cascade`,
+Both actions default to `referential_action::none` (NO ACTION). Other choices are `restrict`, `cascade`,
 `set_null` and `set_default`. The last two require an optional source because
 refql generates no SQL defaults. Use `indexed` explicitly to index a child key.
 

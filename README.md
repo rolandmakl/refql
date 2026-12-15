@@ -8,7 +8,7 @@ The project and public C++ namespace are named `refql`. The license and distribu
 
 ## Motivation
 
-refql is an independent, reusable modern C++ library for working with relational databases. It originated in the design of a terminal-based email client, which needs a local SQLite database for messages, accounts, synchronization state, drafts, and other cached information. The persistence component is valuable enough to develop as its own project, independent of email or any other application domain.
+refql is a standalone modern C++ library for working with relational databases. It uses static reflection to map ordinary C++ types to database tables and rows.
 
 The project has two equally important objectives:
 
@@ -50,18 +50,25 @@ M4.2 adds [read-only schema validation](docs/VALIDATION.md). Call
 `refql::sqlite::validate_table<T>(db)` to check an existing table and inspect
 the differences before using it.
 
-## Intended experience
+M5 adds [automatic CRUD](docs/CRUD.md) with caller-supplied and generated
+keys. Include `<refql/crud.hpp>` and `<refql/sqlite.hpp>`, and link
+`refql::sqlite_mapping`. The [standalone application](examples/basic/)
+demonstrates all five operations. [Backend dispatch](docs/BACKENDS.md)
+uses argument-dependent lookup (ADL) to select compiled overloads.
 
-The entity below uses M4 annotations. The higher-level database methods and query builders that follow are **proposed API sketches**. See the [schema example](docs/SCHEMA.md) for executable code.
+## Using refql
+
+The entity below opts into a generated key. The query builders in section 3
+are **proposed API sketches**.
 
 ```cpp
 struct [[=refql::table{"users"}]] User
 {
-    [[=refql::primary_key{}]]
-    std::int64_t id;
+    [[=refql::primary_key{.generated = true}]]
+    std::int64_t id{};
 
     [[=refql::unique{}]]
-    std::string email;
+    std::string username;
 
     std::string name;
     std::optional<int> age;
@@ -81,11 +88,13 @@ auto stmt = database.prepare("SELECT name FROM users WHERE id = ?");
 ### 2. Reflected object mapping and CRUD
 
 ```cpp
-database.create_table<User>();
-database.insert(user);
-auto found = database.find<User>(42);
-auto users = database.query<User>(
-    "SELECT id, email, name, age, created_at FROM users WHERE age >= ?", 18);
+// With an open connection and an existing users table
+User user{.username = "ada", .name = "Ada"};
+auto id = refql::insert(database, user);
+if (id) {
+    auto found = refql::find<User>(database, *id);
+    // Check found for errors and *found for a matching record.
+}
 ```
 
 ### 3. Optional type-safe query construction
@@ -122,7 +131,7 @@ auto users = query.execute();
 
 A runtime field selector should resolve a name or stable column ID against reflected persisted-field metadata, rather than accepting arbitrary SQL. For example, a grouping query could have a fixed result shape (a nullable integer age and a count), or return a documented variant/dynamic key if the grouping field is chosen at runtime. `GROUP BY` must not simply return full entities with arbitrary non-grouped columns.
 
-Static and dynamic queries should share field metadata, expression semantics, codecs, dialect rules and prepared-statement execution. Separate builders and an optional `.dynamic()` transition are proposed API directions, not settled implementation requirements.
+Static and dynamic queries should share field metadata, expression semantics, codecs, backend rules and prepared-statement execution. Separate builders and an optional `.dynamic()` transition are proposed API directions, not settled implementation requirements.
 
 ## Design principles
 
@@ -150,7 +159,7 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, and eventually typed queries, dynamic composition, runtime field selection and grouping. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
-Out of scope for the initial library: implementing a SQL engine, email functionality, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every SQL dialect.
+Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every database engine.
 
 ## Documentation
 
@@ -163,16 +172,17 @@ Out of scope for the initial library: implementing a SQL engine, email functiona
 
 The Dockerfile installs SQLite development files alongside the pinned GCC
 toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
-need SQLite headers and the library discoverable by CMake. Schema validation
-uses SQLite 3.37 or newer. With `BUILD_TESTING=OFF`, the default build compiles
-just the driver. Linking `refql::sqlite_mapping` also builds the schema inspector.
+need SQLite 3.37 or newer and its headers discoverable by CMake.
+With `BUILD_TESTING=OFF`, the default build compiles
+the driver and CRUD overloads. Linking `refql::sqlite_mapping` also builds
+the schema generator and inspector.
 
 ### CLion
 
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics.
+test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example.
 
 
 ### VS Code on Linux or WSL
@@ -230,4 +240,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 
-M1 through M4.2 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M5 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

@@ -13,11 +13,11 @@ Status vocabulary:
 
 **Status:** Established intent.
 
-**Context:** The original project idea was a terminal email client supporting Gmail, Microsoft and other accounts. SQLite was proposed for local persistence and caches. The owner identified the SQL portion as a worthwhile independent project that could serve other SQLite or database-backed applications.
+**Context:** Applications need reusable database operations while retaining control over their own data models and business rules.
 
-**Decision:** Develop this as a separate library/project. The email client may consume it but must not define its architecture or introduce dependencies into it.
+**Decision:** Develop refql as a standalone relational database library with a public C++ API.
 
-**Consequences:** Domain models, synchronization logic, provider APIs, terminal UI, OAuth and mail-specific behavior stay outside this repository. Independent tests/examples and a public consumer interface matter.
+**Consequences:** Keep application-specific dependencies and workflows outside the library. Verify the public interface through independent tests and standalone examples.
 
 ## D002 — Modern C++ as an explicit learning objective
 
@@ -31,9 +31,9 @@ Status vocabulary:
 
 ## D003 — SQLite first, other engines possible
 
-**Status:** Proposed baseline, consistent with the owner's interest in reusable SQLite or other database applications.
+**Status:** SQLite first. D023 defines the backend boundary adopted in M5.
 
-**Decision:** Implement only SQLite initially. Distinguish reflection/relational metadata, mapping, SQL dialect, and native driver responsibilities. Consider PostgreSQL later as a practical test of these boundaries.
+**Decision:** Implement only SQLite initially. Distinguish reflection/relational metadata, mapping, backend operations and native driver responsibilities. Consider PostgreSQL later as a practical test of these boundaries.
 
 **Alternatives considered:** SQLite-only ORM (simplest immediate implementation); a fully generic SQL engine abstraction from day one (broader but speculative).
 
@@ -85,7 +85,7 @@ Status vocabulary:
 
 **Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support explicit stable SQL names and later schema validation/versioned migrations.
 
-**Rationale:** C++ entities and physical databases evolve independently. Some consumers use disposable caches; others persist irreplaceable drafts, user data or business records. The library cannot assume all data can be regenerated.
+**Rationale:** C++ entities and physical databases evolve independently. Applications may store anything from disposable caches to irreplaceable business records. The library cannot assume all data can be regenerated.
 
 **Consequences:** Destructive migrations and cache rebuilds require explicit application policy. Even `CREATE TABLE IF NOT EXISTS` does not validate schema compatibility.
 
@@ -123,7 +123,7 @@ Status vocabulary:
 
 **Decision:** Separate static field/type metadata, runtime operands, and runtime query shape. Typed expressions must accept ordinary runtime values and bind them safely. Support optional predicates and validated runtime field selection (including ordering and grouping). Static reflection is an enabling technology, not a requirement that every query be constant-evaluated.
 
-**Proposed implementation:** A typed expression path and a stable-type dynamic builder share relational metadata, field/operator semantics, codecs, dialect lowering and prepared statement execution. Static nodes can encode member identity/operator in their type and own runtime values in their object. Dynamic nodes may use type erasure, a structured AST or another justified representation; a `.dynamic()` conversion is optional. Runtime field choices resolve against generated ordinary descriptors, not runtime `std::meta::info` template arguments.
+**Proposed implementation:** A typed expression path and a stable-type dynamic builder share relational metadata, field/operator semantics, codecs and backend execution as described in D023. Static nodes can encode member identity/operator in their type and own runtime values in their object. Dynamic nodes may use type erasure, a structured AST or another justified representation; a `.dynamic()` conversion is optional. Runtime field choices resolve against generated ordinary descriptors, not runtime `std::meta::info` template arguments.
 
 **Alternatives considered:** Compile-time-only query builder (rejects ordinary runtime composition); raw SQL as the sole runtime escape hatch (inadequate for the intended typed query layer, although raw SQL remains supported); independent duplicated static/dynamic query engines (unnecessary unless evidence justifies divergence).
 
@@ -315,6 +315,39 @@ Compile the common inspector once in `refql::sqlite_mapping`. It reuses M3
 decoding while leaving the driver independent of reflection. See the
 [scope and comparison rules](VALIDATION.md) and [tests](../tests/schema/validation.cpp).
 
+## D023 — Compiled backend operations through ADL (2026-12-15)
+
+Accepted for M5. Refines D003, D005, D007 and D010. Keep reflection and
+public CRUD templates in common headers. Resolve ordinary execution
+overloads in the connection's namespace through argument-dependent lookup.
+Each backend owns its operation implementation. The common API imposes no
+query language, statement class or virtual connection hierarchy.
+
+The application instantiates field access for its own types. Requests borrow
+typed callbacks that hide the entity type from the backend. This preserves
+the C++23 driver, native statements and checked codecs. It costs an indirect
+call per callback and requires synchronous execution. The connection's
+static type determines the backend. Runtime plugin loading is outside this
+contract. The [in-memory test](../tests/crud/dispatch.cpp) checks that the
+generic headers and callbacks work without SQLite. See [backend boundaries](BACKENDS.md).
+
+## D024 — Key policy and CRUD results (2026-12-15)
+
+Accepted for M5. Extends D020 and D022. Keep caller-supplied keys by
+default. Opt in with `primary_key{.generated = true}` on `std::int64_t` to
+cover the entire SQLite rowid range. Schema generation and validation share
+that policy. Omit the generated key from inserts even if its member has a
+value. Use SQLite's ordinary rowid allocation without AUTOINCREMENT.
+
+Return the typed key for either policy using RETURNING, and finish the
+statement before reporting success. Leave the input object unchanged
+because a later rollback can invalidate the key. A missing row is a
+successful empty optional from find. Report direct affected counts for
+update and erase so missing and unexpectedly broad matches remain visible.
+List materializes complete owning records. Partial updates, query filters
+and streaming need separate contracts. See the [API](CRUD.md), [standalone
+consumer](../examples/basic/) and [integration tests](../tests/crud/).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -324,8 +357,8 @@ decoding while leaving the driver independent of reflection. See the
 | Native resource lifetime | D017 covers SQLite. How will lazy results in M7 retain their statement? |
 | Mapping | D019 uses exact names for full records. Which partial projections should M7 support? |
 | Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
-| Keys | Which generated-key, composite-key and affected-row semantics belong in initial CRUD? |
-| Annotations | D020 and D021 cover single-column constraints. Revisit generated keys and table-level constraints when needed. |
+| Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
+| Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
 | Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |
 | Query API | Expression templates versus other representations, static/dynamic builder interface, operand ownership, and SQL NULL behavior. |
 | Dynamic query representation | AST, type erasure or structured buffers; how to share lowering and whether to support `.dynamic()`. |

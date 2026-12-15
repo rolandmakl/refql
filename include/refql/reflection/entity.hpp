@@ -2,11 +2,13 @@
 
 #include <array>
 #include <meta>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 #include <refql/detail/optional.hpp>
+#include <refql/metadata.hpp>
 #include <refql/reflection/record.hpp>
 
 namespace refql {
@@ -31,45 +33,17 @@ struct identifier
 
 struct table { detail::identifier name; };
 struct column { detail::identifier name; };
-struct primary_key {};
+struct primary_key { bool generated = false; };
 struct unique {};
 struct indexed {};
 struct not_null {};
 struct transient {};
-
-enum class referential_action
-{
-    none,
-    restrict,
-    cascade,
-    set_null,
-    set_default,
-};
 
 struct foreign_key
 {
     std::meta::info target;
     referential_action on_delete = referential_action::none;
     referential_action on_update = referential_action::none;
-};
-
-// Runtime descriptors retain names and policies, never reflection objects.
-struct reference_metadata
-{
-    std::string_view table;
-    std::string_view column;
-    referential_action on_delete;
-    referential_action on_update;
-};
-
-struct column_metadata
-{
-    std::string_view name;
-    bool nullable;
-    bool primary_key;
-    bool unique;
-    bool indexed;
-    std::optional<reference_metadata> reference;
 };
 
 namespace detail {
@@ -180,7 +154,11 @@ consteval column_metadata describe_column()
 {
     using type = [:std::meta::type_of(Field):];
     constexpr bool nullable = is_optional<type>;
-    constexpr bool key = annotation<primary_key>(Field).has_value();
+    constexpr auto policy = annotation<primary_key>(Field);
+    constexpr bool key = policy.has_value();
+    constexpr bool generated = key && policy->generated;
+    static_assert(!generated || std::same_as<type, std::int64_t>,
+                  "refql: generated key requires std::int64_t");
     constexpr bool distinct = annotation<unique>(Field).has_value();
     constexpr bool index = annotation<indexed>(Field).has_value();
     static_assert(!nullable || !key, "refql: primary key cannot be optional");
@@ -192,6 +170,7 @@ consteval column_metadata describe_column()
         .name = column_name_of(Field),
         .nullable = nullable,
         .primary_key = key,
+        .generated = generated,
         .unique = distinct,
         .indexed = index,
         .reference = describe_reference<Field>()
@@ -222,6 +201,15 @@ struct entity_descriptor
         }
         return result;
     }();
+
+    static constexpr std::size_t key_index = [] consteval {
+        for (std::size_t i = 0; i < columns.size(); ++i)
+            if (columns[i].primary_key)
+                return i;
+        return columns.size();
+    }();
+
+    static constexpr table_metadata metadata{table_name, columns, key_index};
 
     static constexpr auto names = [] consteval {
         std::array<std::string_view, members.size()> result{};

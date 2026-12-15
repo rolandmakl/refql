@@ -15,6 +15,7 @@ foreach(reason IN ITEMS
         "duplicate SQLite column name"
         "transient field cannot have column attributes"
         "primary key cannot be optional"
+        "generated key requires std::int64_t"
         "not_null conflicts with std::optional"
         "multiple primary keys"
         "table annotation belongs on the record type"

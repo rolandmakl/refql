@@ -13,11 +13,11 @@ Status vocabulary:
 
 **Status:** Established intent.
 
-**Context:** The original project idea was a terminal email client supporting Gmail, Microsoft and other accounts. SQLite was proposed for local persistence and caches. The owner identified the SQL portion as a worthwhile independent project that could serve other SQLite or database-backed applications.
+**Context:** Applications need reusable database operations while retaining control over their own data models and business rules.
 
-**Decision:** Develop this as a separate library/project. The email client may consume it but must not define its architecture or introduce dependencies into it.
+**Decision:** Develop refql as a standalone relational database library with a public C++ API.
 
-**Consequences:** Domain models, synchronization logic, provider APIs, terminal UI, OAuth and mail-specific behavior stay outside this repository. Independent tests/examples and a public consumer interface matter.
+**Consequences:** Keep application-specific dependencies and workflows outside the library. Verify the public interface through independent tests and standalone examples.
 
 ## D002 — Modern C++ as an explicit learning objective
 
@@ -85,7 +85,7 @@ Status vocabulary:
 
 **Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support explicit stable SQL names and later schema validation/versioned migrations.
 
-**Rationale:** C++ entities and physical databases evolve independently. Some consumers use disposable caches; others persist irreplaceable drafts, user data or business records. The library cannot assume all data can be regenerated.
+**Rationale:** C++ entities and physical databases evolve independently. Applications may store anything from disposable caches to irreplaceable business records. The library cannot assume all data can be regenerated.
 
 **Consequences:** Destructive migrations and cache rebuilds require explicit application policy. Even `CREATE TABLE IF NOT EXISTS` does not validate schema compatibility.
 
