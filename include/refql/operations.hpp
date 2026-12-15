@@ -6,6 +6,7 @@
 
 #include <refql/error.hpp>
 #include <refql/metadata.hpp>
+#include <refql/query/description.hpp>
 
 namespace refql {
 
@@ -70,6 +71,15 @@ struct erase_request
 {
     table_metadata table;
     operation_callback<Writer> write_key;
+};
+
+template<class Writer, class Reader>
+struct select_request
+{
+    table_metadata table;
+    select_description query;
+    operation_callback<Writer> write;
+    operation_callback<const Reader> read;
 };
 
 } // namespace refql

@@ -1,6 +1,7 @@
 #include <refql/sqlite/operations.hpp>
 
 #include "identifier.hpp"
+#include "select.hpp"
 #include "state.hpp"
 
 namespace refql::sqlite {
@@ -8,13 +9,8 @@ namespace refql::sqlite {
 namespace {
 
 using detail::quote_identifier;
-
-// Qualify reads to prevent a missing quoted column becoming a string literal
-// on SQLite builds that accept double-quoted strings. Target main like validation.
-std::string target(table_metadata table)
-{
-    return "main." + quote_identifier(table.name);
-}
+using detail::select_sql;
+using detail::target;
 
 std::string key_name(table_metadata table)
 {
@@ -24,18 +20,6 @@ std::string key_name(table_metadata table)
 std::string predicate(table_metadata table)
 {
     return " WHERE " + target(table) + "." + key_name(table) + " = ?";
-}
-
-std::string select_sql(table_metadata table)
-{
-    std::string projection;
-    for (const auto& column : table.columns) {
-        if (!projection.empty())
-            projection += ", ";
-        const auto quoted = quote_identifier(column.name);
-        projection += "t." + quoted + " AS " + quoted;
-    }
-    return "SELECT " + projection + " FROM " + target(table) + " AS t";
 }
 
 std::string insert_sql(table_metadata table)
@@ -122,15 +106,7 @@ result<void> execute_list(connection& db, list_request<row_view> request)
     auto stmt = db.prepare(select_sql(request.table));
     if (!stmt)
         return std::unexpected(std::move(stmt.error()));
-    for (;;) {
-        auto row = stmt->step();
-        if (!row)
-            return std::unexpected(std::move(row.error()));
-        if (!*row)
-            return {};
-        if (auto decoded = request.read(**row); !decoded)
-            return decoded;
-    }
+    return detail::read_all(*stmt, request.read);
 }
 
 result<std::int64_t> execute_update(connection& db, update_request<statement> request)

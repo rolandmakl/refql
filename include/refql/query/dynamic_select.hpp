@@ -1,0 +1,106 @@
+#pragma once
+
+#include <refql/query/dynamic_field.hpp>
+#include <refql/query/select.hpp>
+
+namespace refql {
+
+template<reflected_record T>
+class dynamic_select_query
+{
+    std::optional<dynamic_predicate<T>> predicate_;
+    std::vector<sort_term> ordering_;
+    std::optional<std::int64_t> limit_;
+    std::optional<std::int64_t> offset_;
+
+    static sort_term sort(typename dynamic_field<T>::ordering order) { return order.term(); }
+    template<detail::order_for<T> Order>
+    static sort_term sort(Order) { return Order::term; }
+
+    // Mutate named builders in place. Chaining on a temporary returns an owner.
+    static decltype(auto) finish(auto&& self)
+    {
+        if constexpr (std::is_lvalue_reference_v<decltype(self)>)
+            return (self);
+        else
+            return dynamic_select_query(std::move(self));
+    }
+
+public:
+    dynamic_select_query() = default;
+
+    template<class P, bool Limit, bool Offset, class... Order>
+    explicit dynamic_select_query(select_query<T, P, Limit, Offset, Order...> source)
+        : ordering_(source.ordering.begin(), source.ordering.end())
+    {
+        if constexpr (!std::same_as<P, detail::unfiltered>)
+            predicate_.emplace(std::move(source.predicate));
+        if constexpr (Limit)
+            limit_ = source.limit_count;
+        if constexpr (Offset)
+            offset_ = source.offset_count;
+    }
+
+    decltype(auto) where(this auto&& self, dynamic_predicate<T> predicate)
+    {
+        if (self.predicate_)
+            self.predicate_->append(std::move(predicate), expression_op::logical_and);
+        else
+            self.predicate_.emplace(std::move(predicate));
+        return finish(std::forward<decltype(self)>(self));
+    }
+
+    template<class... Order>
+        requires (sizeof...(Order) > 0) && ((detail::order_for<Order, T>
+            || std::same_as<Order, typename dynamic_field<T>::ordering>) && ...)
+    decltype(auto) order_by(this auto&& self, Order... order)
+    {
+        (self.ordering_.push_back(sort(order)), ...);
+        return finish(std::forward<decltype(self)>(self));
+    }
+
+    decltype(auto) limit(this auto&& self, detail::page_integer auto count)
+    {
+        self.limit_ = detail::page_count(count);
+        return finish(std::forward<decltype(self)>(self));
+    }
+
+    decltype(auto) offset(this auto&& self, detail::page_integer auto count)
+    {
+        self.offset_ = detail::page_count(count);
+        return finish(std::forward<decltype(self)>(self));
+    }
+
+    [[nodiscard]] select_description description() const &
+    {
+        std::span<const expression_node> nodes;
+        if (predicate_)
+            nodes = predicate_->nodes_;
+        return {nodes, ordering_, limit_.has_value(), offset_.has_value()};
+    }
+
+    select_description description() const && = delete;
+
+    [[nodiscard]] auto limit_count() const { return limit_; }
+    [[nodiscard]] auto offset_count() const { return offset_; }
+
+    template<class Visitor>
+    void visit(Visitor& bind) const
+    {
+        if (predicate_)
+            for (const auto& value : predicate_->operands_)
+                std::visit(bind, value);
+        if (limit_)
+            bind(*limit_);
+        if (offset_)
+            bind(*offset_);
+    }
+};
+
+template<reflected_record T>
+[[nodiscard]] auto dynamic_select()
+{
+    return dynamic_select_query<T>{};
+}
+
+} // namespace refql

@@ -56,10 +56,14 @@ keys. Include `<refql/crud.hpp>` and `<refql/sqlite.hpp>`, and link
 demonstrates all five operations. [Backend dispatch](docs/BACKENDS.md)
 uses argument-dependent lookup (ADL) to select compiled overloads.
 
+M6 adds [typed SELECT queries](docs/QUERY.md) and [dynamic queries](docs/DYNAMIC.md)
+via `<refql/query.hpp>`.
+Build a query independently of a connection and run it with
+`refql::execute(db, query)`. Link the same `refql::sqlite_mapping` target.
+
 ## Using refql
 
-The entity below opts into a generated key. The query builders in section 3
-are **proposed API sketches**.
+The entity below opts into a generated key.
 
 ```cpp
 struct [[=refql::table{"users"}]] User
@@ -100,38 +104,46 @@ if (id) {
 ### 3. Optional type-safe query construction
 
 ```cpp
-int minimum_age = get_minimum_age(); // runtime input
+using refql::field;
+int minimum_age = 18; // May come from runtime input.
 
-auto users = database.select<User>()
-    .where(refql::field<^^User::age> >= minimum_age &&
-           refql::field<^^User::name> != "John")
-    .order_by<^^User::created_at>(refql::descending)
-    .limit(10)
-    .execute();
+auto query = refql::select<User>()
+    .where(field<^^User::age> >= minimum_age &&
+           field<^^User::name> != "John")
+    .order_by(field<^^User::created_at>.descending())
+    .limit(10);
+
+auto users = refql::execute(database, query);
 ```
 
-The compiler should understand the types and ownership of reflected fields. Runtime values should be passed as bound SQL parameters, not interpolated into SQL strings. The query's type may encode its structure; the query object holds runtime operands.
+The compiler checks field ownership and operand compatibility. The query owns
+its operands. SQLite binds the values during execution and returns a
+`refql::result<std::vector<User>>`. See the [complete example](docs/QUERY.md).
 
-#### Dynamic composition within the query layer
+#### Dynamic composition and runtime fields
 
-Applications must also be able to construct queries from optional filters and runtime-selected grouping or sorting fields. This is another mode of the third abstraction level, not a separate mandatory persistence API.
+Use a dynamic builder when the set of clauses depends on user input.
+Named builders update in place. The compiler still checks typed fields.
 
 ```cpp
-auto query = database.dynamic_select<User>();
-
+auto query = refql::dynamic_select<User>();
 if (minimum_age_filter)
     query.where(refql::field<^^User::age> >= *minimum_age_filter);
+if (selected_names)
+    query.where(refql::field<^^User::name>.in(*selected_names));
 
-if (name_filter)
-    query.where(refql::field<^^User::name> == *name_filter);
-
-query.order_by<^^User::created_at>(refql::descending);
-auto users = query.execute();
+auto sort = refql::dynamic_field<User>::resolve(sort_by);
+if (!sort)
+    return std::unexpected(sort.error());
+query.order_by(sort->descending());
+auto users = refql::execute(database, query);
 ```
 
-A runtime field selector should resolve a name or stable column ID against reflected persisted-field metadata, rather than accepting arbitrary SQL. For example, a grouping query could have a fixed result shape (a nullable integer age and a count), or return a documented variant/dynamic key if the grouping field is chosen at runtime. `GROUP BY` must not simply return full entities with arbitrary non-grouped columns.
-
-Static and dynamic queries should share field metadata, expression semantics, codecs, backend rules and prepared-statement execution. Separate builders and an optional `.dynamic()` transition are proposed API directions, not settled implementation requirements.
+Lookups use exact persisted column names. Repeated filters combine with AND.
+An empty list matches no rows. Call `.dynamic()` on a typed query to keep
+its existing filters, sorting and pagination. Both builders use the same
+backend operation and return complete records. See the [working example
+and runtime comparison API](docs/DYNAMIC.md).
 
 ## Design principles
 
@@ -157,7 +169,7 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 ## Scope
 
-Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, and eventually typed queries, dynamic composition, runtime field selection and grouping. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, and runtime field selection. Grouping is planned for M8. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
 Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every database engine.
 
@@ -174,7 +186,7 @@ The Dockerfile installs SQLite development files alongside the pinned GCC
 toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
 need SQLite 3.37 or newer and its headers discoverable by CMake.
 With `BUILD_TESTING=OFF`, the default build compiles
-the driver and CRUD overloads. Linking `refql::sqlite_mapping` also builds
+the driver, CRUD and query overloads. Linking `refql::sqlite_mapping` also builds
 the schema generator and inspector.
 
 ### CLion
@@ -182,7 +194,7 @@ the schema generator and inspector.
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example.
+test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, SQLite execution and an independent range backend.
 
 
 ### VS Code on Linux or WSL
@@ -240,4 +252,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 
-M1 through M5 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M6b were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

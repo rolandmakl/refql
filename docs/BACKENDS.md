@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5)
+# Backend operations and ADL (M5 and M6)
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -8,7 +8,7 @@ entity type. The compiled operations know how to store and retrieve its values.
 flowchart TD
     app["Application entity and connection"]
     subgraph common["refql · common headers"]
-        api["insert · find · update · list · erase"]
+        api["insert · find · update · list · erase · select"]
         meta["entity_descriptor&lt;T&gt; · key_type_t&lt;T&gt;"]
         req["table_metadata + operation callbacks"]
         api --> meta --> req
@@ -75,6 +75,23 @@ chooses its own writer and reader types. Binding slots start at one.
 | `execute_list` | Table metadata | Invoke `read` once per record |
 | `execute_update` | Non-key fields in order, key last | Direct affected-row count |
 | `execute_erase` | Key at slot one | Direct affected-row count |
+| `execute_select` | Postfix description, predicate values, limit and offset | Invoke `read` once per matching result row |
+
+[Typed](QUERY.md) and [dynamic queries](DYNAMIC.md) use the same callback
+wrapper and ADL dispatch. The description uses persisted column indexes
+and one-based parameter slots. A comparison consumes one slot. An `in`
+node consumes `operand_count` consecutive slots starting at `operand_index`.
+An empty list has both fields zero and evaluates to false. NULL tests and
+Boolean operators take no slots. Paging values follow predicate operands,
+limit first. SQLite checks the total against the connection's variable limit.
+
+Dynamic binding visits a variant containing each persisted field's
+underlying value type. The writer must support those types and signed
+64-bit paging values. The query owns the backing storage for both spans
+during the call. Rebuild compiled backends when updating the node layout.
+
+The [C++23 range test](../tests/query/range.cpp) handles a bounded interval
+without SQL or reflection.
 
 Readers supply `read_record<T>` for complete records. SQLite reuses its
 checked mapping and codecs. The [in-memory test](../tests/crud/dispatch.cpp)
@@ -92,7 +109,7 @@ native handles, transactions and raw SQL remain backend-specific.
 | Target | Contents |
 |---|---|
 | `refql::refql` | Common headers and C++26 reflection settings, also available as `refql::reflection` |
-| `refql::sqlite` | C++23 driver and compiled CRUD overloads in `librefql-sqlite` |
+| `refql::sqlite` | C++23 driver and compiled CRUD and query overloads in `librefql-sqlite` |
 | `refql::sqlite_mapping` | Compiled SQLite schema generation and validation, with both targets above linked publicly |
 
 The [standalone consumer](../examples/basic/) links `refql::sqlite_mapping`.

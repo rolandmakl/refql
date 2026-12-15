@@ -8,6 +8,7 @@ add_library(refql_sqlite
     error.cpp
     mapping.cpp
     crud.cpp
+    query.cpp
 )
 add_library(refql::sqlite ALIAS refql_sqlite)
 set_target_properties(refql_sqlite PROPERTIES OUTPUT_NAME refql-sqlite)
