@@ -50,19 +50,21 @@ For ordinary persisted records, generate mapping descriptors from supported fiel
 
 ### Typed and dynamic query generation
 
-Build optional expression nodes for reflected fields, comparison operators, Boolean composition, sorting, limits, and projections. Validate entity membership, operand compatibility, and supported operators at compile time when feasible. Lower the expression to SQL and a deterministic list of bound values. The actual statement is prepared and executed only at runtime.
-
-Example intent:
+[M6a](docs/QUERY.md) provides typed comparisons, Boolean predicates,
+sorting, limits and offsets. A query owns runtime operands. Only
+`refql::execute` requires a connection.
 
 ```cpp
 int minimum_age = get_minimum_age();
-auto q = database.select<User>()
+auto q = refql::select<User>()
     .where(refql::field<^^User::age> >= minimum_age)
-    .order_by<^^User::created_at>(refql::descending)
+    .order_by(refql::field<^^User::created_at>.descending())
     .limit(10);
+auto users = refql::execute(db, q);
 ```
 
-The query builder should not make I/O implicit; `.execute()` or an equivalent explicit operation triggers database access. It should not promise that arbitrary SQL or the current live database schema can be fully checked at compile time. See section 7.1 for the static/dynamic query model.
+Field and operand constraints are compile-time checks. Live schema
+validation remains an explicit operation. See section 7.1 for [dynamic queries](docs/DYNAMIC.md).
 
 ## 4. Reflection and entity metadata
 
@@ -144,7 +146,7 @@ specifies the detailed ownership, threading, error and invalidation contracts.
 
 ## 7. SQL generation and safety
 
-Generate SQL from structured metadata and, later, query expressions. Quote identifiers with backend rules and bind runtime values through placeholders. Never construct SQL by concatenating untrusted values. Raw SQL is intentionally a first-class capability, but a raw fragment is distinct from a safe structured expression.
+The SQLite backend generates SQL from structured metadata and query descriptions. Quote identifiers with backend rules and bind runtime values through placeholders. Never construct SQL by concatenating untrusted values. Raw SQL is intentionally a first-class capability, but a raw fragment is distinct from a safe structured expression.
 
 Compile-time generation is desirable for static schemas, statements and query structures where it is useful and compiler-supported. Runtime query construction is valid for dynamic filters and variable-length inputs. Do not force compile-time SQL at the cost of brittle code.
 
@@ -159,7 +161,7 @@ through completion. Transaction boundaries remain explicit.
 
 ### 7.1 Static metadata, runtime values and dynamic query structure
 
-**Design invariant:** use compile-time information wherever it is available without restricting functionality that inherently requires runtime decisions. The following architecture is a proposed baseline; it is not a commitment to two duplicated query engines.
+**Design invariant:** use compile-time information wherever it is available without restricting functionality that inherently requires runtime decisions. M6a and M6b share one backend request and execution path.
 
 | Information | Availability / responsibility |
 |---|---|
@@ -170,26 +172,42 @@ through completion. Transaction boundaries remain explicit.
 | Optional predicates, runtime-length lists, grouping and sort field choices | Runtime query composition |
 | Database contents, preparation and execution | Runtime |
 
-**Static query path.** A field expression such as `refql::field<^^User::age> >= minimum_age` can have a type encoding the reflected member, operator and operand type, while storing the runtime value of `minimum_age` in its object. An expression node might be parameterized by `std::meta::info` and operand type; this does not require the operand to be constant-evaluated. Copy/move runtime values into owning storage by default, particularly strings and ranges; avoid dangling views and references after a builder is saved or moved. Use explicit borrowing only under documented lifetime contracts.
+**Static query path (M6a).** The compiler resolves each reflected member to
+its persisted column index and checks its owner. The expression tree holds
+typed runtime operands. Each query type supplies a static postfix sequence,
+sort terms and paging flags. The description contains no backend syntax or
+application types. Changing a value preserves the shape. Adding a predicate
+changes the type. Repeated `where` calls combine with AND.
 
-A static builder may encode clause structure in its C++ type. Different `.where()` calls may consequently return different types. Compile-time SQL generation is an opportunity, not a prerequisite: runtime SQL lowering can be a sensible first implementation even for static queries.
+At execution, ADL selects the backend's compiled `execute_select` overload.
+The SQLite implementation renders the postfix sequence using an expression
+stack, prepares the statement, then invokes the writer in the request.
+The writer visits comparison operands left to right, then limit and offset.
+Each row is decoded through the M3 mapper. The [range test](tests/query/range.cpp)
+consumes the same request contract in C++23 without SQLite.
 
-**Dynamic query path.** A builder with a stable C++ type should accept optional predicates in ordinary control flow. It may store a runtime expression tree, a type-erased expression representation, or a structured clause/parameter buffer. Choose the simplest representation that preserves operator precedence, validation, ownership and shared lowering. Do not erase typed checks at the call site for known reflected fields merely because the destination builder is dynamic.
+**Dynamic query path (M6b).** `dynamic_select<T>()` creates a stable,
+mutable builder. `.dynamic()` on a typed query transfers its clauses and
+values into the same representation. A dynamic predicate owns a vector of
+postfix nodes and a vector of operands. Reflection generates one variant
+alternative per persisted column, with optionals unwrapped. Construction
+uses the column index so repeated types remain distinct. Values use the
+same codecs as typed queries.
 
-```cpp
-// Illustrative API; not a verified implementation.
-auto q = database.dynamic_select<User>();
-if (filter.minimum_age)
-    q.where(refql::field<^^User::age> >= *filter.minimum_age);
-if (filter.name)
-    q.where(refql::field<^^User::name> == *filter.name);
-q.order_by<^^User::created_at>(refql::descending);
-auto result = q.execute();
-```
+Each appended predicate has its parameter indexes adjusted by the number
+of prior operands. Repeated filters combine with AND. Explicit Boolean
+operations preserve grouping. Each `in` list consumes one slot per element.
+An empty list evaluates to false, including for NULL columns. SQLite checks
+its parameter limit including paging before preparing a statement.
 
-Repeated `where` calls are proposed to combine with AND; OR and NOT require explicit expression composition, with parentheses generated as necessary. A zero-predicate query must remain valid. Runtime list sizes (e.g. `IN`) may alter placeholder counts even when field and operator are static. Define the empty-list contract, check backend limits, and keep values bound. Runtime null tests must use an appropriate SQL predicate, not ordinary equality with a bound NULL.
-
-**Runtime field selection.** A `std::meta::info` template argument cannot come from runtime input. Instead, generate an ordinary runtime-accessible descriptor table from reflected persisted fields. Descriptors may contain stable logical IDs, SQL identifiers, value category and supported operations; do not require runtime reflection objects. Resolve runtime user choices through this table, with explicit errors for unknown names, transient members, ambiguous/out-of-scope columns, unsupported operations and incompatible values. A runtime selector must not accept an unchecked SQL expression. Column identifiers cannot be supplied as bound parameters: validate and quote the canonical identifier in the backend. Sort direction and operators should come from constrained enums or expression nodes rather than arbitrary strings. If a selector is created from a name, specify whether it matches stable logical names or SQL names.
+**Runtime field selection.** `dynamic_field<T>::resolve` looks up an exact
+persisted name in the reflected descriptor. It rejects missing and ambiguous
+names and keeps only the index. A C++26 expansion statement generates
+a branch per persisted member. The selected branch uses the M6a expression
+if its constraints hold and returns an error otherwise. Known fields retain
+compile-time diagnostics. Ordering terms carry the owner type and a fixed
+direction. SQLite quotes the canonical name. See the
+[dynamic query contract](docs/DYNAMIC.md).
 
 **Grouping and projections.** `GROUP BY` takes field/expression identities, not ordinary value parameters. A grouping field can be selected statically or at runtime; both paths must have defined result shapes. For example, a static grouping could yield an explicit projection of nullable `age` and `COUNT(*)`. A runtime grouping can vary the key's SQL/C++ type, so use either a fixed compatible projection with validation, a discriminated key/row representation, or compile-time dispatch over known alternatives. Do not assume one full `User` per group or silently rely on SQLite's permissive bare-column aggregate behavior. Validate non-aggregate projections against grouping rules for the supported subset; expose dialect-specific extensions explicitly. Handle NULL groups and aggregate result types (including count width and nullable aggregates). Grouping and aggregates are read-only query operations and do not change entity persistence metadata.
 
@@ -209,16 +227,18 @@ The grouping example assumes a successful validated lookup; exact error and proj
 
 ```mermaid
 flowchart TD
-    S[Static expressions + runtime operands] --> L[Shared SQL lowering and value binding]
+    S[Static expressions + runtime operands] --> L[Query description and binding callbacks]
     D[Dynamic builder + validated runtime fields] --> L
     M[Reflected entity metadata and codecs] --> S
     M --> D
     M --> L
-    L --> B[Backend execution]
-    B --> R[Typed or explicitly dynamic result mapping]
+    S -->|.dynamic| D
+    L --> B[ADL execute_select]
+    B --> R[Complete mapped records]
 ```
 
-A possible `.dynamic()` transition could preserve an existing static query's clauses and owned values while making subsequent runtime additions possible. This is optional; do not build it until both construction modes have a useful implementation. Shared expression vocabulary and SQL semantics are more important than identical internal representations. If SQL or statements are cached later, key them by actual statement shape and connection/backend context; changing a bound value should not invalidate shape-based caches, whereas changing an identifier or placeholder count may. Do not introduce unbounded implicit caches.
+Both builders keep values independent of connections. SQLite prepares a
+fresh statement per execution. If SQL or statements are cached later, key them by actual statement shape and connection/backend context; changing a bound value should not invalidate shape-based caches, whereas changing an identifier or placeholder count may. Do not introduce unbounded implicit caches.
 
 Acceptance criteria: static runtime operands, dynamic optional predicates, runtime column selection, safe parameter ownership and equivalent hand-written SQL results; grouped projections and runtime-varying key types must have explicit tested semantics before advertising their support.
 

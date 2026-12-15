@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M5 are complete. M6a is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M6b are complete. M7 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -97,9 +97,9 @@ M0 through M5 are complete. M6a is next. The remaining milestones form a propose
 
 ### M6b — Dynamic queries and runtime field selection
 
-- Add a stable-type query builder or equivalent runtime composition mechanism for optional predicates, runtime sorting and variable-length inputs. Reuse typed expressions, metadata, codecs and backend lowering where practical.
-- Generate runtime-accessible field descriptors from reflection; validate runtime identifiers against persisted fields and supported operations, then quote using the backend. Preserve compile-time validation when adding statically known fields to a dynamic builder.
-- Define repeated `where` composition (proposed AND), OR/NOT behavior, empty filters and `IN` lists; handle variable placeholder counts and backend limits. Treat `.dynamic()` conversion from a static query as optional.
+- `dynamic_select<T>()` and typed queries converted with `.dynamic()` support conditional filters, runtime sorting and variable-length inputs. Both builders share the postfix description, select request, codecs and ADL dispatch.
+- `dynamic_field<T>::resolve` validates exact persisted names. Comparisons reuse typed field constraints and report incompatible runtime selections through `result`.
+- Repeated filters combine with AND. Explicit OR and NOT preserve grouping. Empty `IN` is false and consumes no parameters. SQLite checks the total parameter count including paging.
 
 **Acceptance:** zero, one and several optional filters work with a stable builder type; runtime sort selection works without changing result type; unknown/transient field names, incompatible runtime values and malicious identifier-like input are rejected. Test ownership after original values go out of scope, deterministic binding, and results against hand-written SQL. Keep raw SQL available.
 
@@ -170,8 +170,8 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M4.1 — Foreign keys | Complete ([contract](docs/SCHEMA.md#foreign-keys), [tests](tests/schema/foreign_key.cpp)) |
 | M4.2 — Schema validation | Complete ([contract](docs/VALIDATION.md), [tests](tests/schema/validation.cpp)) |
 | M5 — CRUD | Complete ([contract](docs/CRUD.md), [backend design](docs/BACKENDS.md), [tests](tests/crud/), [example](examples/basic/)) |
-| M6a — Typed queries with runtime operands | Pending |
-| M6b — Dynamic queries and runtime fields | Pending |
+| M6a — Typed queries with runtime operands | Complete ([contract](docs/QUERY.md), [tests](tests/query/)) |
+| M6b — Dynamic queries and runtime fields | Complete ([contract](docs/DYNAMIC.md), [tests](tests/query/dynamic.cpp)) |
 | M7 — Results and projections | Pending |
 | M8 — Relationships, joins and grouping | Pending |
 | M9 — Migrations | Pending |

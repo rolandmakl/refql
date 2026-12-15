@@ -117,7 +117,7 @@ Status vocabulary:
 
 ## D012 — Runtime operands and runtime query construction
 
-**Status:** Established requirement for runtime flexibility; hybrid builder architecture is a proposed baseline.
+**Status:** Established requirement for runtime flexibility. D025 and D026 implement both SELECT builders. D013 tracks grouping.
 
 **Context:** The owner specifically asked whether reflected `where` and `group_by` APIs support runtime values. The library must be usable by applications whose filters and grouping selections are not known until execution.
 
@@ -348,6 +348,58 @@ List materializes complete owning records. Partial updates, query filters
 and streaming need separate contracts. See the [API](CRUD.md), [standalone
 consumer](../examples/basic/) and [integration tests](../tests/crud/).
 
+## D025 — Typed SELECT and a shared postfix description (2026-12-15)
+
+Accepted for M6a. Implements the static path of D012 and extends D023.
+
+Build a connection-independent query from reflected fields, typed expression
+templates and owning operands. A field identifies a persisted column by
+index within one entity. Reject foreign owners and incompatible operand
+types during compilation. Copy text views into owned strings for string
+columns. Repeated filters combine with AND, ordering terms append, and the
+last limit and offset win. NULL tests consume no parameters.
+
+Keep the query shape in static storage as postfix nodes, sort terms and
+paging flags. This preserves grouping without exposing expression template
+types in the compiled library. M6b can supply the same spans from runtime
+storage. The backend interprets the description at execution. SQLite uses
+a stack of SQL fragments and prepares a fresh statement, incurring runtime
+string allocation. No statement cache or connection is retained by a query.
+
+Bind values in left-to-right predicate order followed by limit and offset.
+Reject negative or overflowing counts before dispatch. Decode complete
+records eagerly, including keyless records. See the [query contract](QUERY.md)
+and [SQLite reference comparisons](../tests/query/execution.cpp).
+
+## D026 — Dynamic SELECT and validated field selection (2026-12-15)
+
+Accepted for M6b. Implements the dynamic path of D012 and extends D025.
+
+Optional filters need a builder whose type stays fixed during ordinary
+control flow. Use `dynamic_select<T>()` or convert a typed query with
+`.dynamic()`. A named builder mutates in place. A typed predicate becomes
+a `dynamic_predicate<T>` after checking its owner and operands. Passing a
+dynamic predicate to a typed query's `where` also makes the result dynamic.
+
+Store owned postfix nodes, sort terms and operands. This reuses the M6a
+request and compiled backend without introducing a second expression tree
+or per-node virtual calls. Reflection generates a variant with one
+alternative per persisted column. Its index preserves field identity across
+repeated types. Runtime storage costs include vector allocations and space
+for the largest alternative per operand. A dynamic writer must compile
+for every persisted value type and paging.
+
+Resolve exact persisted names through `dynamic_field<T>` and reuse typed
+operators for the selected member. This keeps aliases unambiguous and
+makes incompatible selections explicit errors before execution. Variable
+length `in` uses one bound slot per element. Empty membership is false
+for all rows. Reject optional elements to avoid accidental UNKNOWN results
+from NULL list entries. SQLite reports excess parameters so callers can
+choose how to handle large inputs without silently changing query semantics.
+
+See the [contract](DYNAMIC.md), [SQLite tests](../tests/query/dynamic.cpp)
+and [backend dispatch tests](../tests/query/dispatch.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -359,10 +411,7 @@ consumer](../examples/basic/) and [integration tests](../tests/crud/).
 | Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
 | Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
-| Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |
-| Query API | Expression templates versus other representations, static/dynamic builder interface, operand ownership, and SQL NULL behavior. |
-| Dynamic query representation | AST, type erasure or structured buffers; how to share lowering and whether to support `.dynamic()`. |
-| Runtime field selection | Stable ID/name lookup, runtime value compatibility, supported operations and error reporting. |
+| Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Grouping / projections | Fixed compatible projection, variant/dynamic key or typed dispatch; aggregate types and grouping validation. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
 | Migrations | How are schema versions, explicit migration operations, and transactional limits represented? |

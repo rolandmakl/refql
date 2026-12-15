@@ -107,12 +107,6 @@ consteval std::string_view column_name_of(std::meta::info field)
     return std::meta::identifier_of(field);
 }
 
-template<class T>
-struct key_value { using type = T; };
-
-template<class T>
-struct key_value<std::optional<T>> { using type = T; };
-
 template<std::meta::info Field>
 consteval std::optional<reference_metadata> describe_reference()
 {
@@ -131,8 +125,8 @@ consteval std::optional<reference_metadata> describe_reference()
         static_assert(!annotation<transient>(target), "refql: foreign key target is transient");
         static_assert(annotation<primary_key>(target) || annotation<unique>(target),
                       "refql: foreign key target must be primary or unique");
-        static_assert(std::same_as<typename key_value<source_type>::type,
-                                   typename key_value<target_type>::type>,
+        static_assert(std::same_as<typename unwrap_optional<source_type>::type,
+                                   typename unwrap_optional<target_type>::type>,
                       "refql: incompatible foreign key types");
         static_assert(!table_name_of(parent).empty(), "refql: foreign key target needs a table name");
 
