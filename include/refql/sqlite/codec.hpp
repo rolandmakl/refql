@@ -1,5 +1,6 @@
 #pragma once
 
+#include <refql/detail/optional.hpp>
 #include <refql/sqlite/statement.hpp>
 
 #include <chrono>
@@ -56,12 +57,6 @@ concept integer_value =
     std::same_as<T, int> || std::same_as<T, unsigned int> ||
     std::same_as<T, long> || std::same_as<T, unsigned long> ||
     std::same_as<T, long long> || std::same_as<T, unsigned long long>;
-
-template<class T>
-inline constexpr bool is_optional = false;
-
-template<class T>
-inline constexpr bool is_optional<std::optional<T>> = true;
 
 } // namespace detail
 
@@ -188,7 +183,7 @@ struct codec<std::chrono::sys_seconds>
 };
 
 template<codable T>
-    requires (!detail::is_optional<T>)
+    requires (!refql::detail::is_optional<T>)
 struct codec<std::optional<T>>
 {
     static constexpr auto storage = codec<T>::storage;

@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M3 are complete. M4 is next. This is a proposed sequence, not a schedule or an implementation commitment. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M4.2 are complete. M5 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -54,6 +54,24 @@ M0 through M3 are complete. M4 is next. This is a proposed sequence, not a sched
 
 **Acceptance:** create a table directly from a reflected entity and verify the actual SQLite schema using introspection. Confirm constraints and indexes behave as documented. A transient member is omitted from schema and mapping. Invalid annotations and duplicate column names produce useful diagnostics. No automatic migration or destructive update.
 
+## M4.1 — Reflected foreign keys and enforcement
+
+**Goal:** declare single-column relationships through reflected members.
+
+- Resolve table and column overrides, key eligibility and compatible C++ types at compile time.
+- Generate quoted REFERENCES clauses and explicit actions. Enable and verify SQLite foreign keys on every connection.
+
+**Acceptance:** verify the actual relationships, nullable references, enforcement, explicit referential actions and compile-time rejection of invalid targets. Join construction remains in M8.
+
+## M4.2 — Read-only schema inspection and validation
+
+**Goal:** compare an entity with an existing SQLite table before using automatic CRUD.
+
+- Compare columns, types, nullability, keys, unique constraints, indexes and foreign keys.
+- Return a structured report for differences, separate from inspection failures. Define exact and compatible policies.
+
+**Acceptance:** validate generated and hand-written tables, detect missing tables and mismatches, and preserve existing data. Version tracking and migrations remain in M9.
+
 ## M5 — Automatic CRUD (first application-ready milestone)
 
 **Goal:** a small but practical persistence library usable by the email client or another independent app.
@@ -100,18 +118,18 @@ At this point the email client can begin consuming the library; it need not wait
 
 **Goal:** represent common multi-table relational queries without hidden database activity.
 
-- Add explicit foreign-key metadata and composite-key support as required by a real consumer.
+- Use M4.1 foreign-key metadata for explicit joins. Add composite-key support as required by a real consumer.
 - Extend the expression model with qualified fields, aliases, joins and suitable typed projections.
 - Add a supported subset of aggregates and explicit grouped projections, including static grouping fields and validated runtime-selected grouping fields. This can be developed as M8b after M8a joins, or earlier if a consumer requires it and projection contracts are ready.
 - Establish result shape for runtime grouping over different key types (variant/dynamic key, constrained compatible projection, or dispatch); handle NULL keys and aggregate types. Do not map grouped `SELECT *` to full entities.
 
 **Acceptance:** demonstrate an explicit relationship and a joined typed result, including nullable columns from an outer join if supported. Verify foreign-key enforcement is enabled where required and test ambiguous names and invalid joins. No implicit lazy-loading or cascade behavior beyond what is explicitly configured in SQL/schema. Demonstrate equivalent static/runtime grouping and `COUNT(*)` results against raw SQL, including nullable keys, runtime fields with different types, invalid field choices and invalid non-aggregate projections.
 
-## M9 — Schema validation and explicit migrations
+## M9 — Explicit versioned migrations
 
 **Goal:** safe evolution of durable persisted data.
 
-- Compare supported metadata with the existing SQLite schema and report mismatches.
+- Use M4.2 validation reports to check migration preconditions and results.
 - Introduce explicit schema versions and migration operations with well-defined transaction and failure behavior.
 - Preserve stable SQL names through C++ refactoring; document deliberate cache rebuild workflows separately.
 
@@ -149,7 +167,9 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M1 — RAII | Complete ([driver](docs/SQLITE.md), [tests](tests/sqlite/)) |
 | M2 — Codecs | Complete ([contract](docs/CODECS.md), [tests](tests/sqlite/codec.cpp)) |
 | M3 — Reflection mapping | Complete ([contract](docs/MAPPING.md), [tests](tests/mapping/)) |
-| M4 — Schema | Pending |
+| M4 — Schema | Complete ([contract](docs/SCHEMA.md), [tests](tests/schema/)) |
+| M4.1 — Foreign keys | Complete ([contract](docs/SCHEMA.md#foreign-keys), [tests](tests/schema/foreign_key.cpp)) |
+| M4.2 — Schema validation | Complete ([contract](docs/VALIDATION.md), [tests](tests/schema/validation.cpp)) |
 | M5 — CRUD | Pending |
 | M6a — Typed queries with runtime operands | Pending |
 | M6b — Dynamic queries and runtime fields | Pending |

@@ -4,17 +4,37 @@
 #include <array>
 #include <string>
 #include <utility>
-#include <refql/reflection/record.hpp>
+#include <refql/reflection/entity.hpp>
 #include <refql/sqlite/codec.hpp>
 
 namespace refql::sqlite {
 
 namespace detail {
 
+// SQLite folds ASCII letters when comparing identifiers, even when quoted.
+constexpr char fold_ascii(char c)
+{
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+template<class T>
+consteval bool distinct_column_names()
+{
+    constexpr auto names = entity_descriptor<T>::names;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (std::ranges::equal(names[i], names[j], {}, fold_ascii, fold_ascii))
+                return false;
+        }
+    }
+    return true;
+}
+
 template<class T>
 consteval bool has_writable_codecs()
 {
-    template for (constexpr auto field : record_descriptor<T>::members) {
+    static_assert(distinct_column_names<T>(), "refql: duplicate SQLite column name");
+    template for (constexpr auto field : entity_descriptor<T>::members) {
         using member_type = [:std::meta::type_of(field):];
         if constexpr (!codable<member_type> || !std::is_move_assignable_v<member_type>)
             return false;
@@ -69,13 +89,13 @@ concept mappable_record = reflected_record<T> && std::default_initializable<T>
 template<mappable_record T>
 [[nodiscard]] result<void> bind_record(statement& stmt, const T& object)
 {
-    using descriptor = record_descriptor<T>;
+    using descriptor = entity_descriptor<T>;
     auto status = detail::check_record_parameters(stmt, descriptor::names.size());
     if (!status)
         return status;
 
     int parameter = 1;
-    visit_fields(object, [&](std::string_view name, const auto& value) {
+    visit_columns(object, [&](std::string_view name, const auto& value) {
         if (!status)
             return;
         auto bound = bind_value(stmt, parameter++, value);
@@ -91,14 +111,14 @@ template<mappable_record T>
 template<mappable_record T>
 [[nodiscard]] result<T> read_record(const row_view& row)
 {
-    auto columns = detail::resolve_columns(row, record_descriptor<T>::names);
+    auto columns = detail::resolve_columns(row, entity_descriptor<T>::names);
     if (!columns)
         return std::unexpected(std::move(columns.error()));
 
     T object{};
     std::size_t field = 0;
     result<void> status;
-    visit_fields(object, [&]<class Member>(std::string_view name, Member& value) {
+    visit_columns(object, [&]<class Member>(std::string_view name, Member& value) {
         if (!status)
             return;
         auto decoded = read_value<Member>(row, (*columns)[field++]);

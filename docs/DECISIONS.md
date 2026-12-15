@@ -257,6 +257,64 @@ across statements. Default construction followed by assignment keeps the first
 implementation simple and excludes immutable or non-default-constructible types.
 See the [contract](MAPPING.md) and [tests](../tests/mapping/).
 
+## D020 — Persisted fields and SQLite schema creation (2026-12-15)
+
+**Status:** Accepted for M4. Extends D005, D008 and D019.
+
+Keep `record_descriptor` as a view of the C++ record. Derive a separate
+`entity_descriptor` from typed annotations using C++26 reflection. M3's
+binding and name-based decoding now consume the same persisted fields as
+schema generation. Filtering transient fields before codec checks permits
+non-persistable cache types. Name overrides affect reads as well as DDL.
+Keep logical constraints in the descriptor and SQLite spelling, identifier
+quoting and ASCII case-insensitive duplicate checks in the SQLite layer.
+
+Derive nullability from optionality. Reject incompatible annotations rather
+than allowing the C++ and database contracts to diverge. Permit at most one
+caller-supplied primary key. Use `INT NOT NULL PRIMARY KEY` for integer keys
+to prevent SQLite from assigning a rowid when the caller provides NULL.
+Generated keys and AUTOINCREMENT need an explicit policy in a later milestone.
+
+Generate an ordered list of statements without I/O. Execute only on an
+explicit creation call. Existing tables cause an error because silently
+accepting them would imply schema compatibility without checking it. Index
+creation may fail after the table is created, so the caller can wrap the
+operation in a transaction for atomicity. The library never drops a table
+to recover. See the [contract](SCHEMA.md), [introspection and rollback
+tests](../tests/schema/schema.cpp) and [diagnostic cases](../tests/schema/invalid.cpp).
+
+## D021 — Single-column foreign keys (2026-12-15)
+
+Accepted for M4.1. Use a reflected target member in `foreign_key` to resolve
+persisted names, check primary or unique eligibility, and compare the C++
+types after unwrapping optionality. This preserves renames and catches invalid
+references during compilation. Inspect the target member directly to allow
+self-references. The runtime descriptor keeps the resolved names and actions.
+
+Enable and verify foreign-key enforcement on every SQLite connection so the
+same constraint applies to generated and raw SQL. This can cause writes that
+previously succeeded against an existing database to fail. Default both
+actions to NO ACTION and require explicit opt-in for cascading changes.
+Keep index creation, parent creation and joins separate. See the [foreign-key
+contract](SCHEMA.md#foreign-keys) and [tests](../tests/schema/foreign_key.cpp).
+
+## D022 — Read-only schema validation (2026-12-15)
+
+Accepted for M4.2. Compare the entity and its SQLite codec declarations to
+one live table on explicit request. Return an owning report so callers can
+inspect several differences together. A missing table is a difference. A
+failed inspection is an operation error. Keep migration policy with the caller.
+
+Exact mode compares supported structure, ignoring order and index names.
+Compatible mode permits extra nullable columns, extra simple non-unique
+indexes and matching affinity on non-key columns. Keep primary-key spelling
+strict in both modes to protect the D020 rowid policy. Full DDL equivalence
+and data integrity checks exceed what the selected SQLite metadata describes.
+
+Compile the common inspector once in `refql::sqlite_mapping`. It reuses M3
+decoding while leaving the driver independent of reflection. See the
+[scope and comparison rules](VALIDATION.md) and [tests](../tests/schema/validation.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -267,7 +325,7 @@ See the [contract](MAPPING.md) and [tests](../tests/mapping/).
 | Mapping | D019 uses exact names for full records. Which partial projections should M7 support? |
 | Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
 | Keys | Which generated-key, composite-key and affected-row semantics belong in initial CRUD? |
-| Annotations | What vocabulary and defaults give useful metadata without overdesign? |
+| Annotations | D020 and D021 cover single-column constraints. Revisit generated keys and table-level constraints when needed. |
 | Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |
 | Query API | Expression templates versus other representations, static/dynamic builder interface, operand ownership, and SQL NULL behavior. |
 | Dynamic query representation | AST, type erasure or structured buffers; how to share lowering and whether to support `.dynamic()`. |

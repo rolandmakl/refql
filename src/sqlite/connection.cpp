@@ -18,6 +18,13 @@ result<connection> connection::open(std::string_view path)
     rc = sqlite3_extended_result_codes(state->db, 1);
     if (rc != SQLITE_OK)
         return detail::native_error(state->db, rc, "extended_result_codes");
+    int enabled = 0;
+    rc = sqlite3_db_config(state->db, SQLITE_DBCONFIG_ENABLE_FKEY, 1, &enabled);
+    if (rc != SQLITE_OK)
+        return detail::native_error(state->db, rc, "enable foreign keys");
+    if (!enabled)
+        return detail::failure(SQLITE_ERROR, "open", "SQLite foreign keys unavailable");
+
     return connection(std::move(state));
 }
 

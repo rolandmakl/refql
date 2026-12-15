@@ -3,6 +3,12 @@
 Include `<refql/sqlite.hpp>` and link the CMake target `refql::sqlite`.
 The driver uses C++23 and the SQLite C library. It has no reflection dependency.
 
+Since M4.1, `connection::open` enables and verifies foreign-key enforcement
+on each connection or returns an error. This also applies to hand-written SQL
+and databases created outside refql. Existing orphaned rows are not scanned.
+Raw SQL or native calls can subsequently change the setting. See
+[foreign keys](SCHEMA.md#foreign-keys) and [validation](VALIDATION.md).
+
 See [M2 value codecs](CODECS.md) for typed binding and owning reads.
 
 ## A prepared statement and a transaction
