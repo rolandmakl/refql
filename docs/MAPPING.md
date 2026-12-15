@@ -2,7 +2,7 @@
 
 Link `refql::sqlite_mapping` to opt into GCC 16.2's C++26 reflection support.
 This target also links the C++23 [SQLite driver](SQLITE.md). The example
-uses hand-written SQL. Table definitions and CRUD generation are later milestones.
+uses hand-written SQL. See [M4 schemas](SCHEMA.md) for generated DDL. CRUD generation is a later milestone.
 
 ```cmake
 add_subdirectory(refql)
@@ -66,7 +66,7 @@ int main()
 
 ## Mapping contract
 
-- `bind_record(stmt, object)` requires one anonymous `?` per field in C++
+- `bind_record(stmt, object)` requires one anonymous `?` per persisted field in C++
   declaration order. It checks the full parameter layout before writing.
   Named and numbered slots are rejected. SQLite cannot tell us whether the
   SQL author put individual placeholders in the intended order. Use explicit
@@ -75,8 +75,8 @@ int main()
   A shape error leaves existing bindings untouched. A field failure on a ready
   statement clears its bindings to avoid mixing old and new values. Check the
   result and rebind successfully before executing.
-- `read_record<T>(row)` requires exactly one column per field, matched by
-  case-sensitive name. Reordering works. Missing, duplicate, extra and
+- `read_record<T>(row)` requires exactly one column per persisted field, matched by
+  case-sensitive SQL name. Reordering works. Missing, duplicate, extra and
   unknown names fail before any values are read. Use `AS` for renamed columns
   or expressions. Even optional members require a column. Only SQL NULL
   represents an absent value.
@@ -112,7 +112,9 @@ declaration order and can mutate writable fields on a mutable record.
 or more public named non-static fields. Unions, hidden fields and bit-fields
 are rejected. `refql::sqlite::mappable_record<T>` additionally requires a
 default-initializable, move-constructible record and move-assignable fields
-with codecs. No annotations are interpreted in M3.
+with codecs for persisted members. As of M4, `visit_fields` still walks all
+fields. Binding and decoding use `visit_columns`, which honors `refql::column`
+overrides and skips `refql::transient` members.
 
 See [reflection tests](../tests/mapping/reflection.cpp) and
 [SQLite mapping tests](../tests/mapping/record.cpp).

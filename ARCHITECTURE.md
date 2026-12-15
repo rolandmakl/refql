@@ -71,26 +71,27 @@ supports compile-time expansion and a separate array exposes names at runtime.
 The shape check inspects all non-static data members and rejects records with
 inaccessible fields to avoid accidental partial mappings. Inheritance and
 bit-fields are excluded. The [M3 contract](docs/MAPPING.md) covers the supported
-record subset. Table names, constraints and annotation policies remain M4 work.
+record subset. M4 builds the persisted subset from those fields.
 
-A reflected entity should conceptually yield:
+M4 adds an SQLite-independent [entity descriptor](include/refql/reflection/entity.hpp).
+It reads annotation values during constant evaluation and retains a static
+sequence of persisted members. Table and column names default to C++ identifiers.
+`table` and `column` provide stable SQL names. `transient` excludes a field
+before codec selection, binding, decoding and DDL generation. `std::optional`
+determines nullability. `primary_key`, `not_null`, `unique` and `indexed`
+declare single-column constraints and indexes.
 
-- Table identity and stable SQL name.
-- An ordered sequence of persisted fields, each with a C++ reflection identity, stable SQL column name, C++ type, codec association, and constraints.
-- Primary key metadata and generated-value policy, where present.
-- Table-level constraints and indexes when supported.
+The [SQLite schema layer](include/refql/sqlite/schema.hpp) derives physical
+type names from the codecs at compile time. It formats quoted identifiers and
+SQL at runtime. The [M4 contract](docs/SCHEMA.md) covers validation, explicit
+creation and caller-owned transactions. Keys are caller-supplied. Generated
+keys, composite keys and migrations remain separate decisions.
 
-Proposed annotations include `table`, `column`, `primary_key`, `generated`, `unique`, `indexed`, `not_null`, and `transient`. Exact annotation types and syntax remain open. Prefer type-based metadata and explicit compile-time diagnostics for conflicting annotations. `generated` is a logical policy; SQLite-specific `AUTOINCREMENT` should not be assumed to be synonymous with every generated key.
-
-Conservative first-pass behavior:
-
-- Default column names can derive from C++ member names; explicit overrides enable stable SQL names across source refactoring.
-- A `transient` field is excluded consistently from schema, SQL generation, binding, and decoding.
-- Derive default nullability from supported C++ value types (`std::optional<T>` is nullable); validate conflicting declarations.
-- Reject unsupported entities, member types, duplicate SQL names, or unsupported key definitions with actionable diagnostics rather than guessing.
-- Do not automatically flatten arbitrary nested objects, process inheritance/private fields, or infer relationships. Add such support only once a concrete use case and contract exist.
-
-Compile-time descriptors must not hold references into ephemeral constant-evaluation storage. Verify lifetime and allocation restrictions of reflection results with the chosen compiler.
+M4.1 resolves a foreign key's target member and checks its type and annotations
+at compile time. The runtime descriptor exposes the persisted table and column
+names and the two referential actions. Self-references work because resolving a
+target reads its annotations directly without building another entity descriptor.
+SQLite connections enable enforcement on open. Join construction remains in M8.
 
 ## 5. Codecs and representation
 
@@ -115,7 +116,7 @@ SQLite storage classes and column affinities are not the same as a statically en
 
 The SQLite driver should expose value binding and row reading primitives, while mapping composes them into entity operations. Do not make a backend-neutral variant representation mandatory if direct typed binding is sufficient; revisit this when a second backend demonstrates the need.
 
-M3 binds one anonymous parameter per field in declaration order. It reads
+The mapper binds one anonymous parameter per persisted field in declaration order. It reads
 hand-written SQL by exact column name, checking the complete projection before
 default construction and field assignment. Missing and duplicate names are
 errors even when a field is optional. The mapper delegates each value to its
@@ -219,7 +220,7 @@ Acceptance criteria: static runtime operands, dynamic optional predicates, runti
 Separate schema generation from schema migration. Creating a table for a new database can be derived from entity metadata, but changing a C++ struct does not authorize destructive modification of existing data.
 
 - Generate explicit `CREATE TABLE` and index statements for the supported model.
-- Validate actual schemas as a later step; `CREATE TABLE IF NOT EXISTS` does not prove that the existing table matches the entity.
+- Use [M4.2 validation](docs/VALIDATION.md) to compare the same metadata and codec types with SQLite's live schema. The compiled inspector in `refql::sqlite_mapping` decodes metadata rows through M3. It reports drift separately from database errors.
 - Design migrations as explicit, versioned operations with clear failure behavior. Stable table/column overrides should support C++ renaming without changing storage names.
 - Do not silently drop, recreate, or rename tables/columns. Cache consumers may deliberately choose a rebuild strategy; the library cannot assume all data is disposable.
 

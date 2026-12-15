@@ -34,13 +34,25 @@ owning values, optional fields and custom types.
 M3 adds [reflected record mapping](docs/MAPPING.md). Link `refql::sqlite_mapping`
 and include `<refql/sqlite/mapping.hpp>` to bind a record to a prepared statement
 and read an owning record from a row. Bind parameters follow declaration order.
-Result columns match member names, so SQL aliases and reordered projections work.
+Result columns match persisted names, so SQL aliases and reordered projections work.
 For member visitation alone, use `refql::reflection` and
 `<refql/reflection/record.hpp>`.
 
+M4 adds [annotation-driven SQLite schema generation](docs/SCHEMA.md) on the
+same mapping target. Include `<refql/sqlite/schema.hpp>`. Inspect the statements
+with `refql::sqlite::schema_sql<T>()` or execute them with
+`refql::sqlite::create_table<T>(db)`. Mapping uses the annotated column names
+and skips transient fields.
+
+M4.1 adds [foreign keys](docs/SCHEMA.md#foreign-keys) that refer to reflected
+members. Every new SQLite connection enables enforcement, including raw SQL.
+M4.2 adds [read-only schema validation](docs/VALIDATION.md). Call
+`refql::sqlite::validate_table<T>(db)` to check an existing table and inspect
+the differences before using it.
+
 ## Intended experience
 
-The examples below communicate the desired direction. They are **proposed API sketches, not implemented or compiler-verified interfaces**. Naming, error handling, annotation syntax, and return types may evolve as the design is tested.
+The entity below uses M4 annotations. The higher-level database methods and query builders that follow are **proposed API sketches**. See the [schema example](docs/SCHEMA.md) for executable code.
 
 ```cpp
 struct [[=refql::table{"users"}]] User
@@ -151,15 +163,16 @@ Out of scope for the initial library: implementing a SQL engine, email functiona
 
 The Dockerfile installs SQLite development files alongside the pinned GCC
 toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
-need SQLite headers and the library discoverable by CMake. Setting
-`BUILD_TESTING=OFF` builds just the driver.
+need SQLite headers and the library discoverable by CMake. Schema validation
+uses SQLite 3.37 or newer. With `BUILD_TESTING=OFF`, the default build compiles
+just the driver. Linking `refql::sqlite_mapping` also builds the schema inspector.
 
 ### CLion
 
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver and `tests/mapping` for reflection and record mapping.
+test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics.
 
 
 ### VS Code on Linux or WSL
@@ -217,4 +230,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Annotations](tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 
-M1 through M3 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M4.2 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

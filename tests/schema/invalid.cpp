@@ -1,0 +1,102 @@
+// Compiled only by the negative test, which checks the individual diagnostics.
+#include <refql/sqlite/schema.hpp>
+
+struct duplicate
+{
+    int id;
+    [[=refql::column{"ID"}]] int other;
+};
+
+struct conflict
+{
+    [[=refql::transient{}, =refql::unique{}]] int local;
+    int data;
+};
+
+struct nullable_key
+{
+    [[=refql::primary_key{}]] std::optional<int> id;
+};
+
+struct required_optional
+{
+    [[=refql::not_null{}]] std::optional<int> data;
+};
+
+struct multiple_keys
+{
+    [[=refql::primary_key{}]] int a;
+    [[=refql::primary_key{}]] int b;
+};
+
+struct misplaced
+{
+    [[=refql::table{"oops"}]] int data;
+};
+
+struct repeated
+{
+    [[=refql::column{"a"}, =refql::column{"b"}]] int id;
+};
+
+struct no_columns
+{
+    [[=refql::transient{}]] int cache;
+};
+
+struct static_field
+{
+    [[=refql::indexed{}]] static int data;
+    int id;
+};
+
+struct [[=refql::table{"SQLite_forbidden"}]] reserved_name
+{
+    int id;
+};
+
+struct empty_name
+{
+    [[=refql::column{""}]] int data;
+};
+
+void instantiate_invalid_schemas()
+{
+    using namespace refql::sqlite;
+    (void)schema_sql<duplicate>();
+    (void)schema_sql<conflict>();
+    (void)schema_sql<nullable_key>();
+    (void)schema_sql<required_optional>();
+    (void)schema_sql<multiple_keys>();
+    (void)schema_sql<misplaced>();
+    (void)schema_sql<repeated>();
+    (void)schema_sql<no_columns>();
+    (void)schema_sql<static_field>();
+    (void)schema_sql<reserved_name>();
+    (void)schema_sql<empty_name>();
+}
+
+struct parent
+{
+    [[=refql::primary_key{}]] int id;
+    std::string name;
+    [[=refql::transient{}]] int cache;
+};
+
+struct wrong_type { [[=refql::foreign_key{^^parent::id}]] std::string id; };
+struct not_unique { [[=refql::foreign_key{^^parent::name}]] std::string name; };
+struct not_persisted { [[=refql::foreign_key{^^parent::cache}]] int cache; };
+struct not_member { [[=refql::foreign_key{^^int}]] int id; };
+struct not_nullable {
+    [[=refql::foreign_key{^^parent::id, refql::referential_action::set_null}]] int id;
+};
+
+void invalid_references()
+{
+    using namespace refql::sqlite;
+    (void)schema_sql<wrong_type>();
+    (void)schema_sql<not_unique>();
+    (void)schema_sql<not_persisted>();
+    (void)schema_sql<not_member>();
+    (void)schema_sql<not_nullable>();
+}

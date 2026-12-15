@@ -1,0 +1,29 @@
+execute_process(
+    COMMAND "${CXX}" -std=c++26 -freflection -fsyntax-only -fno-diagnostics-show-caret "-I${INCLUDE_DIR}"
+            "${CMAKE_CURRENT_LIST_DIR}/invalid.cpp"
+    RESULT_VARIABLE status
+    ERROR_VARIABLE diagnostics)
+if(status EQUAL 0)
+    message(FATAL_ERROR "Invalid schemas compiled successfully")
+endif()
+foreach(reason IN ITEMS
+        "incompatible foreign key types"
+        "foreign key target must be primary or unique"
+        "foreign key target is transient"
+        "foreign key target must be a non-static data member"
+        "SET NULL or SET DEFAULT requires an optional foreign key"
+        "duplicate SQLite column name"
+        "transient field cannot have column attributes"
+        "primary key cannot be optional"
+        "not_null conflicts with std::optional"
+        "multiple primary keys"
+        "table annotation belongs on the record type"
+        "repeated annotation"
+        "an entity needs at least one persisted field"
+        "annotation on a static data member"
+        "SQLite reserves table names starting with sqlite_"
+        "expected a nonempty identifier")
+    if(NOT diagnostics MATCHES "refql: ${reason}")
+        message(FATAL_ERROR "Missing diagnostic for '${reason}'\n${diagnostics}")
+    endif()
+endforeach()
