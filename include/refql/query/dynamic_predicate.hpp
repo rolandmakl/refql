@@ -8,15 +8,29 @@
 
 namespace refql {
 
-template<reflected_record T>
+namespace detail {
+
+// The outer variant identifies a source. The inner variant retains the
+// existing field index and owns the unwrapped operand.
+template<class... Sources>
+auto scoped_operands(query_scope<Sources...>*)
+    -> std::variant<operand_t<typename Sources::entity_type>...>;
+
+} // namespace detail
+
+template<reflected_record T, class Role = detail::unqualified, class Scope = detail::single_scope<T, Role>>
 class dynamic_predicate
 {
+    using operand = std::conditional_t<Scope::size == 1, detail::operand_t<T>,
+                                       decltype(detail::scoped_operands(static_cast<Scope*>(nullptr)))>;
     std::vector<expression_node> nodes_;
-    std::vector<detail::operand_t<T>> operands_;
+    std::vector<operand> operands_;
 
     dynamic_predicate() = default;
 
-    template<reflected_record> friend class dynamic_select_query;
+    template<reflected_record, class, class> friend class dynamic_select_query;
+    template<class, class, class> friend class grouped_query;
+    template<reflected_record, class, class> friend class dynamic_predicate;
 
     void append(dynamic_predicate right, expression_op op)
     {
@@ -29,24 +43,69 @@ class dynamic_predicate
     }
 
 public:
+    using owner_type = T;
+    using role_type = Role;
+    using scope_type = Scope;
+
+    // A runtime predicate already owns the field variants. The visitor
+    // used for binding needs only the value, in stored operand order.
+    template<class Visitor>
+    void visit(Visitor& visitor) const
+    {
+        auto operand = [&](const auto& value) { visitor(std::type_identity<void>{}, value); };
+        for (const auto& value : operands_) {
+            if constexpr (Scope::size == 1)
+                std::visit(operand, value);
+            else
+                std::visit([&](const auto& field) { std::visit(operand, field); }, value);
+        }
+    }
+
+    // A single-source IN list or predicate can be lifted only when its
+    // owner resolves uniquely. A joined predicate already has its scope.
+    template<reflected_record U, class Other>
+        requires (Scope::template accepts<U, Other>())
+    dynamic_predicate(dynamic_predicate<U, Other> predicate)
+        : nodes_(std::move(predicate.nodes_))
+    {
+        if constexpr (Scope::size == 1) {
+            operands_ = std::move(predicate.operands_);
+        } else {
+            constexpr auto source = Scope::template source_index<U, Other>();
+            for (auto& node : nodes_)
+                if (node.operation != expression_op::logical_and && node.operation != expression_op::logical_or
+                    && node.operation != expression_op::logical_not)
+                    node.column.source_index = source;
+            operands_.reserve(predicate.operands_.size());
+            for (auto& value : predicate.operands_)
+                operands_.emplace_back(std::in_place_index<source>, std::move(value));
+        }
+    }
+
     // Implicit conversion lets static predicates participate in mixed Boolean
     // expressions. The owner and operand types are checked before conversion.
     template<detail::predicate P>
-        requires std::same_as<typename P::owner_type, T>
+        requires detail::predicate_for<P, Scope>
     dynamic_predicate(P predicate)
     {
         std::size_t slot = 0;
-        P::describe(nodes_, slot);
+        P::template describe<Scope>(nodes_, slot);
         operands_.reserve(slot);
-        auto store = [&](auto index, auto&& value) {
-            operands_.emplace_back(std::in_place_index<decltype(index)::value>,
-                                   std::forward<decltype(value)>(value));
+        auto store = [&]<class Leaf>(std::type_identity<Leaf>, auto&& value) {
+            constexpr auto field = std::in_place_index<Leaf::index>;
+            if constexpr (Scope::size == 1) {
+                operands_.emplace_back(field, std::forward<decltype(value)>(value));
+            } else {
+                constexpr auto source = Scope::template source_index<typename Leaf::owner_type,
+                                                                      typename Leaf::role_type>();
+                operands_.emplace_back(std::in_place_index<source>, field, std::forward<decltype(value)>(value));
+            }
         };
         std::move(predicate).visit(store);
     }
 
     template<std::size_t Index, class R>
-        requires detail::operand_range<R, std::variant_alternative_t<Index, detail::operand_t<T>>>
+        requires (Scope::size == 1) && detail::operand_range<R, std::variant_alternative_t<Index, detail::operand_t<T>>>
     static dynamic_predicate membership(R&& values)
     {
         using value_type = std::variant_alternative_t<Index, detail::operand_t<T>>;
@@ -57,7 +116,7 @@ public:
             result.operands_.emplace_back(std::in_place_index<Index>,
                 detail::own_operand<value_type>(std::forward<decltype(value)>(value)));
         const auto count = result.operands_.size();
-        result.nodes_.push_back({expression_op::in, Index, count ? 1u : 0u, count});
+        result.nodes_.push_back({expression_op::in, {0, Index}, count ? 1u : 0u, count});
         return result;
     }
 
@@ -79,5 +138,33 @@ public:
         return predicate;
     }
 };
+
+namespace detail {
+
+template<class P>
+concept single_source_predicate =
+    std::same_as<P, dynamic_predicate<typename P::owner_type, typename P::role_type>>;
+
+template<class L, class R>
+concept mixed_predicates = same_source<L, R>
+    && ((predicate<L> && single_source_predicate<R>) || (single_source_predicate<L> && predicate<R>));
+
+} // namespace detail
+
+// When a runtime selection meets a qualified static predicate, carry the
+// explicit role into both operands before combining their postfix sequences.
+template<class L, class R> requires detail::mixed_predicates<L, R>
+auto operator&&(L left, R right)
+{
+    using result_type = dynamic_predicate<typename L::owner_type, detail::combined_role<L, R>>;
+    return result_type(std::move(left)) && result_type(std::move(right));
+}
+
+template<class L, class R> requires detail::mixed_predicates<L, R>
+auto operator||(L left, R right)
+{
+    using result_type = dynamic_predicate<typename L::owner_type, detail::combined_role<L, R>>;
+    return result_type(std::move(left)) || result_type(std::move(right));
+}
 
 } // namespace refql

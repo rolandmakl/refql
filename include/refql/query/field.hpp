@@ -13,36 +13,28 @@ namespace refql {
 
 namespace detail {
 
-template<std::meta::info Member>
-concept persisted_field = std::meta::is_nonstatic_data_member(Member)
-                       && !annotation<transient>(Member);
-
-template<class T, std::meta::info Member>
-consteval std::size_t column_index()
-{
-    std::size_t i = 0;
-    for (auto field : entity_descriptor<T>::members) {
-        if (field == Member)
-            return i;
-        ++i;
-    }
-    throw "refql: query field must be a persisted member";
-}
-
-template<class T, std::size_t Index, sort_direction Direction>
+template<class T, class Role, std::size_t Index, sort_direction Direction>
 struct ordering
 {
     using owner_type = T;
-    static constexpr sort_term term{Index, Direction};
+    using role_type = Role;
+    template<class Scope> requires in_scope<ordering, Scope>
+        && (allowed_column<Scope>({Scope::template source_index<T, Role>(), Index}))
+    static consteval sort_term term()
+    {
+        return {{Scope::template source_index<T, Role>(), Index}, Direction};
+    }
 };
 
 } // namespace detail
 
-template<std::meta::info Member>
+template<std::meta::info Member, class Role = detail::unqualified>
     requires detail::persisted_field<Member>
 struct field_expression
 {
-    using owner_type = [:std::meta::parent_of(Member):];
+    using owner_type = detail::member_owner<Member>;
+    using role_type = Role;
+    static constexpr auto member = Member;
     using member_type = [:std::meta::type_of(Member):];
     using value_type = typename detail::unwrap_optional<member_type>::type;
     static constexpr auto index = detail::column_index<owner_type, Member>();
@@ -65,22 +57,27 @@ struct field_expression
     template<class V> requires detail::compatible_operand<value_type, V>
     auto operator>=(V&& value) const { return compare<expression_op::greater_equal>(std::forward<V>(value)); }
 
-    constexpr auto is_null() const requires detail::is_optional<member_type>
+    // A qualified field may belong to a LEFT JOIN. Check the actual source
+    // nullability when the predicate is attached to a query.
+    static constexpr bool nullable_candidate = detail::is_optional<member_type>
+        || !std::same_as<Role, detail::unqualified>;
+
+    constexpr auto is_null() const requires nullable_candidate
     {
-        return detail::comparison<owner_type, index, expression_op::is_null>{};
+        return detail::comparison<owner_type, Role, index, expression_op::is_null>{};
     }
 
-    constexpr auto is_not_null() const requires detail::is_optional<member_type>
+    constexpr auto is_not_null() const requires nullable_candidate
     {
-        return detail::comparison<owner_type, index, expression_op::is_not_null>{};
+        return detail::comparison<owner_type, Role, index, expression_op::is_not_null>{};
     }
 
-    constexpr auto operator==(std::nullopt_t) const requires detail::is_optional<member_type>
+    constexpr auto operator==(std::nullopt_t) const requires nullable_candidate
     {
         return is_null();
     }
 
-    constexpr auto operator!=(std::nullopt_t) const requires detail::is_optional<member_type>
+    constexpr auto operator!=(std::nullopt_t) const requires nullable_candidate
     {
         return is_not_null();
     }
@@ -88,13 +85,13 @@ struct field_expression
     template<detail::operand_range<value_type> R>
     auto in(R&& values) const
     {
-        return dynamic_predicate<owner_type>::template membership<index>(std::forward<R>(values));
+        return dynamic_predicate<owner_type, Role>::template membership<index>(std::forward<R>(values));
     }
 
     template<class V = value_type> requires detail::compatible_operand<value_type, const V&>
     auto in(std::initializer_list<V> values) const
     {
-        return dynamic_predicate<owner_type>::template membership<index>(values);
+        return dynamic_predicate<owner_type, Role>::template membership<index>(values);
     }
 
     auto in(std::initializer_list<detail::text_array> values) const
@@ -105,19 +102,19 @@ struct field_expression
 
     constexpr auto ascending() const
     {
-        return detail::ordering<owner_type, index, sort_direction::ascending>{};
+        return detail::ordering<owner_type, Role, index, sort_direction::ascending>{};
     }
 
     constexpr auto descending() const
     {
-        return detail::ordering<owner_type, index, sort_direction::descending>{};
+        return detail::ordering<owner_type, Role, index, sort_direction::descending>{};
     }
 
 private:
     template<expression_op Op, class V>
     static auto compare(V&& value)
     {
-        return detail::comparison<owner_type, index, Op, value_type>{
+        return detail::comparison<owner_type, Role, index, Op, value_type>{
             {}, detail::own_operand<value_type>(std::forward<V>(value))};
     }
 };
@@ -126,4 +123,25 @@ template<std::meta::info Member>
     requires detail::persisted_field<Member>
 inline constexpr field_expression<Member> field{};
 
+namespace detail {
+
+template<class Scope, column_ref Column>
+struct scoped_field
+{
+    using source = Scope::template source_at<Column.source_index>;
+    static constexpr auto member = entity_descriptor<typename source::entity_type>::members[Column.field_index];
+    using type = field_expression<member, typename source::role_type>;
+};
+
+template<class Scope, class Field>
+consteval column_ref projected_column()
+{
+    return Scope::template resolve<Field::member, typename Field::role_type>();
+}
+
+template<class Scope, class Field>
+using projected_type = std::conditional_t<Scope::nullability[projected_column<Scope, Field>().source_index],
+                                          std::optional<typename Field::value_type>, typename Field::member_type>;
+
+} // namespace detail
 } // namespace refql

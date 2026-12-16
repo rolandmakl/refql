@@ -1,17 +1,19 @@
 #pragma once
 
-#include <algorithm>
 #include <functional>
 #include <initializer_list>
+#include <optional>
+#include <string_view>
 
 #include <refql/error.hpp>
 #include <refql/query/field.hpp>
 
 namespace refql {
 
-template<reflected_record T>
+template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
 class dynamic_field
 {
+    using predicate_type = dynamic_predicate<T, typename Scope::template source_at<0>::role_type, Scope>;
     std::size_t index_;
 
     explicit dynamic_field(std::size_t index) : index_(index) {}
@@ -19,13 +21,13 @@ class dynamic_field
     // Only the matching branch evaluates the operand. The requires check
     // discards incompatible fields even when their C++ types repeat.
     template<class Make>
-    result<dynamic_predicate<T>> dispatch(Make make) const
+    result<predicate_type> dispatch(Make make) const
     {
-        template for (constexpr auto member : entity_descriptor<T>::members) {
-            constexpr auto f = field<member>;
-            if (index_ == f.index) {
-                if constexpr (requires { make(f); })
-                    return dynamic_predicate<T>(make(f));
+        template for (constexpr auto column : Scope::columns) {
+            constexpr auto f = typename detail::scoped_field<Scope, column>::type{};
+            if (index_ == Scope::position_of(column)) {
+                if constexpr (requires { predicate_type(make(f)); })
+                    return predicate_type(make(f));
                 else
                     return std::unexpected(error{-1, -1, "incompatible operation or operand for "
                         + std::string(name()), "dynamic_field"});
@@ -35,28 +37,57 @@ class dynamic_field
     }
 
     template<class Op, class V>
-    result<dynamic_predicate<T>> compare(V&& value) const
+    result<predicate_type> compare(V&& value) const
     {
         return dispatch([&](auto f) -> decltype(Op{}(f, std::forward<V>(value))) {
             return Op{}(f, std::forward<V>(value));
         });
     }
 
+    static result<dynamic_field> lookup(std::optional<std::size_t> source, std::string_view name)
+    {
+        std::optional<std::size_t> found;
+        for (auto column : Scope::columns) {
+            if (source && column.source_index != *source)
+                continue;
+            const auto& table = Scope::sources[column.source_index].table;
+            if (table.columns[column.field_index].name != name)
+                continue;
+            if (found)
+                return std::unexpected(error{-1, -1, "ambiguous persisted field", "resolve"});
+            found = Scope::position_of(column);
+        }
+        if (!found)
+            return std::unexpected(error{-1, -1, "unknown persisted field", "resolve"});
+        return dynamic_field(*found);
+    }
+
 public:
     [[nodiscard]] static result<dynamic_field> resolve(std::string_view name)
     {
-        constexpr auto& names = entity_descriptor<T>::names;
-        auto found = std::ranges::find(names, name);
-        if (found == names.end())
-            return std::unexpected(error{-1, -1, "unknown persisted field", "resolve"});
-        if (std::find(found + 1, names.end(), name) != names.end())
-            return std::unexpected(error{-1, -1, "ambiguous persisted field", "resolve"});
-        return dynamic_field(static_cast<std::size_t>(found - names.begin()));
+        return lookup({}, name);
+    }
+
+    [[nodiscard]] static result<dynamic_field> resolve(std::size_t source, std::string_view name)
+    {
+        if (source >= Scope::size)
+            return std::unexpected(error{-1, -1, "unknown query source", "resolve"});
+        return lookup(source, name);
     }
 
     [[nodiscard]] std::size_t index() const noexcept { return index_; }
-    [[nodiscard]] std::string_view name() const noexcept { return entity_descriptor<T>::names[index_]; }
-    [[nodiscard]] bool nullable() const noexcept { return entity_descriptor<T>::columns[index_].nullable; }
+    [[nodiscard]] column_ref column() const noexcept { return Scope::columns[index_]; }
+    [[nodiscard]] std::string_view name() const noexcept
+    {
+        auto c = column();
+        return Scope::sources[c.source_index].table.columns[c.field_index].name;
+    }
+    [[nodiscard]] bool nullable() const noexcept
+    {
+        auto c = column();
+        return Scope::nullability[c.source_index]
+            || Scope::sources[c.source_index].table.columns[c.field_index].nullable;
+    }
 
     class ordering
     {
@@ -68,8 +99,8 @@ public:
         [[nodiscard]] sort_term term() const noexcept { return term_; }
     };
 
-    [[nodiscard]] ordering ascending() const { return ordering({index_, sort_direction::ascending}); }
-    [[nodiscard]] ordering descending() const { return ordering({index_, sort_direction::descending}); }
+    [[nodiscard]] ordering ascending() const { return ordering({column(), sort_direction::ascending}); }
+    [[nodiscard]] ordering descending() const { return ordering({column(), sort_direction::descending}); }
 
     template<class V>
     [[nodiscard]] auto equal(V&& v) const { return compare<std::equal_to<>>(std::forward<V>(v)); }

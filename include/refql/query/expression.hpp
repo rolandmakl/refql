@@ -4,36 +4,74 @@
 #include <utility>
 #include <vector>
 
-#include <refql/query/description.hpp>
+#include <refql/query/scope.hpp>
 
 namespace refql::detail {
+
+template<class Scope>
+concept grouped_scope = requires { Scope::grouping; };
+
+template<class Scope>
+concept static_grouped_scope = grouped_scope<Scope> && requires { Scope::is_key(column_ref{}); };
+
+template<class Scope>
+consteval bool allowed_column(column_ref column)
+{
+    // Only statically selected keys can be checked here. Runtime groups
+    // check the resolved columns before backend dispatch.
+    if constexpr (static_grouped_scope<Scope>)
+        return Scope::is_key(column);
+    return true;
+}
 
 struct predicate_tag {};
 
 template<class P>
 concept predicate = std::derived_from<P, predicate_tag>;
 
+// Source membership is a property of every leaf, including under OR and NOT.
+template<class P, class Scope>
+concept predicate_for = predicate<P> && P::template accepts<Scope>();
+
 struct no_operand {};
 
-template<class Owner, std::size_t Index, expression_op Op, class V = no_operand>
+template<class Owner, class Role, std::size_t Index, expression_op Op, class V = no_operand>
 struct comparison : predicate_tag
 {
     using owner_type = Owner;
+    using role_type = Role;
+    static constexpr auto index = Index;
     [[no_unique_address]] V operand;
 
+    template<class Scope>
+    static consteval bool accepts()
+    {
+        if constexpr (!Scope::template accepts<Owner, Role>())
+            return false;
+        else if constexpr (!allowed_column<Scope>({Scope::template source_index<Owner, Role>(), Index}))
+            return false;
+        else if constexpr (Op == expression_op::is_null || Op == expression_op::is_not_null)
+            return entity_descriptor<Owner>::columns[Index].nullable
+                || Scope::nullability[Scope::template source_index<Owner, Role>()];
+        else
+            return true;
+    }
+
+    template<class Scope>
     static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
     {
+        constexpr column_ref column{Scope::template source_index<Owner, Role>(), Index};
         if constexpr (std::same_as<V, no_operand>)
-            nodes.push_back({Op, Index});
+            nodes.push_back({Op, column});
         else
-            nodes.push_back({Op, Index, ++slot, 1});
+            nodes.push_back({Op, column, ++slot, 1});
     }
 
     template<class Visitor>
     void visit(this auto&& self, Visitor& visitor)
     {
         if constexpr (!std::same_as<V, no_operand>)
-            visitor(std::integral_constant<std::size_t, Index>{},
+            visitor(std::type_identity<comparison>{},
                     std::forward_like<decltype(self)>(self.operand));
     }
 };
@@ -41,14 +79,19 @@ struct comparison : predicate_tag
 template<expression_op Op, predicate L, predicate R>
 struct binary_predicate : predicate_tag
 {
-    using owner_type = typename L::owner_type;
+    using owner_type = std::conditional_t<same_source<L, R>, typename L::owner_type, void>;
+    using role_type = combined_role<L, R>;
     L left;
     R right;
 
+    template<class Scope>
+    static consteval bool accepts() { return predicate_for<L, Scope> && predicate_for<R, Scope>; }
+
+    template<class Scope>
     static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
     {
-        L::describe(nodes, slot);
-        R::describe(nodes, slot);
+        L::template describe<Scope>(nodes, slot);
+        R::template describe<Scope>(nodes, slot);
         nodes.push_back({Op});
     }
 
@@ -64,11 +107,16 @@ template<predicate P>
 struct negation : predicate_tag
 {
     using owner_type = typename P::owner_type;
+    using role_type = typename P::role_type;
     P child;
 
+    template<class Scope>
+    static consteval bool accepts() { return predicate_for<P, Scope>; }
+
+    template<class Scope>
     static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
     {
-        P::describe(nodes, slot);
+        P::template describe<Scope>(nodes, slot);
         nodes.push_back({expression_op::logical_not});
     }
 
@@ -77,14 +125,12 @@ struct negation : predicate_tag
 };
 
 template<predicate L, predicate R>
-    requires std::same_as<typename L::owner_type, typename R::owner_type>
 auto operator&&(L left, R right)
 {
     return binary_predicate<expression_op::logical_and, L, R>{{}, std::move(left), std::move(right)};
 }
 
 template<predicate L, predicate R>
-    requires std::same_as<typename L::owner_type, typename R::owner_type>
 auto operator||(L left, R right)
 {
     return binary_predicate<expression_op::logical_or, L, R>{{}, std::move(left), std::move(right)};

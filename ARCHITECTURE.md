@@ -95,7 +95,11 @@ M4.1 resolves a foreign key's target member and checks its type and annotations
 at compile time. The runtime descriptor exposes the persisted table and column
 names and the two referential actions. Self-references work because resolving a
 target reads its annotations directly without building another entity descriptor.
-SQLite connections enable enforcement on open. Join construction remains in M8.
+SQLite connections enable enforcement on open. M8a.1 adds
+[`relationship<Member>`](include/refql/reflection/relationship.hpp), which
+exposes both reflected endpoints and their persisted indexes. The original
+foreign-key annotation supplies the target. The schema descriptor supplies
+its validated names and actions. M8a.2 uses these endpoints for explicit joins.
 
 ## 5. Codecs and representation
 
@@ -248,19 +252,100 @@ a result. Both paths release the cursor on exhaustion or failure. Early
 exit supports continuation, explicit cleanup or RAII destruction.
 See the [streaming contract](docs/STREAMING.md).
 
-**Future grouping and projections.** `GROUP BY` takes field/expression identities, not ordinary value parameters. A grouping field can be selected statically or at runtime; both paths must have defined result shapes. For example, a static grouping could yield an explicit projection of nullable `age` and `COUNT(*)`. A runtime grouping can vary the key's SQL/C++ type, so use either a fixed compatible projection with validation, a discriminated key/row representation, or compile-time dispatch over known alternatives. Do not assume one full `User` per group or silently rely on SQLite's permissive bare-column aggregate behavior. Validate non-aggregate projections against grouping rules for the supported subset; expose dialect-specific extensions explicitly. Handle NULL groups and aggregate result types (including count width and nullable aggregates). Grouping and aggregates are read-only query operations and do not change entity persistence metadata.
+**Qualified sources (M8a.1).** A [source token](include/refql/query/source.hpp)
+combines an entity and a role type. A [query scope](include/refql/query/scope.hpp)
+orders these identities and records whether each occurrence is nullable.
+Qualified references must match a source exactly. An unqualified member
+requires a unique occurrence of its entity. A single-source query preserves
+these checks through predicates, ordering, projection and dynamic conversion.
 
-```cpp
-// Possible future API, intentionally not a finalized signature.
-auto group = refql::dynamic_field<User>::resolve(selected_column);
-// Check resolution result; then select a compatible key and COUNT(*).
-auto summary = database.dynamic_select<User>()
-    .select_group_key_and_count(*group)
-    .group_by(*group)
-    .execute();
-```
+The compiler resolves typed columns to zero-based source and persisted
+field indexes. At execution the scope calls `describe_table` through ADL
+for each source. The SELECT description borrows this array during
+`execute_select` or `open_select`. SQLite chooses its own SQL aliases.
+See the [source contract](docs/SOURCES.md).
 
-The grouping example assumes a successful validated lookup; exact error and projection APIs remain open. A runtime grouping key should have an explicit variant or otherwise documented dynamic type contract. A runtime sort field does not by itself change the result type.
+**Foreign-key joins (M8a.2).** Each call to `inner_join` or `left_join`
+introduces one source identified by its entity and role. A named type
+or an inline `tag<>` distinguishes occurrences of the same entity.
+The [join plan](include/refql/query/join.hpp) resolves a referencing
+column and its annotated target to a pair of column indexes in the
+extended scope. An explicit parent token can disambiguate a reverse join.
+The backend receives an ordered span of joins through both SELECT paths.
+
+The compiler checks every predicate leaf against the query scope, so a
+single Boolean expression may span multiple roles. A LEFT JOIN makes the
+new source nullable. NULL tests on qualified fields check the effective
+nullability in that scope. Scalar and tuple projections decode by position,
+wrapping required members from nullable sources in a single optional.
+These queries require explicit projections. See [foreign-key joins](docs/JOINS.md).
+
+**Joined projections and runtime composition (M8a.3).** The compiler
+checks a named projection's explicit output assignments for completeness,
+uniqueness and exact types. The common decoder reads in selection order
+and assigns each value to the designated reflected member. This works
+even when several roles expose the same persisted names.
+
+Calling `.dynamic()` preserves the join plan in the builder type. Its
+predicates own a variant per operand, indexed first by source and then
+by field. The binding callback visits each value in placeholder order.
+Single-source predicates retain their original field variant.
+
+For runtime selections the scope enumerates persisted columns in source
+order. A checked selector keeps the resulting index. The backend still
+receives the original source and field coordinates. The owning row uses
+that index as its variant alternative, preserving effective nullability
+and distinguishing repeated roles. Eager and streaming reads share the
+decoder. See [joined queries](docs/JOINED_QUERIES.md).
+
+**Ungrouped aggregates (M8b.1).** The [aggregate factories](include/refql/query/aggregate.hpp)
+constrain operand types and deduce the result type independently of the
+database. The projection checks source membership and rejects mixed
+aggregate and bare selections. A projection term carries a field reference,
+an aggregate kind and the input type needed for checked value operations.
+Row counts have no field operand. Both execution paths decode the results
+by position through ADL. Counts are signed 64-bit. Other operations return
+a single optional layer because even a required field can have empty input.
+
+SQLite generates native aggregate expressions. A direct-only function
+checks the input to extrema, sums and averages within the same statement.
+The aggregate FILTER keeps the column's collation and fails on malformed
+values before permissive numeric conversion. This adds per-value work.
+See [aggregate semantics](docs/AGGREGATES.md).
+
+**Typed grouping (M8b.2).** The [grouped builder](include/refql/query/group.hpp)
+owns its input query. Its scope extends the source scope with a compile-time
+array of grouping keys. Comparing resolved source and field indexes keeps
+roles distinct and catches duplicate keys. The same test applies to bare
+columns in explicit projections, HAVING leaves and ordering. Aggregate
+operands use the original source scope. A statically grouped builder exposes
+typed positional and explicit named projections. This prevents accidental
+full-entity decoding even with just one source.
+
+Typed grouping keys have static storage. Ordering and HAVING nodes belong
+to the grouped builder. A dynamic WHERE can contain a variable-length
+list, so the builder numbers HAVING operands after the actual WHERE
+operands. It retains typed values in the expression tree. The two
+postfix sequences share a binding order and use separate evaluation
+stacks. Ordering and paging apply to groups. See [grouping](docs/GROUPING.md)
+and the [backend description](docs/BACKENDS.md#grouping-and-having).
+
+**Runtime grouping (M8b.3).** A runtime grouping scope owns a vector of
+resolved source and field coordinates. The input query determines which
+selectors are compatible. Construction rejects empty and duplicate key
+lists. The same grouped builder supports typed aggregate expressions and
+checked dynamic predicates. It numbers each predicate's operands after
+the previous clauses. Before ADL dispatch, the common layer checks bare
+fields in ordering, projection and HAVING against the actual keys.
+
+The [dynamic group projection](include/refql/query/dynamic_group.hpp)
+expands `refql::group_keys` into one output column per key. A shared
+dynamic row decoder reads those columns in order. The typed tuple
+decoder starts at the next output position for any aggregates. A change
+in key count or type therefore leaves the C++ result type stable for a
+given source scope and aggregate list. The cursor owns the projection
+metadata needed after opening. The M8b.2 backend request already
+represents this shape. See [runtime grouping](docs/DYNAMIC_GROUPING.md).
 
 **Shared infrastructure.**
 
@@ -272,7 +357,11 @@ flowchart TD
     M --> D
     M --> L
     S -->|.dynamic| D
+    Q[Source scope and qualified fields] --> L
+    J[Ordered foreign-key joins] --> L
+    J --> D
     P[Typed or runtime-selected projection] --> L
+    A[Aggregate terms] --> P
     L --> B[ADL execute_select]
     L --> C[ADL open_select]
     C --> N[Result set with native cursor]

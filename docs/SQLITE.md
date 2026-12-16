@@ -9,6 +9,12 @@ and databases created outside refql. Existing orphaned rows are not scanned.
 Raw SQL or native calls can subsequently change the setting. See
 [foreign keys](SCHEMA.md#foreign-keys) and [validation](VALIDATION.md).
 
+M8b.1 also registers `refql_aggregate_input` on each connection. This
+[direct-only SQLite function](https://www.sqlite.org/c3ref/create_function.html)
+validates values in generated [aggregate queries](AGGREGATES.md). It
+has no external state. Keep this name reserved when registering other
+functions through the native handle.
+
 See [M2 value codecs](CODECS.md) for typed binding and owning reads.
 
 ## A prepared statement and a transaction

@@ -49,7 +49,8 @@ static_assert(nullable<decltype(age)> && !nullable<decltype(name)>);
 static_assert(person_filter<decltype(age > 5)> && !person_filter<decltype(id > 5)>);
 static_assert(!person_filter<bool> && !person_filter<decltype(age)>);
 static_assert(person_sort<decltype(age)> && !person_sort<decltype(id)>);
-static_assert(!combinable<decltype(age == 5), decltype(id == 5)>);
+static_assert(combinable<decltype(age == 5), decltype(id == 5)>);
+static_assert(!person_filter<decltype((age == 5) && (id == 5))>);
 static_assert(page_size<unsigned> && !page_size<double> && !page_size<bool>);
 
 int main()
@@ -62,13 +63,13 @@ int main()
     constexpr auto shape = decltype(q)::description;
     constexpr auto nodes = shape.predicate;
     static_assert(nodes.size() == 8);
-    static_assert(nodes[0].field_index == 0 && nodes[0].operand_index == 1);
-    static_assert(nodes[1].field_index == 1 && nodes[1].operand_index == 2);
+    static_assert(nodes[0].column.field_index == 0 && nodes[0].operand_index == 1);
+    static_assert(nodes[1].column.field_index == 1 && nodes[1].operand_index == 2);
     static_assert(nodes[2].operation == is_null && nodes[2].operand_index == 0);
     static_assert(nodes[3].operation == logical_or && nodes[4].operation == logical_and);
-    static_assert(nodes[5].field_index == 2 && nodes[5].operand_index == 3);
+    static_assert(nodes[5].column.field_index == 2 && nodes[5].operand_index == 3);
     static_assert(nodes[6].operation == logical_not && nodes[7].operation == logical_and);
-    static_assert(shape.ordering.size() == 2 && shape.ordering[0].field_index == 1);
+    static_assert(shape.ordering.size() == 2 && shape.ordering[0].column.field_index == 1);
     static_assert(shape.ordering[1].direction == refql::sort_direction::ascending);
     static_assert(shape.has_limit && !shape.has_offset);
 }

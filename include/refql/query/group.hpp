@@ -1,0 +1,288 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+#include <refql/query/dynamic_group.hpp>
+
+namespace refql {
+
+namespace detail {
+
+struct unfiltered
+{
+    template<class Scope>
+    static constexpr void describe(std::vector<expression_node>&, std::size_t&) {}
+    template<class Visitor>
+    void visit(Visitor&) const {}
+};
+
+template<class Order, class Scope>
+concept order_for = requires { { Order::template term<Scope>() } -> std::same_as<sort_term>; };
+
+template<class I>
+concept page_integer = std::integral<I> && !std::same_as<I, bool>;
+
+// Invalid counts survive construction as an error marker. Execution checks
+// them before dispatch, so SQLite's negative-limit convention cannot leak in.
+template<page_integer I>
+constexpr std::int64_t page_count(I n)
+{
+    if constexpr (std::signed_integral<I>) {
+        if (n < 0)
+            return -1;
+    }
+    if constexpr (std::numeric_limits<I>::digits > std::numeric_limits<std::int64_t>::digits) {
+        if (n > std::numeric_limits<std::int64_t>::max())
+            return -1;
+    }
+    return static_cast<std::int64_t>(n);
+}
+
+template<class Scope, class... Keys>
+struct group_scope : Scope
+{
+    static constexpr std::array grouping{projected_column<Scope, Keys>()...};
+
+    static consteval bool is_key(column_ref column)
+    {
+        return std::ranges::contains(grouping, column);
+    }
+};
+
+// A group with runtime keys still carries the original source scope.
+template<class Scope>
+struct group_scope<Scope> : Scope
+{
+    std::vector<column_ref> grouping;
+};
+
+template<class Left, class Right>
+struct having_filters
+{
+    Left left;
+    Right right;
+
+    template<class Visitor>
+    void visit(Visitor& visitor) const
+    {
+        left.visit(visitor);
+        right.visit(visitor);
+    }
+};
+
+template<class Query, class Group>
+consteval bool grouped_ordering()
+{
+    // Dynamic ordering is checked at dispatch.
+    if constexpr (requires { Query::ordering; })
+        for (auto order : Query::ordering)
+            if (!Group::is_key(order.column))
+                return false;
+    return true;
+}
+
+template<class Query>
+select_description query_shape(const Query& query)
+{
+    if constexpr (requires { query.description(); })
+        return query.description();
+    else
+        return query.description;
+}
+
+} // namespace detail
+
+// Grouping closes the input query. Only an explicit projection
+// determines the result, even if the scope has just one source.
+template<class Base, class Group, class Having = detail::unfiltered>
+class grouped_query : public detail::typed_projectable<typename Base::entity_type, Group>
+{
+    using input_scope = typename Base::scope_type;
+    using runtime_predicate = dynamic_predicate<typename Base::entity_type, typename Base::role_type, input_scope>;
+    using runtime_order = typename Base::field_type::ordering;
+    static constexpr bool runtime_keys = !detail::static_grouped_scope<Group>;
+
+    Base base_;
+    [[no_unique_address]] Group group_;
+    [[no_unique_address]] Having filter_;
+    std::vector<sort_term> ordering_;
+    std::vector<expression_node> having_nodes_;
+
+    static sort_term sort(runtime_order order) { return order.term(); }
+    template<detail::order_for<Group> Order>
+    static sort_term sort(Order) { return Order::template term<Group>(); }
+
+    template<class Next>
+    auto append_filter(Next next) &&
+    {
+        // A runtime IN list may shift every subsequent parameter.
+        std::size_t slot = 0;
+        for (auto node : detail::query_shape(base_).predicate)
+            slot += node.operand_count;
+        for (auto node : having_nodes_)
+            slot += node.operand_count;
+        if constexpr (std::same_as<Next, runtime_predicate>) {
+            // Keep the operands in the predicate and transfer its description.
+            auto nodes = std::move(next.nodes_);
+            for (auto& node : nodes)
+                if (node.operand_index)
+                    node.operand_index += slot;
+            if (having_nodes_.empty())
+                having_nodes_ = std::move(nodes);
+            else
+                having_nodes_.append_range(nodes);
+        } else {
+            Next::template describe<Group>(having_nodes_, slot);
+        }
+
+        if constexpr (std::same_as<Having, detail::unfiltered>) {
+            return grouped_query<Base, Group, Next>{std::move(base_), std::move(group_), std::move(next),
+                std::move(ordering_), std::move(having_nodes_)};
+        } else {
+            auto combined = detail::having_filters{std::move(filter_), std::move(next)};
+            having_nodes_.push_back({expression_op::logical_and});
+            return grouped_query<Base, Group, decltype(combined)>{std::move(base_), std::move(group_),
+                std::move(combined), std::move(ordering_), std::move(having_nodes_)};
+        }
+    }
+
+public:
+    using entity_type = typename Base::entity_type;
+    using scope_type = Group;
+    using detail::typed_projectable<entity_type, Group>::project;
+
+    grouped_query(Base base, Group group, Having filter, std::vector<sort_term> ordering,
+                  std::vector<expression_node> having_nodes)
+        : base_(std::move(base)), group_(std::move(group)), filter_(std::move(filter)),
+          ordering_(std::move(ordering)), having_nodes_(std::move(having_nodes)) {}
+
+    [[nodiscard]] auto paging() const { return base_.paging(); }
+
+    template<class Visitor>
+    void visit(Visitor& bind) const { base_.visit(bind, filter_); }
+
+    template<detail::predicate_for<Group> Next>
+    [[nodiscard]] auto having(this auto self, Next next)
+    {
+        return std::move(self).append_filter(std::move(next));
+    }
+
+    [[nodiscard]] auto having(this auto self, runtime_predicate next) requires runtime_keys
+    {
+        return std::move(self).append_filter(std::move(next));
+    }
+
+    template<class... Orders>
+        requires (sizeof...(Orders) > 0) && ((detail::order_for<Orders, Group>
+            || (runtime_keys && std::same_as<Orders, runtime_order>)) && ...)
+    [[nodiscard]] auto order_by(this auto self, Orders... orders)
+    {
+        (self.ordering_.push_back(sort(orders)), ...);
+        return self;
+    }
+
+    template<detail::aggregate... Aggregates>
+        requires runtime_keys && (sizeof...(Aggregates) == 0 || detail::valid_selection<Group, Aggregates...>)
+    [[nodiscard]] auto project(this auto self, group_keys_t, Aggregates...)
+    {
+        using projection = detail::dynamic_group_projection<entity_type, input_scope, Aggregates...>;
+        projection output(self.group_.grouping);
+        return projected_query<decltype(self), projection>{std::move(self), std::move(output)};
+    }
+
+    [[nodiscard]] auto limit(this auto self, detail::page_integer auto count)
+    {
+        auto base = std::move(self.base_).limit(count);
+        return grouped_query<decltype(base), Group, Having>{std::move(base), std::move(self.group_),
+            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_)};
+    }
+
+    [[nodiscard]] auto offset(this auto self, detail::page_integer auto count)
+    {
+        auto base = std::move(self.base_).offset(count);
+        return grouped_query<decltype(base), Group, Having>{std::move(base), std::move(self.group_),
+            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_)};
+    }
+
+    [[nodiscard]] select_description description() const &
+    {
+        auto shape = detail::query_shape(base_);
+        shape.grouping = group_.grouping;
+        shape.having = having_nodes_;
+        shape.ordering = ordering_;
+        return shape;
+    }
+
+    select_description description() const && = delete;
+};
+
+namespace detail {
+
+template<class T, class Role, class Scope>
+struct selectable : projectable<T, Role, Scope>
+{
+    using typename projectable<T, Role, Scope>::field_type;
+
+private:
+    template<class Query>
+    static auto take_ordering(Query& self)
+    {
+        std::vector<sort_term> sorts;
+        if constexpr (requires { self.ordering; }) {
+            if constexpr (!self.ordering.empty())
+                sorts.assign(self.ordering.begin(), self.ordering.end());
+        } else {
+            sorts = std::move(self.ordering_);
+        }
+        return sorts;
+    }
+
+public:
+    template<typed_field... Keys> requires valid_selection<Scope, Keys...>
+    [[nodiscard]] auto group_by(this auto self, Keys...)
+        requires (grouped_ordering<decltype(self), group_scope<Scope, Keys...>>())
+    {
+        auto sorts = take_ordering(self);
+        return grouped_query<decltype(self), group_scope<Scope, Keys...>>{
+            std::move(self), {}, {}, std::move(sorts), {}};
+    }
+
+    template<std::ranges::input_range R>
+        requires std::same_as<std::ranges::range_value_t<R>, field_type>
+    [[nodiscard]] auto group_by(this auto self, R&& keys)
+        -> result<grouped_query<decltype(self), group_scope<Scope>>>
+    {
+        group_scope<Scope> group;
+        std::array<bool, Scope::columns.size()> seen{};
+        for (field_type key : keys) {
+            if (seen[key.index()])
+                return std::unexpected(error{-1, -1,
+                    "duplicate grouping key: " + std::string(key.name()), "group_by"});
+            seen[key.index()] = true;
+            group.grouping.push_back(key.column());
+        }
+        if (group.grouping.empty())
+            return std::unexpected(error{-1, -1, "empty grouping", "group_by"});
+        auto sorts = take_ordering(self);
+        return grouped_query<decltype(self), group_scope<Scope>>{
+            std::move(self), std::move(group), {}, std::move(sorts), {}};
+    }
+
+    template<class... More> requires (std::same_as<More, field_type> && ...)
+    [[nodiscard]] auto group_by(this auto self, field_type first, More... rest)
+    {
+        return std::move(self).group_by(std::array{first, rest...});
+    }
+
+    [[nodiscard]] auto group_by(this auto self, std::initializer_list<field_type> keys)
+    {
+        return std::move(self).group_by(std::span{keys});
+    }
+};
+
+} // namespace detail
+} // namespace refql

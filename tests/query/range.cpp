@@ -14,22 +14,63 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
 {
     using enum refql::expression_op;
     const auto& query = request.query;
+    // This backend only supports single-source ranges. Verify that even
+    // unsupported joins arrive as C++23 metadata before declining the request.
+    if (!query.joins.empty()) {
+        const auto& edge = query.joins.front();
+        if (query.sources.size() == 2 && query.joins.size() == 1
+            && edge.kind == refql::join_kind::inner && edge.foreign_key == refql::column_ref{0, 0}
+            && edge.target == refql::column_ref{1, 0}
+            && query.sources[0].table.name == "link" && query.sources[1].table.name == "sample"
+            && query.projection.size() == 1 && query.projection[0].column == edge.target)
+            return std::unexpected(refql::error{2, 2, "joins unsupported", "select"});
+        return std::unexpected(refql::error{1, 1, "unexpected join description", "select"});
+    }
+    if (!query.grouping.empty() || !query.having.empty()) {
+        writer out;
+        if (auto result = request.write(out); !result)
+            return result;
+        constexpr auto rows = refql::aggregate_kind::count_rows;
+        if (query.grouping.size() == 1 && query.grouping.front() == refql::column_ref{0, 0}
+            && query.projection.size() == 1 && query.projection.front() == refql::projection_term{{0, 0}}
+            && query.having.size() == 1 && query.having.front().aggregate == rows
+            && query.having.front().operation == greater_equal && query.having.front().operand_index == 3
+            && query.ordering.size() == 1 && query.ordering.front().aggregate == rows
+            && query.ordering.front().direction == refql::sort_direction::descending
+            && query.has_limit && query.has_offset && out.values == std::vector<std::int64_t>{3, 7, 5, 2, 1})
+            return std::unexpected(refql::error{3, 3, "grouping unsupported", "select"});
+        return std::unexpected(refql::error{1, 1, "unexpected grouping description", "select"});
+    }
     const auto p = query.predicate;
-    if (request.table.columns.size() != 1 || request.table.columns[0].name != "number"
+    if (query.sources.size() != 1 || query.sources.front().table.columns.size() != 1
+        || query.sources.front().table.columns[0].name != "number"
         || p.size() != 3 || p[0].operation != greater_equal || p[1].operation != less
-        || p[2].operation != logical_and || p[0].field_index != 0 || p[1].field_index != 0
+        || p[2].operation != logical_and || p[0].column != refql::column_ref{0, 0}
+        || p[1].column != refql::column_ref{0, 0}
         || p[0].operand_index != 1 || p[1].operand_index != 2 || !query.has_limit
         || query.has_offset || !query.ordering.empty())
         return std::unexpected(refql::error{1, 1, "unsupported shape", "select"});
 
     db.projected = !query.projection.empty();
-    if (db.projected && (query.projection.size() != 1 || query.projection[0].field_index != 0))
+    if (db.projected && (query.projection.size() != 1 || query.projection[0].column != refql::column_ref{0, 0}))
         return std::unexpected(refql::error{1, 1, "unsupported projection", "select"});
 
     writer out;
     if (auto result = request.write(out); !result)
         return result;
     auto remaining = out.values.at(2);
+    const auto kind = db.projected ? query.projection[0].aggregate : refql::aggregate_kind::none;
+    if (kind == refql::aggregate_kind::count_rows || kind == refql::aggregate_kind::count) {
+        if (!remaining)
+            return {};
+        std::int64_t count = 0;
+        for (auto number : db.data)
+            if (number >= out.values.at(0) && number < out.values.at(1))
+                ++count;
+        return request.read({count});
+    }
+    if (kind != refql::aggregate_kind::none)
+        return std::unexpected(refql::error{1, 1, "unsupported aggregate", "select"});
     for (auto number : db.data) {
         if (!remaining)
             break;

@@ -1,0 +1,24 @@
+#pragma once
+
+#include <refql/query/field.hpp>
+
+namespace refql {
+
+// The role is a C++ identity. Backend aliases never depend on its spelling.
+template<reflected_record T, class Role>
+struct source_token
+{
+    using entity_type = T;
+    using role_type = Role;
+
+    template<std::meta::info Member> requires detail::member_of<T, Member>
+    [[nodiscard]] constexpr auto column() const
+    {
+        return field_expression<Member, Role>{};
+    }
+};
+
+template<reflected_record T, class Role = void>
+inline constexpr source_token<T, Role> source{};
+
+} // namespace refql

@@ -24,24 +24,51 @@ concept cursor_backend = requires(DB& db, open_request_probe request) {
     open_select(db, request);
 };
 
-template<class Projection>
-result<void> validate_select(const Projection& projection, std::int64_t limit, std::int64_t offset)
+template<class Scope, class Projection>
+result<void> validate_select(const Projection& projection, const select_description& description,
+                             std::int64_t limit, std::int64_t offset)
 {
     if (limit < 0 || offset < 0)
         return std::unexpected(error{-1, -1, "limit or offset outside [0, INT64_MAX]", "select"});
 
     // An empty span means all columns to the backend. A moved-from runtime
     // selection must never silently turn into a full-entity query.
-    if constexpr (std::same_as<Projection, dynamic_projection<typename Projection::entity_type>>) {
+    if constexpr (!std::same_as<Projection, record_projection<typename Projection::entity_type>>) {
         if (projection.fields().empty())
             return std::unexpected(error{-1, -1, "empty projection", "select"});
+        if (description.grouping.empty() && !description.ordering.empty()
+            && projection.fields().front().aggregate != aggregate_kind::none)
+            return std::unexpected(error{-1, -1, "ungrouped aggregate cannot order by a source field", "select"});
+    }
+    if constexpr (grouped_scope<Scope>) {
+        if (description.grouping.empty())
+            return std::unexpected(error{-1, -1, "empty grouping", "select"});
+        auto allowed = [&](projection_term term) {
+            return term.aggregate != aggregate_kind::none
+                || std::ranges::contains(description.grouping, term.column);
+        };
+        for (auto order : description.ordering)
+            if (!allowed(order.expression()))
+                return std::unexpected(error{-1, -1, "ordering field is not a grouping key", "select"});
+
+        if constexpr (!static_grouped_scope<Scope>) {
+            for (auto field : projection.fields())
+                if (!allowed(field))
+                    return std::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
+            for (auto node : description.having) {
+                using enum expression_op;
+                if (node.operation != logical_and && node.operation != logical_or
+                    && node.operation != logical_not && !allowed(node.expression()))
+                    return std::unexpected(error{-1, -1, "HAVING field is not a grouping key", "select"});
+            }
+        }
     }
     return {};
 }
 
 template<class DB, class Projection, class Write>
 result<std::vector<typename Projection::row_type>> collect_rows(
-    DB& db, const Projection& projection, table_metadata table, select_description description, Write& write)
+    DB& db, const Projection& projection, select_description description, Write& write)
 {
     std::vector<typename Projection::row_type> rows;
     auto read = [&](const auto& row) -> result<void> {
@@ -51,17 +78,17 @@ result<std::vector<typename Projection::row_type>> collect_rows(
         rows.push_back(std::move(*value));
         return {};
     };
-    auto status = execute_select(db, {table, description, write, read});
+    auto status = execute_select(db, {description, write, read});
     if (!status)
         return std::unexpected(std::move(status.error()));
     return rows;
 }
 
 template<class DB, class Projection, class Write>
-auto open_rows(DB& db, const Projection& projection, table_metadata table,
+auto open_rows(DB& db, const Projection& projection,
                select_description description, Write& write)
 {
-    auto cursor = open_select(db, {table, description, write});
+    auto cursor = open_select(db, {description, write});
     using rows = result_set<typename Projection::row_type, typename decltype(cursor)::value_type, Projection>;
     if (!cursor)
         return result<rows>{std::unexpected(std::move(cursor.error()))};
@@ -69,7 +96,7 @@ auto open_rows(DB& db, const Projection& projection, table_metadata table,
 }
 
 // Both modes borrow the description and writer only during synchronous dispatch.
-template<retrieval Mode, class Projection, class DB, class Visit>
+template<retrieval Mode, class Scope, class Projection, class DB, class Visit>
 auto run_select(DB& db, const Projection& projection, select_description description,
                 std::int64_t limit, std::int64_t offset, Visit visit)
 {
@@ -89,40 +116,31 @@ auto run_select(DB& db, const Projection& projection, select_description descrip
         return status;
     };
 
-    return validate_select(projection, limit, offset).and_then([&] {
-        auto table = describe_table(db, std::type_identity<typename Projection::entity_type>{});
+    return validate_select<Scope>(projection, description, limit, offset).and_then([&] {
+        // Backend metadata and the source array are borrowed for this call only.
+        const auto sources = Scope::describe_sources(db);
+        description.sources = sources;
         description.projection = projection.fields();
         if constexpr (Mode == retrieval::lazy)
-            return open_rows(db, projection, table, description, write);
+            return open_rows(db, projection, description, write);
         else
-            return collect_rows(db, projection, table, description, write);
+            return collect_rows(db, projection, description, write);
     });
 }
 
-template<retrieval Mode, class Projection, class DB, class T, class P, bool Limit, bool Offset, class... Order>
-auto execute_query(
-    DB& db, const select_query<T, P, Limit, Offset, Order...>& query, const Projection& projection)
+template<retrieval Mode, class Projection, class DB, class Query>
+auto execute_query(DB& db, const Query& query, const Projection& projection)
 {
-    return run_select<Mode>(db, projection, query.description, query.limit_count, query.offset_count,
-        [&](auto& bind) {
-            auto operand = [&](auto, const auto& value) { bind(value); };
-            query.predicate.visit(operand);
-            if constexpr (Limit)
-                bind(query.limit_count);
-            if constexpr (Offset)
-                bind(query.offset_count);
-        });
+    auto [limit, offset] = query.paging();
+    return run_select<Mode, typename Query::scope_type>(db, projection, query_shape(query),
+        limit, offset, [&](auto& bind) { query.visit(bind); });
 }
 
-template<retrieval Mode, class Projection, class DB, class T>
-auto execute_query(DB& db, const dynamic_select_query<T>& query, const Projection& projection)
-{
-    return run_select<Mode>(db, projection, query.description(), query.limit_count().value_or(0),
-        query.offset_count().value_or(0), [&](auto& bind) { query.visit(bind); });
-}
-
+// A joined row needs an explicit projection. Only a single source can
+// supply the implicit full entity.
 template<class Query>
-concept entity_query = std::derived_from<Query, projectable<typename Query::entity_type>>;
+concept entity_query = (Query::scope_type::size == 1) && std::derived_from<Query,
+    projectable<typename Query::entity_type, typename Query::role_type>>;
 
 } // namespace detail
 

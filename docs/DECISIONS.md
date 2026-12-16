@@ -131,13 +131,13 @@ Status vocabulary:
 
 ## D013 — Grouping and runtime-dependent result shapes
 
-**Status:** Proposed baseline supporting the owner's runtime grouping requirement.
+**Status:** Implemented in D033 through D035 for typed and runtime grouping.
 
 **Decision:** Support `GROUP BY` over compile-time fields and validated runtime-selected fields, with explicit grouping keys and aggregates/projections. A runtime grouping field may change the result key type; a stable typed projection is only valid if compatible with the selected field. Otherwise use an explicit variant/dynamic row or compile-time dispatch over known alternatives.
 
 **Rationale:** SQL grouping changes the meaning and often the shape of the result. Binding a column name as a value does not select that column, and selecting full entities without valid grouped projections can produce misleading or backend-dependent results.
 
-**Consequences:** Projection design in M7 precedes full grouping support in M8; grouping can move earlier once these prerequisites exist. Test static/dynamic equivalent results, NULL groups, differing key types, aggregate result types, identifier rejection and invalid projections. Exact grouping API, variant representation and support for HAVING and dialect-specific grouping remain open.
+**Consequences:** D034 establishes the typed projection and HAVING rules. D035 uses an owning dynamic row for runtime-selected keys. Test static and dynamic equivalents, NULL groups, differing key types, aggregate result types, identifier rejection and invalid projections.
 
 ## D014 — M0 toolchain verified (2026-12-14)
 
@@ -479,6 +479,189 @@ frame. The library has no generator dependency.
 See the [streaming contract](STREAMING.md), [SQLite tests](../tests/query/streaming.cpp)
 and [independent backend tests](../tests/query/streaming_dispatch.cpp).
 
+## D030 — Relationship descriptors and qualified query sources
+
+Accepted for M8a.1. Extends D021, D023 and D025 through D029.
+
+An entity type alone cannot distinguish two occurrences of the same
+table in a self-join. Identify each occurrence with `source<T, Role>` and
+let the query scope resolve those identities at compile time. An
+unqualified field requires exactly one occurrence of its entity. This
+preserves existing single-source calls and catches ambiguous references
+before execution. Backend authors choose their own aliases. Using
+runtime strings for role identity would defer these checks until execution.
+
+`relationship<Member>` reuses the foreign-key annotation and validated
+schema metadata to expose both reflected endpoints and persisted indexes.
+Describing a relationship performs no I/O. M8a.1 supports multiple roles in
+compile-time scopes and executes one source. Explicit joins follow in M8a.2.
+
+Predicates, ordering and projections share a `column_ref` with zero-based
+source and field indexes. The eager and streaming ADL operations borrow a
+span of source descriptions during dispatch. Compiled backends must rebuild
+and read table metadata from the SELECT description. CRUD is unchanged.
+
+See the [source contract](SOURCES.md), [backend migration](BACKENDS.md#request-contract),
+[scope and SQLite tests](../tests/query/sources.cpp) and
+[negative compilation cases](../tests/query/invalid.cpp).
+
+## D031 — Inline source roles and foreign-key joins
+
+Accepted for M8a.2. Extends D021, D025, D027, D029 and D030.
+
+Use `tag<>` for local source roles. A captureless lambda as the default
+template argument gives separate occurrences distinct types on GCC 16.2.
+Keep the token or alias the tag once for reuse. Explicit named roles
+remain available for stable shared interfaces.
+
+Each typed join introduces one source. The chosen foreign-key member
+determines the referenced key. This avoids guessing between multiple
+relationships to the same table. Resolve the member in the extended scope
+to support both directions. Reverse traversal can name an existing parent
+when several roles match. Self-joins require a qualified member. Reject
+duplicate sources, out-of-scope roles and ambiguous endpoints.
+
+A Boolean expression may now span several sources. Validate every leaf
+against the receiving scope at compile time. A qualified NULL test can
+refer to a normally required field on the nullable side of a LEFT JOIN.
+Apply this nullability during positional decoding, leaving the persisted
+record and its codecs unchanged. An optional stays a single optional.
+An explicit scalar or tuple projection determines the result shape.
+This avoids guessing which entity a joined row should represent.
+
+Pass ordered join kinds and endpoint coordinates through the existing
+ADL requests. Compiled backends must rebuild after the layout change.
+SQLite generates internal aliases and validates the endpoint metadata
+before preparation. Join construction performs no I/O. M8a.3 covers
+named joined projections and runtime composition.
+
+See the [join contract](JOINS.md), [backend changes](BACKENDS.md#request-contract),
+[SQLite comparisons](../tests/query/joins.cpp) and
+[negative compilation cases](../tests/query/invalid.cpp).
+
+## D032 — Joined output assignments and runtime field selection
+
+Accepted for M8a.3. Extends D026 through D031.
+
+A self-join can expose several columns with the same persisted name.
+Mapping them to a report by name alone is ambiguous. Use
+`project<R>(into<^^R::member>(field), ...)` to specify the assignments.
+Validate all persisted output members exactly once and check their types
+against the source occurrence, including LEFT JOIN nullability. Decode
+by position and assign through reflected member splices. This keeps
+backend SQL independent of output names. Output records must be
+default-initializable with assignable mapped members.
+
+Build the joins before conversion to a dynamic query. Its type retains
+the ordered source scope and join terms. Field selectors may resolve
+a source token, a checked runtime source index or an unambiguous persisted
+name. Distinct scopes cannot exchange joined selectors. A runtime change
+to the join list could change the result type and invalidate selectors,
+so this milestone supports runtime clauses within a fixed join list.
+
+Keep the single-source operand representation. For joined filters, an
+outer variant selects the source's operand variant. Binding visits only
+the held values in predicate order. Runtime result variants use one
+alternative per persisted column in source order. This distinguishes
+aliases even with repeated member types and preserves one optional layer.
+The costs include generating alternatives for every in-scope column and
+storing the largest alternative per value. The SELECT request layout and
+ADL operations from D031 remain unchanged.
+
+See [the contract](JOINED_QUERIES.md), [SQLite comparisons](../tests/query/joined_queries.cpp),
+[compile-time checks](../tests/query/invalid.cpp) and [backend dispatch](../tests/query/dispatch.cpp).
+
+## D033 — Typed ungrouped aggregates
+
+Accepted for M8b.1. Extends D013, D027, D029 and D032.
+
+Use `project` for aggregate expressions on both query builders. Keep
+the operand field statically identified while allowing dynamic predicates
+and joins with a known scope. Accept only aggregate terms in a summary.
+Reject duplicates and bare source-field ordering. The existing scalar,
+tuple and explicitly mapped record decoders share checked positional
+reads. Standard output paging can suppress the one summary row.
+
+Distinguish `count()` from `count(field)` so callers can count unmatched
+left-join rows or count a required child key. Use signed 64-bit results
+for both counts. Extrema preserve the underlying type, sums widen to
+signed 64-bit or double and averages use double. A single optional layer
+represents empty or all-NULL input for each value aggregate. Returning
+zero for empty sums would lose the distinction from a measured zero.
+
+Extend `projection_term` with the aggregate operation and input domain.
+Compiled backends must rebuild. SQLite uses native aggregates with a
+connection-local check in FILTER for each value-consuming operation.
+Checking only the result would miss SQLite's conversion of text to zero
+in averages and invalid values hidden by an extremum. This costs a
+function call per input but retains the original column's collation,
+uses one prepared statement and leaves runtime binding order unchanged.
+Native integer overflow and non-finite numeric results propagate as errors.
+
+See the [contract](AGGREGATES.md), [SQLite tests](../tests/query/aggregates.cpp),
+[compile-time checks](../tests/query/invalid.cpp) and
+[backend changes](BACKENDS.md#aggregate-projections).
+
+## D034 — Typed grouping and HAVING
+
+Accepted for M8b.2. Extends D013, D025, D026, D032 and D033.
+
+A group can contain several distinct entities. Reading an arbitrary one
+can yield misleading results even when a backend accepts the query.
+Require an explicit projection of keys or aggregates. Restrict bare
+fields in the projection, HAVING and ordering to the resolved grouping
+keys. Do not infer functional dependencies from a primary key. This
+keeps the rule predictable across tables and repeated source roles.
+
+Use a separate builder after `group_by`. It owns the completed input
+query and carries the keys in its scope. This lets constraints check
+individual predicate leaves, including under OR and NOT, without
+restricting the input filters. Aggregates may consume other fields.
+Both typed and dynamic inputs support this transition. Existing dynamic
+ordering needs a runtime membership check before dispatch.
+
+Give HAVING its own postfix sequence. Keep one binding sequence across
+WHERE, HAVING and paging. The builder computes HAVING slots using actual
+input operand counts because a runtime list can change their positions.
+The compiled backend receives structured keys, predicates and sort
+terms through the existing ADL operations. Rebuild compiled backends
+for the changed description layout.
+
+See the [contract](GROUPING.md), [SQLite tests](../tests/query/grouping.cpp),
+[compile-time checks](../tests/query/invalid.cpp) and
+[backend changes](BACKENDS.md#grouping-and-having).
+
+## D035 — Runtime grouping keys and typed aggregates
+
+Accepted for M8b.3. Extends D013, D034 and the runtime projection rules.
+
+A field chosen at runtime can change the key type, the number of columns
+in the result and the effective nullability of a joined field. Use the
+existing checked selectors and owning `dynamic_row` to represent the keys.
+A variant indexed by source and field retains identity when two keys
+share a C++ type or refer to different occurrences of the same table.
+
+An all-runtime key list produces a checked builder. Reject empty and
+duplicate lists at construction. Require an explicit selection. The
+`refql::group_keys` marker selects all keys in grouping order as one row.
+Typed aggregates after it become subsequent tuple elements. This keeps
+the aggregate types and output positions predictable for any key count.
+Typed positional and named projections are also available when the
+caller knows the expected fields. The common layer verifies membership
+of every bare field before dispatch, including nested HAVING leaves and
+inherited ordering. Source scope and typed operands retain their
+compile-time checks.
+
+Runtime HAVING predicates keep their owned operands. Append their nodes
+with adjusted slots and combine repeated conditions with AND. The same
+ADL requests cover typed and runtime groups in both execution modes.
+A left join contributes a row even for an unmatched parent. Counting a
+required child field produces zero for that parent.
+
+See the [example and contract](DYNAMIC_GROUPING.md), [SQLite comparisons](../tests/query/dynamic_grouping.cpp),
+[negative compilation cases](../tests/query/invalid.cpp) and
+[backend dispatch test](../tests/query/dispatch.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -489,7 +672,6 @@ and [independent backend tests](../tests/query/streaming_dispatch.cpp).
 | Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
-| Grouping / projections | Fixed compatible projection, variant/dynamic key or typed dispatch; aggregate types and grouping validation. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
 | Migrations | How are schema versions, explicit migration operations, and transactional limits represented? |
 | Backend portability | Which shared contracts survive actual implementation against PostgreSQL? |
