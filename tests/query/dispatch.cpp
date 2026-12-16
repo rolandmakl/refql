@@ -28,7 +28,12 @@ refql::result<T> read_value(const reader& in, int column)
 
 struct sample
 {
-    [[=refql::column{"number"}]] std::int64_t value;
+    [[=refql::column{"number"}, =refql::primary_key{}]] std::int64_t value;
+};
+
+struct [[=refql::table{"link"}]] sample_link
+{
+    [[=refql::foreign_key{^^sample::value}]] std::int64_t number;
 };
 
 struct summary { std::int64_t number; };
@@ -41,13 +46,43 @@ int main()
     auto rows = refql::execute(db, query).value();
     if (rows.size() != 2 || rows[0].value != 4 || rows[1].value != 3)
         return 1;
+    auto grouped = query.group_by(value).having(refql::count() >= 5)
+        .order_by(refql::count().descending()).offset(1).project(value);
+    if (auto result = refql::execute(db, grouped); result || result.error().code != 3)
+        return 1;
+    constexpr auto origin = refql::source<sample, struct series>;
+    auto number = origin.column<^^sample::value>();
+    auto joined = refql::select<sample_link>().inner_join(origin, refql::field<^^sample_link::number>);
+    auto unsupported = refql::execute(db, joined.project(number));
+    if (unsupported || unsupported.error().code != 2)
+        return 1;
+    auto mapped = joined.dynamic().project<summary>(refql::into<^^summary::number>(number));
+    if (auto result = refql::execute(db, mapped); result || result.error().code != 2)
+        return 1;
+    auto scoped = joined.resolve(origin, "number").value();
+    auto columns = joined.dynamic().project(scoped).value();
+    if (auto result = refql::execute(db, columns); result || result.error().code != 2)
+        return 1;
+    auto qualified = refql::select(origin).where(number >= 3 && number < 7).limit(2);
+    if (refql::execute(db, qualified.project(number)).value() != std::vector<std::int64_t>{4, 3})
+        return 1;
     auto selected = refql::dynamic_field<sample>::resolve("number").value();
+    // The compiled backend receives the same coordinates and slots for
+    // a runtime key and a typed key, including inherited paging.
+    auto runtime_group = query.dynamic().group_by(selected).value().having(refql::count() >= 5)
+        .order_by(refql::count().descending()).offset(1).project(refql::group_keys);
+    if (auto result = refql::execute(db, runtime_group); result || result.error().code != 3)
+        return 1;
     auto dynamic = refql::dynamic_select<sample>();
     dynamic.where(selected.greater_equal(3).value()).where(value < 7).limit(2);
     auto result = refql::execute(db, dynamic).value();
     if (db.projected || result.size() != 2 || result[0].value != 4 || result[1].value != 3)
         return 1;
 
+    // LIMIT applies to the single output row, not to the aggregate input.
+    if (refql::execute(db, query.project(refql::count())).value() != std::vector<std::int64_t>{3}
+        || refql::execute(db, dynamic.project(refql::count(value))).value() != std::vector<std::int64_t>{3})
+        return 1;
     auto values = refql::execute(db, query.project(value)).value();
     if (!db.projected || values != std::vector<std::int64_t>{4, 3})
         return 1;

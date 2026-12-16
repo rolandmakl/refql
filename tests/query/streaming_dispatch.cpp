@@ -18,6 +18,12 @@ refql::result<T> read_record(const reader& row)
     return T{row.value};
 }
 
+template<class T> requires std::same_as<T, std::int64_t>
+refql::result<T> read_value(const reader& row, int)
+{
+    return row.value;
+}
+
 } // namespace sequence
 
 struct tick
@@ -39,10 +45,15 @@ int main()
     sequence::connection db;
     auto& stats = *db.stats;
     auto query = refql::select<tick>();
+    auto count = refql::stream(db, query.project(refql::count())).value();
+    if (count.next().value() != 5'000'000'000 || count.next().value())
+        return 1;
+    stats = {};
     if (refql::stream(db, query))
         return 1;
     {
-        auto rows = refql::stream(db, query.limit(1'000'000'000)).value();
+        auto qualified = refql::select(refql::source<tick, struct clock_role>);
+        auto rows = refql::stream(db, qualified.limit(1'000'000'000)).value();
         static_assert(std::ranges::input_range<decltype(rows)>);
         if (stats.reads || db.stats.use_count() != 2)
             return 1;

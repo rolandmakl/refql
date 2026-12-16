@@ -1,5 +1,9 @@
 # Typed projections (M7a)
 
+For [aggregate projections](AGGREGATES.md), pass aggregate expressions
+to the same `project` operation. One ungrouped summary can be a scalar,
+a tuple or a record mapped with `into`.
+
 Call `project` after building a [typed](QUERY.md) or [dynamic](DYNAMIC.md)
 query to choose which fields to retrieve. See [runtime-selected projections](DYNAMIC_PROJECTIONS.md)
 when the column list depends on input. Both builders use the same
@@ -64,6 +68,10 @@ and `name` in that order. SQLite uses `id` to filter without returning it.
 The record mapper matches the `label` member to the persisted name `name`.
 
 ## Choosing a result type
+
+These rules apply to a single source. [Joined queries](JOINS.md) require
+an explicit projection and preserve outer-join nullability. They also
+support [explicit output assignments and runtime fields](JOINED_QUERIES.md).
 
 | Final construction step | Row type | Mapping |
 |---|---|---|

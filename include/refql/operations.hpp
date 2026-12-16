@@ -77,7 +77,6 @@ struct erase_request
 template<class Writer>
 struct open_select_request
 {
-    table_metadata table;
     select_description query;
     operation_callback<Writer> write;
 };
@@ -85,7 +84,6 @@ struct open_select_request
 template<class Writer, class Reader>
 struct select_request
 {
-    table_metadata table;
     select_description query;
     operation_callback<Writer> write;
     operation_callback<const Reader> read;

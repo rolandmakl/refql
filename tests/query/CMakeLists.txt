@@ -51,3 +51,33 @@ add_executable(streaming_dispatch streaming_dispatch.cpp)
 target_link_libraries(streaming_dispatch PRIVATE refql::refql stream_test_backend)
 target_compile_options(streaming_dispatch PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.streaming_dispatch COMMAND streaming_dispatch)
+
+add_executable(sqlite_sources sources.cpp)
+target_link_libraries(sqlite_sources PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_sources PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.sources COMMAND sqlite_sources)
+
+add_executable(sqlite_joins joins.cpp)
+target_link_libraries(sqlite_joins PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_joins PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.joins COMMAND sqlite_joins)
+
+add_executable(sqlite_joined_queries joined_queries.cpp)
+target_link_libraries(sqlite_joined_queries PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_joined_queries PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.joined_queries COMMAND sqlite_joined_queries)
+
+add_executable(sqlite_aggregates aggregates.cpp)
+target_link_libraries(sqlite_aggregates PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_aggregates PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.aggregates COMMAND sqlite_aggregates)
+
+add_executable(sqlite_grouping grouping.cpp)
+target_link_libraries(sqlite_grouping PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_grouping PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.grouping COMMAND sqlite_grouping)
+
+add_executable(sqlite_dynamic_grouping dynamic_grouping.cpp)
+target_link_libraries(sqlite_dynamic_grouping PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_dynamic_grouping PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.dynamic_grouping COMMAND sqlite_dynamic_grouping)

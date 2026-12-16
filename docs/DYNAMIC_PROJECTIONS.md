@@ -1,5 +1,10 @@
 # Runtime-selected projections (M7b)
 
+For [joined queries](JOINED_QUERIES.md), use `query.resolve(source, name)`
+and `row.get(qualified_column)` to distinguish repeated fields. The
+following single-source API keeps the entity as its only type parameter
+at the call site.
+
 Both [typed](QUERY.md) and [dynamic](DYNAMIC.md) builders accept a selection
 of `dynamic_field<T>` objects. Choose fields at runtime and keep the result
 type fixed as `refql::result<std::vector<refql::dynamic_row<T>>>`.

@@ -63,6 +63,16 @@ Build a query independently of a connection. M7 adds projections and
 collect a vector or `refql::stream(db, query)` to read incrementally.
 Link the same `refql::sqlite_mapping` target.
 
+M8a.1 adds [relationship descriptors and qualified sources](docs/SOURCES.md).
+Inspect a foreign key at compile time with `relationship<^^T::member>`
+and qualify fields with `source<T, Role>` in typed and dynamic queries.
+M8a.2 adds [foreign-key joins](docs/JOINS.md) and inline roles with
+`refql::tag<>` from `<refql/tag.hpp>`. M8a.3 adds [named output and runtime
+field selection for joins](docs/JOINED_QUERIES.md). M8b.1 adds
+[ungrouped aggregates](docs/AGGREGATES.md) to typed and dynamic queries.
+M8b.2 adds [typed grouping, HAVING and aggregate ordering](docs/GROUPING.md).
+M8b.3 adds [runtime grouping keys and grouped joins](docs/DYNAMIC_GROUPING.md).
+
 ## Using refql
 
 The entity below opts into a generated key.
@@ -213,6 +223,120 @@ The move-only result set is a single-pass C++20 input range. Use
 cursor early and check cleanup. See [streaming](docs/STREAMING.md) for
 ownership, invalidation and error handling.
 
+#### Qualified sources
+
+A role type identifies one occurrence of an entity. Include `<refql/tag.hpp>`
+for inline roles. Both builders accept a source token.
+A qualified column keeps that role through filters, ordering,
+projection and conversion to a dynamic builder.
+
+```cpp
+constexpr auto account = refql::source<User, refql::tag<>>;
+auto id = account.column<^^User::id>();
+auto username = account.column<^^User::username>();
+auto query = refql::select(account).where(id > 0).project(username);
+auto names = refql::execute(database, query);
+```
+
+[Relationship descriptors and query scopes](docs/SOURCES.md) expose the
+endpoints of existing foreign keys and check source identity at compile
+time. Each use of `tag<>` supplies a fresh role. Keep the token to reuse it.
+
+#### Foreign-key joins
+
+For an employee whose optional `manager_id` references `Employee::id`,
+a self-join can return every employee and their manager's name.
+
+```cpp
+constexpr auto staff = refql::source<Employee, refql::tag<>>;
+constexpr auto manager = refql::source<Employee, refql::tag<>>;
+auto query = refql::select(staff)
+    .left_join(manager, staff.column<^^Employee::manager_id>())
+    .project(staff.column<^^Employee::name>(), manager.column<^^Employee::name>());
+auto rows = refql::execute(database, query);
+```
+
+With a required string name, the result row is
+`std::tuple<std::string, std::optional<std::string>>`. See the
+[complete example](docs/JOINS.md) for reverse joins, NULL tests and
+typed projection rules.
+
+#### Named joined results
+
+Match fields explicitly when both sources expose a column called `name`.
+The compiler checks that every persisted result member receives a value
+of its exact type, including the manager's optional name.
+
+```cpp
+struct Report {
+    std::string employee_name;
+    std::optional<std::string> manager_name;
+};
+
+auto base = refql::select(staff)
+    .left_join(manager, staff.column<^^Employee::manager_id>())
+    .dynamic();
+auto reports = base.project<Report>(
+    refql::into<^^Report::employee_name>(staff.column<^^Employee::name>()),
+    refql::into<^^Report::manager_name>(manager.column<^^Employee::name>()));
+auto results = refql::stream(database, reports);
+```
+
+Use `base.resolve(manager, "name")` for a checked runtime field.
+See [joined queries](docs/JOINED_QUERIES.md) for conditional filters,
+runtime ordering and projections.
+
+#### Aggregate projections
+
+Count all users, count users with a known age and compute their mean age
+in one query.
+
+```cpp
+auto age = refql::field<^^User::age>;
+auto summary = refql::select<User>()
+    .project(refql::count(), refql::count(age), refql::avg(age));
+auto rows = refql::execute(database, summary);
+```
+
+The result contains one tuple with two `std::int64_t` counts and an
+`std::optional<double>` mean. If the table is empty, both counts are zero
+and the mean is empty. See [aggregate projections](docs/AGGREGATES.md)
+for extrema, sums, named results, NULLs and overflow.
+
+To list ages shared by at least two users, group by the optional age and
+filter the counts. Users with an unknown age form one group.
+
+```cpp
+auto age = refql::field<^^User::age>;
+auto by_age = refql::select<User>()
+    .group_by(age)
+    .having(refql::count() >= 2)
+    .order_by(refql::count().descending(), age.ascending())
+    .project(age, refql::count());
+auto groups = refql::execute(database, by_age);
+```
+
+The [grouped query](docs/GROUPING.md) returns one tuple per qualifying
+age. Every bare field in the projection, HAVING and ordering must be a key.
+
+When the field name comes from the caller, resolve it against the input
+query. For example, `column_name` could be `"age"` or `"name"`.
+
+```cpp
+auto input = refql::select<User>();
+if (auto key = input.resolve(column_name)) {
+    if (auto groups = input.group_by(*key)) {
+        auto query = groups->order_by(key->ascending())
+            .project(refql::group_keys, refql::count());
+        auto rows = refql::execute(database, query);
+    }
+}
+```
+
+Each result contains a dynamic key row and a signed 64-bit count.
+The [runtime grouping example](docs/DYNAMIC_GROUPING.md) also shows
+how to count children while keeping parents with no matches.
+
 ## Design principles
 
 - Use compile-time information wherever available without restricting runtime decisions: values, conditional predicates, sorting and grouping must not require compile-time inputs.
@@ -237,7 +361,7 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 ## Scope
 
-Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. Grouping is planned for M8. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. M8a adds typed sources, foreign-key joins, named results and runtime composition. M8b adds aggregates, typed and runtime grouping keys, HAVING and grouped joins. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
 Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every database engine.
 
@@ -321,4 +445,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
 
-M1 through M7c were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M8b.3 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

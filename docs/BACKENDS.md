@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5 through M7c)
+# Backend operations and ADL (M5 through M8b.3)
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -57,11 +57,13 @@ The generic interface requires neither a base class nor virtual dispatch.
 
 ## Request contract
 
-[Operation requests](../include/refql/operations.hpp) contain a copy of
-[table metadata](../include/refql/metadata.hpp) and borrowed callbacks. Names
-and columns refer to static descriptor storage. The callback wrapper stores
-a pointer to a named callable and a matching invocation function. It uses no
-heap allocation and works in C++23. Each invocation is an indirect call.
+[CRUD requests](../include/refql/operations.hpp) contain a copy of
+[table metadata](../include/refql/metadata.hpp). SELECT requests carry a
+description with a borrowed span of sources. Names and columns refer to
+static descriptor storage. Both kinds of requests borrow callbacks. The
+callback wrapper stores a pointer to a named callable and a matching
+invocation function. It uses no heap allocation and works in C++23.
+Each invocation is an indirect call.
 
 A backend must finish synchronously and never retain the request, callable,
 writer arguments or row views. Propagate callback failures. The caller owns
@@ -75,13 +77,36 @@ chooses its own writer and reader types. Binding slots start at one.
 | `execute_list` | Table metadata | Invoke `read` once per record |
 | `execute_update` | Non-key fields in order, key last | Direct affected-row count |
 | `execute_erase` | Key at slot one | Direct affected-row count |
-| `execute_select` | Projection, postfix description, predicate values, limit and offset | Invoke `read` once per matching result row |
+| `execute_select` | Sources, joins, projection, WHERE, grouping, HAVING, ordering, bound values and paging | Invoke `read` once per matching result row |
+
+M8a.1 and M8a.2 change the SELECT request layout. Rebuild compiled backends and
+update both SELECT overloads. Replace `request.table` with
+`request.query.sources[0].table` after checking the source count.
+Each predicate leaf, sort term and projection term has a `column` with
+zero-based `source_index` and `field_index`. Check both before indexing.
+The source span lives only for the synchronous call. The C++23 backend
+receives ordinary metadata and chooses any required internal aliases.
+See [qualified sources](SOURCES.md).
+
+The new `request.query.joins` span contains one `join_term` per additional
+source. Entry `i` introduces source `i + 1` and connects it to a previous
+source. The `foreign_key` and `target` coordinates always follow the
+annotation, even if the referencing source comes second. The `kind`
+determines whether to keep unmatched rows from the existing sources.
+These equality conditions consume no parameter slots.
+
+For [joined queries](JOINS.md), require an explicit projection. Use the
+source index to qualify every field, including filters and ordering.
+Decode by output position because names may repeat across sources. The
+common decoder requests optional values for columns introduced by a left
+join. SQLite validates endpoints against the referenced table and column.
+Backends without join support should reject the request before reading
+rows. The [C++23 test backend](../tests/query/range.cpp) demonstrates this.
 
 [Typed](QUERY.md) and [dynamic queries](DYNAMIC.md) use the same callback
-wrapper and ADL dispatch. The description uses persisted column indexes
-and one-based parameter slots. A comparison consumes one slot. An `in`
-node consumes `operand_count` consecutive slots starting at `operand_index`.
-An empty list has both fields zero and evaluates to false. NULL tests and
+wrapper and ADL dispatch. Parameter slots start at one. A comparison
+consumes one slot. An `in` node consumes `operand_count` consecutive slots
+starting at `operand_index`. An empty list has both fields zero and evaluates to false. NULL tests and
 Boolean operators take no slots. Paging values follow predicate operands,
 limit first. SQLite checks the total against the connection's variable limit.
 
@@ -92,10 +117,10 @@ storage during the call.
 
 [Typed projections](PROJECTIONS.md) add a span of `projection_term` to
 `select_description`. Rebuild compiled backends with the updated layout.
-An empty span requests the complete record. Otherwise the backend must
-return exactly the indicated columns in order, preserving persisted names,
-or report an unsupported selection. Each index addresses the original
-source table. Filtering and ordering still use that table's full metadata.
+An empty span requests the complete record for one ungrouped source. Otherwise the
+backend returns the indicated expressions in order or reports an unsupported
+selection. Preserve persisted names for plain columns. Each field index
+addresses the original source table. Filtering and ordering still use that table's full metadata.
 Projection terms consume no binding slots. The common decoder calls
 `read_value<V>(row, position)` for scalar and tuple elements using zero-based
 output positions, or `read_record<R>(row)` for a named result. Both calls
@@ -107,6 +132,15 @@ decoder selects a checked `read_value<V>` function for each requested
 column and stores the result by persisted index in an owning variant.
 The backend reader must support all persisted member types because any
 member can be selected. Only selected columns are read at runtime.
+
+[M8a.3 joined projections](JOINED_QUERIES.md) preserve the M8a.2 request
+layout. Explicit output assignments use positional `read_value<V>` calls
+and reflected member assignment in the common decoder. Runtime projections
+borrow a list of source and field coordinates. The reader must support
+the effective column types across all sources, including optional values
+for left joins. Runtime predicates own their operands and deliver the
+unwrapped values through the same writer. Neither output member names
+nor role types enter the backend request.
 
 The [C++23 range test](../tests/query/range.cpp) handles a bounded interval
 without SQL or reflection.
@@ -122,6 +156,61 @@ with its codec type names in `table_definition`. The compiled
 definition. CRUD takes only the common part. The SQLite schema preview,
 native handles, transactions and raw SQL remain backend-specific.
 
+## Aggregate projections
+
+M8b.1 extends `projection_term` in the [C++23 description](../include/refql/query/description.hpp).
+Rebuild compiled backends. Both `execute_select` and `open_select` receive
+the same ordered projection span and writer as before. Check the
+`aggregate` discriminator before reading a column.
+
+| Kind | Input contract |
+|---|---|
+| `none` | Plain field at `column`, no aggregate input type |
+| `count_rows` | Count all matching rows, including unmatched left joins. Ignore the default column. |
+| `count` | Count non-NULL occurrences at `column`. No value conversion is needed. |
+| `minimum`, `maximum`, `sum`, `average` | Validate non-NULL values against the `input` domain and aggregate the referenced column |
+
+An ungrouped projection consists entirely of aggregates or entirely of
+plain fields. Aggregate terms consume no binding slots. Apply filters
+before aggregation and output paging afterward. Return one row even
+for empty inputs unless paging suppresses it. Report unsupported operations
+explicitly. The common decoder uses `read_value<V>` by output position for
+all [aggregate result shapes](AGGREGATES.md), including named assignments.
+The independent [range](../tests/query/range.cpp) and
+[sequence](../tests/query/sequence.cpp) backends exercise count dispatch.
+
+## Grouping and HAVING
+
+M8b.2 changes the layout of `select_description`, `expression_node` and
+`sort_term`. Rebuild compiled backends. Both ADL operations receive
+the same [description](../include/refql/query/description.hpp). Reject
+unsupported grouping before executing a request.
+
+- `grouping` lists distinct source and field coordinates in key order.
+  A nonempty span requires an explicit projection. Bare fields in that
+  projection, HAVING or ordering must belong to the key set.
+- `predicate` filters input rows. `having` filters groups. Evaluate the
+  two postfix sequences independently. Each comparison leaf and sort
+  term exposes `expression()` with the same aggregate and input domain
+  as a projection term. Aggregates in predicates or ordering require
+  grouping and are forbidden in WHERE.
+- Number parameters continuously from one. Visit WHERE operands, HAVING
+  operands, limit and offset in that order. Keys and sort terms consume
+  no slots. Apply paging after filtering and ordering groups.
+
+The [C++23 range backend](../tests/query/range.cpp) checks the description
+and bound values before reporting unsupported grouping. The
+[SQLite implementation](../src/sqlite/query.cpp) validates key references
+and reuses the aggregate renderer for all three expression positions.
+
+[Runtime grouping](DYNAMIC_GROUPING.md) in M8b.3 keeps the M8b.2 request
+layout. A selection starting with `refql::group_keys` sends the resolved
+key columns in grouping order followed by the aggregate terms. The common
+decoder collects the leading columns into a dynamic row and decodes each
+aggregate at its actual output position. The backend sees ordinary column
+and aggregate terms. It must support the effective types of all selectable
+keys, including nullable columns on the right of a left join.
+
 ## Cursor operations
 
 [`stream(db, query)`](STREAMING.md) requires a backend opening operation.
@@ -135,7 +224,7 @@ and the [sequence backend](../tests/query/sequence.cpp) only streaming.
 | `next_row(Cursor&)` | Return `result<std::optional<Reader>>`. An empty optional means completion. |
 | `close_cursor(Cursor&)` | Release the cursor and return `result<void>`, including cleanup failures. |
 
-The opening request contains the same table, SELECT description and write
+The opening request contains the same SELECT description and write
 callback as eager SELECT. It has no read callback. Consume the writer
 synchronously and own any required data before returning. The cursor must
 be movable and release resources without throwing on destruction, including

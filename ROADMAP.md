@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M7c are complete. M8 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M8b.3 are complete. M9 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -61,7 +61,7 @@ M0 through M7c are complete. M8 is next. The remaining milestones form a propose
 - Resolve table and column overrides, key eligibility and compatible C++ types at compile time.
 - Generate quoted REFERENCES clauses and explicit actions. Enable and verify SQLite foreign keys on every connection.
 
-**Acceptance:** verify the actual relationships, nullable references, enforcement, explicit referential actions and compile-time rejection of invalid targets. Join construction remains in M8.
+**Acceptance:** verify the actual relationships, nullable references, enforcement, explicit referential actions and compile-time rejection of invalid targets. M8a.1 exposes relationships and M8a.2 adds join construction.
 
 ## M4.2 — Read-only schema inspection and validation
 
@@ -132,14 +132,57 @@ The three increments separate the shape of the result from how rows are retrieve
 
 ## M8 — Relationships, joins and grouping
 
-**Goal:** represent common multi-table relational queries without hidden database activity.
+M8 builds explicit multi-table reads and grouped results on the M6 query descriptions and M7 projection and cursor contracts. Relationship access performs no implicit I/O. Cascades remain explicit schema choices. Add composite keys when a concrete use case requires them.
 
-- Use M4.1 foreign-key metadata for explicit joins. Add composite-key support as required by a real consumer.
-- Extend the expression model with qualified fields, aliases, joins and suitable typed projections.
-- Add a supported subset of aggregates and explicit grouped projections, including static grouping fields and validated runtime-selected grouping fields. This can be developed as M8b after M8a joins, or earlier if a consumer requires it and projection contracts are ready.
-- Establish result shape for runtime grouping over different key types (variant/dynamic key, constrained compatible projection, or dispatch); handle NULL keys and aggregate types. Do not map grouped `SELECT *` to full entities.
+### M8a.1 — Relationship descriptors and qualified sources
 
-**Acceptance:** demonstrate an explicit relationship and a joined typed result, including nullable columns from an outer join if supported. Verify foreign-key enforcement is enabled where required and test ambiguous names and invalid joins. No implicit lazy-loading or cascade behavior beyond what is explicitly configured in SQL/schema. Demonstrate equivalent static/runtime grouping and `COUNT(*)` results against raw SQL, including nullable keys, runtime fields with different types, invalid field choices and invalid non-aggregate projections.
+- Reflect the source and target of an M4.1 foreign key. Preserve the target's persisted name, column index and referential actions.
+- Identify each source by entity and role. Check membership and ambiguity in a compile-time query scope. Carry source and field indexes in predicates, ordering and projections.
+- Run a qualified single-source query through the existing eager and lazy ADL operations.
+
+**Acceptance** covers primary, unique and self-referencing targets, invalid roles and members, qualified static and dynamic queries, comparison with hand-written SQL, streaming and independent C++23 backends.
+
+### M8a.2 — Foreign-key joins
+
+- Use `refql::tag<>` for inline source roles. Retain named role types for reuse.
+- Add explicit `inner_join` and `left_join` along annotated foreign keys in both directions. Support chains, self-joins and distinct roles for multiple references to the same table.
+- Check every predicate, ordering and projection field against the joined scope. Require explicit scalar or tuple projections. Propagate outer-join nullability without nesting optionals.
+- Pass ordered join terms through the existing eager and streaming ADL operations.
+
+**Acceptance** covers matched and unmatched rows, one-to-many results, invalid endpoints, ambiguous fields, foreign-key enforcement and decoding errors. Compare typed results with explicit SQL and verify backend dispatch. See [foreign-key joins](docs/JOINS.md).
+
+### M8a.3 — Joined projections and runtime composition
+
+- Map joined fields to named result members with `project<R>(into<^^R::member>(column), ...)`. Check complete, unique assignments and exact types including outer-join nullability.
+- Preserve the ordered join plan through `.dynamic()`. Support conditional filters, variable-length membership and runtime ordering.
+- Resolve persisted names in the joined scope by token, runtime source index or unique name. Return owning dynamic rows that distinguish repeated roles and preserve optionality.
+- Use the existing eager and streaming ADL requests and decode by output position. See [named and dynamic joined queries](docs/JOINED_QUERIES.md).
+
+**Acceptance** covers repeated column names, alias-specific selections, missing or duplicate output assignments, out-of-scope runtime fields, ownership and streaming equivalence.
+
+### M8b.1 — Aggregate expressions
+
+- Support `count()`, `count(field)`, `min`, `max`, `sum` and `avg` in ungrouped scalar, tuple and explicitly mapped named projections.
+- Validate operand types, source roles, exact output types and duplicate terms. Reject mixed bare fields and aggregates. Use signed 64-bit counts, optional widened sums, optional double averages and optional extrema.
+- Preserve joins, filters, bound values and output paging on static and dynamic builders. Pass structured aggregate terms through eager and streaming ADL requests.
+
+**Acceptance** covers empty and all-NULL inputs, row counts versus non-NULL counts on a left join, counts beyond 32 bits, malformed values, overflow and equivalent hand-written SQL. See [aggregate expressions](docs/AGGREGATES.md).
+
+### M8b.2 — Typed grouping and HAVING
+
+- Group typed or dynamic input by one or more distinct reflected fields. Require explicit scalar, tuple or named projections of keys and aggregates.
+- Check every bare field in projections, HAVING predicates and ordering against the grouping keys. Validate ordering inherited from dynamic input before dispatch.
+- Support aggregate comparisons, NULL tests, Boolean composition and ordering. Bind WHERE, HAVING, limit and offset in that order for both eager and streaming reads.
+
+**Acceptance** covers NULL groups, empty input, multiple keys, invalid bare columns, aggregate filters, variable-length input lists, paging and equivalent hand-written SQL. See [typed grouping](docs/GROUPING.md).
+
+### M8b.3 — Runtime grouping and combined queries
+
+- Accept one or more resolved grouping keys on typed and dynamic inputs. Reject empty and duplicate selections. Check bare fields in projections, HAVING and ordering against the selected keys before dispatch.
+- Use `project(refql::group_keys, ...)` to return an owning dynamic key row followed by typed aggregates. Preserve source roles, field identity, key order and effective optionality across eager and streaming reads.
+- Combine joins with grouping, runtime predicates, aggregate filters and paging. Count a required child key to include parents with zero matching children.
+
+**Acceptance** compares typed and runtime integer, text and nullable keys and grouped left joins against hand-written SQL. Tests cover invalid selections, repeated roles, empty input, operand order, cursor lifetime and conversion errors. See [runtime grouping](docs/DYNAMIC_GROUPING.md).
 
 ## M9 — Explicit versioned migrations
 
@@ -192,7 +235,12 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M7a — Typed projections and eager results | Complete ([contract](docs/PROJECTIONS.md), [tests](tests/query/projection.cpp)) |
 | M7b — Runtime-selected projections | Complete ([contract](docs/DYNAMIC_PROJECTIONS.md), [tests](tests/query/dynamic_projection.cpp)) |
 | M7c — Lazy result sets | Complete ([contract](docs/STREAMING.md), [SQLite tests](tests/query/streaming.cpp), [ADL tests](tests/query/streaming_dispatch.cpp)) |
-| M8 — Relationships, joins and grouping | Pending |
+| M8a.1 — Relationship descriptors and qualified sources | Complete ([contract](docs/SOURCES.md), [tests](tests/query/sources.cpp)) |
+| M8a.2 — Foreign-key joins | Complete ([contract](docs/JOINS.md), [tests](tests/query/joins.cpp)) |
+| M8a.3 — Joined projections and runtime composition | Complete ([contract](docs/JOINED_QUERIES.md), [tests](tests/query/joined_queries.cpp)) |
+| M8b.1 — Aggregate expressions | Complete ([contract](docs/AGGREGATES.md), [tests](tests/query/aggregates.cpp)) |
+| M8b.2 — Typed grouping and HAVING | Complete ([contract](docs/GROUPING.md), [tests](tests/query/grouping.cpp)) |
+| M8b.3 — Runtime grouping and combined queries | Complete ([contract](docs/DYNAMIC_GROUPING.md), [tests](tests/query/dynamic_grouping.cpp)) |
 | M9 — Migrations | Pending |
 | M10 — Additional backend | Optional / pending |
 | M11 — Benchmarks and packaging | Pending |

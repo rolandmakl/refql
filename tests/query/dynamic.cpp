@@ -163,8 +163,8 @@ void reference(connection& db)
     CHECK(nodes.size() == 10);
     CHECK(nodes[0].operand_index == 1);
     CHECK(nodes[1].operand_index == 2 && nodes[1].operand_count == 2);
-    CHECK(nodes[4].operand_index == 4 && nodes[4].field_index == 1);
-    CHECK(nodes[8].operand_index == 5 && nodes[8].field_index == 2);
+    CHECK(nodes[4].operand_index == 4 && nodes[4].column.field_index == 1);
+    CHECK(nodes[8].operand_index == 5 && nodes[8].column.field_index == 2);
 }
 
 void membership(connection& db)

@@ -13,8 +13,21 @@ refql::result<void> bind_value(writer& out, int index, std::int64_t value)
 refql::result<cursor> open_select(connection& db, refql::open_select_request<writer> request)
 {
     const auto& q = request.query;
-    if (!q.has_limit || q.has_offset || !q.ordering.empty() || !q.predicate.empty()
-        || !q.projection.empty() || request.table.columns.size() != 1)
+    if (!q.grouping.empty() || !q.having.empty())
+        return std::unexpected(refql::error{2, 2, "grouping unsupported", "open"});
+    // A virtual sequence supplies a count beyond the 32-bit range without
+    // materializing its elements. This backend has no eager operation.
+    if (q.projection.size() == 1 && q.projection.front().aggregate == refql::aggregate_kind::count_rows
+        && q.sources.size() == 1 && q.joins.empty() && q.predicate.empty()
+        && !q.has_limit && !q.has_offset && q.ordering.empty()) {
+        writer out;
+        if (auto bound = request.write(out); !bound)
+            return std::unexpected(std::move(bound.error()));
+        constexpr std::int64_t size = 5'000'000'000;
+        return cursor{db.stats, size, size - 1};
+    }
+    if (!q.joins.empty() || !q.has_limit || q.has_offset || !q.ordering.empty() || !q.predicate.empty()
+        || !q.projection.empty() || q.sources.size() != 1 || q.sources.front().table.columns.size() != 1)
         return std::unexpected(refql::error{2, 2, "unsupported shape", "open"});
 
     writer out;

@@ -1,6 +1,7 @@
 #include <limits>
 #include <refql/sqlite/connection.hpp>
 
+#include "aggregate.hpp"
 #include "state.hpp"
 
 namespace refql::sqlite {
@@ -24,6 +25,9 @@ result<connection> connection::open(std::string_view path)
         return detail::native_error(state->db, rc, "enable foreign keys");
     if (!enabled)
         return detail::failure(SQLITE_ERROR, "open", "SQLite foreign keys unavailable");
+
+    if (auto checked = detail::register_aggregate_check(state->db); !checked)
+        return std::unexpected(std::move(checked.error()));
 
     return connection(std::move(state));
 }

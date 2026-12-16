@@ -12,22 +12,24 @@ namespace refql {
 
 namespace detail {
 
-template<reflected_record T>
+template<reflected_record T, class Scope>
 class dynamic_projection;
 
 // Unlike predicate operands, result values retain the member's optionality.
-template<class T, std::size_t... I>
-auto row_types(std::index_sequence<I...>) -> std::variant<member_at<T, I>...>;
+template<class Scope, std::size_t Index>
+using selected_type = typename scoped_field<Scope, Scope::columns[Index]>::type;
+
+template<class Scope, std::size_t... I>
+auto row_types(std::index_sequence<I...>) -> std::variant<projected_type<Scope, selected_type<Scope, I>>...>;
 
 } // namespace detail
 
-template<reflected_record T>
+template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
 class dynamic_row
 {
 public:
     using entity_type = T;
-    using value_type = decltype(detail::row_types<T>(
-        std::make_index_sequence<entity_descriptor<T>::members.size()>{}));
+    using value_type = decltype(detail::row_types<Scope>(std::make_index_sequence<Scope::columns.size()>{}));
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
 
@@ -36,19 +38,20 @@ public:
     [[nodiscard]] std::span<const value_type> values() const & noexcept { return values_; }
     std::span<const value_type> values() const && = delete;
 
-    template<std::meta::info Member>
-        requires detail::persisted_field<Member>
-              && std::same_as<T, typename field_expression<Member>::owner_type>
-              && std::copy_constructible<typename field_expression<Member>::member_type>
-    [[nodiscard]] auto get() const -> result<typename field_expression<Member>::member_type>
+    template<std::meta::info Member, class Role = detail::unqualified>
+        requires detail::in_scope<field_expression<Member, Role>, Scope>
+              && std::copy_constructible<detail::projected_type<Scope, field_expression<Member, Role>>>
+    [[nodiscard]] auto get(field_expression<Member, Role> = {}) const
+        -> result<detail::projected_type<Scope, field_expression<Member, Role>>>
     {
-        constexpr auto index = field_expression<Member>::index;
+        constexpr auto column = Scope::template resolve<Member, Role>();
+        constexpr auto index = Scope::position_of(column);
         if (auto* value = find(index))
             return std::get<index>(*value);
         return missing(index);
     }
 
-    [[nodiscard]] result<value_type> get(dynamic_field<T> selected) const
+    [[nodiscard]] result<value_type> get(dynamic_field<T, Scope> selected) const
         requires std::copy_constructible<value_type>
     {
         if (auto* value = find(selected.index()))
@@ -57,7 +60,7 @@ public:
     }
 
 private:
-    friend class detail::dynamic_projection<T>;
+    friend class detail::dynamic_projection<T, Scope>;
     std::vector<value_type> values_;
 
     dynamic_row() = default;
@@ -72,8 +75,9 @@ private:
 
     static std::unexpected<error> missing(std::size_t index)
     {
-        return std::unexpected(error{-1, -1,
-            "field was not selected: " + std::string(entity_descriptor<T>::names[index]), "get"});
+        auto column = Scope::columns[index];
+        auto name = Scope::sources[column.source_index].table.columns[column.field_index].name;
+        return std::unexpected(error{-1, -1, "field was not selected: " + std::string(name), "get"});
     }
 };
 

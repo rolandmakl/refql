@@ -59,9 +59,19 @@ has already been destroyed by the time the connection opens.
 
 ## Building a query
 
+An [ungrouped aggregate projection](AGGREGATES.md) summarizes the
+filtered input. It requires an explicit selection of aggregate expressions.
+Ordering by a source field is invalid for that summary. Paging applies to
+the output row. To produce one result per distinct set of keys, use
+[typed grouping and HAVING](GROUPING.md).
+
+Use [typed sources](SOURCES.md) to qualify fields by role. The default
+`select<T>()` is equivalent to `select(source<T>)`.
+
 - `refql::field<^^T::member>` resolves a persisted field of `T`. The compiler
-  rejects transient and static members, mixed owners, and predicates or
-  sort terms belonging to another entity.
+  rejects transient and static members. For [joined queries](JOINS.md)
+  the compiler checks every predicate leaf and sort term against the
+  source scope. Qualify fields when an entity occurs more than once.
 - Put the field on the left of `==`, `!=`, `<`, `<=`, `>` or `>=`. Use the
   member's value type, unwrapping one `std::optional`. Numeric conversions
   must be non-narrowing under list initialization. Use a matching type for
@@ -91,7 +101,8 @@ Builder calls return values. An explicit object parameter (`this auto self`)
 copies an lvalue query and moves an rvalue, so a saved query can serve as
 the starting point for several variants. Extending the query generally
 changes its type. Use [dynamic queries](DYNAMIC.md) for conditional clauses,
-runtime field choices and variable-length `in` lists. Calling `.dynamic()`
+runtime field choices and variable-length `in` lists. For [joined queries](JOINED_QUERIES.md),
+add all sources before converting. Calling `.dynamic()`
 preserves the current query. Passing a dynamic predicate to `where` also
 returns a dynamic builder.
 
@@ -116,11 +127,11 @@ For the example above, the compiler resolves the column indexes in the
 persisted descriptor and stores the following postfix sequence in static
 storage using `std::define_static_array`.
 
-| Node | Field index | Parameter |
-|---|---|---|
-| greater_equal | 2 (score) | 1 |
-| not_equal | 1 (name) | 2 |
-| logical_and | — | — |
+| Node | Source index | Field index | Parameter |
+|---|---|---|---|
+| greater_equal | 0 | 2 (score) | 1 |
+| not_equal | 0 | 1 (name) | 2 |
+| logical_and | — | — | — |
 
 The query object owns the values. Its type supplies a [description](../include/refql/query/description.hpp)
 with spans of nodes and sort terms plus flags for limit and offset. A

@@ -1,5 +1,8 @@
 # Dynamic SELECT queries (M6b)
 
+For [joined queries](JOINED_QUERIES.md), call `.dynamic()` after the last
+join and use `query.resolve(source, name)` to select a field by role.
+
 Link `refql::sqlite_mapping` and use the same headers as for
 [typed queries](QUERY.md). This example builds a query before opening
 the connection. The caller supplies an optional filter, a list of names
