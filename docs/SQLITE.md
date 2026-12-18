@@ -5,7 +5,8 @@ The driver uses C++23 and the SQLite C library. It has no reflection dependency.
 
 Since M4.1, `connection::open` enables and verifies foreign-key enforcement
 on each connection or returns an error. This also applies to hand-written SQL
-and databases created outside refql. Existing orphaned rows are not scanned.
+and databases created outside refql. Use [check_foreign_keys(db)](MAINTENANCE.md#scan-foreign-keys-explicitly)
+to scan existing rows explicitly.
 Raw SQL or native calls can subsequently change the setting. See
 [foreign keys](SCHEMA.md#foreign-keys) and [validation](VALIDATION.md).
 
@@ -131,7 +132,21 @@ types. The SQL itself is checked by SQLite when prepared and executed.
 
 ## Transactions
 
-`begin_transaction()` issues a deferred `BEGIN`. Commit or roll back explicitly.
+`begin_transaction()` keeps the deferred default. To choose another mode,
+pass a `refql::sqlite::transaction_mode` to the same function.
+
+| Mode | SQLite operation | When the connection requests write access |
+|---|---|---|
+| `deferred` | `BEGIN` | At the first write, possibly after reading |
+| `immediate` | `BEGIN IMMEDIATE` | When beginning the transaction |
+| `exclusive` | `BEGIN EXCLUSIVE` | At the start, also excluding other readers outside WAL mode |
+
+An immediate or exclusive start may return `SQLITE_BUSY` before the caller
+performs any work. The driver adds no retry loop. SQLite treats exclusive
+and immediate identically in WAL mode. See [SQLite transaction semantics](https://www.sqlite.org/lang_transaction.html)
+and the [two-connection tests](../tests/sqlite/transaction.cpp).
+
+Commit or roll back explicitly.
 The guard is move-constructible. Only the current owner attempts rollback on
 scope exit, including exception unwinding. Destructor rollback is best effort.
 If a rollback fails, check the connection state before further use.

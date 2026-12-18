@@ -5,6 +5,7 @@ add_library(refql_sqlite
     statement.cpp
     row_view.cpp
     transaction.cpp
+    integrity.cpp
     error.cpp
     mapping.cpp
     crud.cpp

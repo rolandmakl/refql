@@ -9,6 +9,13 @@ namespace refql::sqlite {
 
 namespace detail { struct connection_state; }
 
+enum class transaction_mode
+{
+    deferred,
+    immediate,
+    exclusive,
+};
+
 class transaction
 {
 public:

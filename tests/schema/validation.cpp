@@ -125,6 +125,38 @@ void inspect_relationships()
     CHECK(has(report, issue::foreign_key_mismatch, "sponsor"));
 }
 
+void inspect_schema()
+{
+    auto db = require(connection::open(":memory:"));
+    require(create_table<group>(db));
+    require(create_table<membership>(db));
+    require(db.execute("CREATE TABLE unrelated(a)"));
+    require(db.execute("PRAGMA main.user_version = 17"));
+    auto good = require(refql::validate_schema<group, membership>(db));
+    CHECK(good.valid() && good.tables.size() == 2);
+    CHECK(good.tables[0].table == "group\"s" && good.tables[1].table == "membership");
+
+    require(db.execute("CREATE TABLE item(id INT NOT NULL PRIMARY KEY, name TEXT NOT NULL UNIQUE,"
+                       "score INTEGER, notes TEXT)"));
+    require(db.execute("CREATE INDEX scores ON item(score)"));
+    require(db.execute("DROP TABLE membership"));
+    require(db.execute("PRAGMA query_only = ON"));
+    auto report = require(validate_schema<membership, item, group>(db));
+    CHECK(!report.valid() && report.tables.size() == 3);
+    CHECK(has(report.tables[0], issue::missing_table));
+    CHECK(has(report.tables[1], issue::unexpected_column, "notes"));
+    CHECK(report.tables[2].valid());
+    CHECK(require(validate_schema<item, group>(db, validation_mode::compatible)).valid());
+    CHECK(sqlite3_get_autocommit(db.handle()));
+    {
+        auto version = require(db.prepare("PRAGMA main.user_version"));
+        CHECK(require(test::next(version).integer(0)) == 17);
+    }
+    require(db.close());
+    CHECK(!validate_schema<item>(db));
+    CHECK(report.tables[1].table == "item" && report.tables[1].issues.front().column == "notes");
+}
+
 } // namespace
 
 int main()
@@ -134,4 +166,5 @@ int main()
     inspect_compatibility();
     inspect_unsupported();
     inspect_relationships();
+    inspect_schema();
 }

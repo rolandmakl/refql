@@ -40,6 +40,11 @@ owns its table name and issues and can outlive the connection. Each issue has
 a `schema_issue_kind`, a column name (empty for table-wide issues), and
 expected and actual descriptions. `valid()` means the issue list is empty.
 
+For several tables, call `refql::validate_schema<T, U, ...>(db, mode)`.
+The [multi-table report](MAINTENANCE.md#check-the-tables-an-operation-needs)
+keeps each table's issues in request order. Both APIs have the same
+comparison rules and transaction behaviour.
+
 ## Comparison rules
 
 The default `validation_mode::exact` checks the structure described by the
@@ -78,8 +83,8 @@ foreign_key_list. Table names are bound parameters. It compares the
 properties above without parsing CREATE statements. It cannot certify
 equivalence of arbitrary DDL, including CHECK constraints, triggers, unindexed
 collations, conflict policies or foreign-key deferral. Validate each parent
-table separately. To check for existing orphaned rows, run SQLite's
-[foreign_key_check](https://www.sqlite.org/pragma.html#pragma_foreign_key_check)
+table separately. To check for existing orphaned rows, call
+[refql::sqlite::check_foreign_keys(db)](MAINTENANCE.md#scan-foreign-keys-explicitly)
 explicitly.
 
 See the [integration tests](../tests/schema/validation.cpp) for examples of

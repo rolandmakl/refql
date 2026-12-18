@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5 through M8b.3)
+# Backend operations and ADL (M5 through M9)
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -155,6 +155,12 @@ with its codec type names in `table_definition`. The compiled
 `execute_create_table` and `execute_validate_table` overloads consume that
 definition. CRUD takes only the common part. The SQLite schema preview,
 native handles, transactions and raw SQL remain backend-specific.
+
+M9 [multi-table validation](MAINTENANCE.md) calls `validate_table<T>`
+once per requested entity until an inspection error. It uses the same
+`describe_table` and `execute_validate_table` operations. The
+[dispatch test](../tests/schema/dispatch.cpp) exercises this without SQLite.
+Transaction modes and the stored foreign-key scan are SQLite driver APIs.
 
 ## Aggregate projections
 

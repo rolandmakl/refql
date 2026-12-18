@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M8b.3 are complete. M9 is next. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M9 are complete. M10 is an optional second-backend evaluation. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -70,7 +70,7 @@ M0 through M8b.3 are complete. M9 is next. The remaining milestones form a propo
 - Compare columns, types, nullability, keys, unique constraints, indexes and foreign keys.
 - Return a structured report for differences, separate from inspection failures. Define exact and compatible policies.
 
-**Acceptance:** validate generated and hand-written tables, detect missing tables and mismatches, and preserve existing data. Version tracking and migrations remain in M9.
+**Acceptance:** validate generated and hand-written tables, detect missing tables and mismatches, and preserve existing data. Applications own version tracking and migrations. M9 adds multi-table checks.
 
 ## M5 — Automatic CRUD (first application-ready milestone)
 
@@ -184,15 +184,16 @@ M8 builds explicit multi-table reads and grouped results on the M6 query descrip
 
 **Acceptance** compares typed and runtime integer, text and nullable keys and grouped left joins against hand-written SQL. Tests cover invalid selections, repeated roles, empty input, operand order, cursor lifetime and conversion errors. See [runtime grouping](docs/DYNAMIC_GROUPING.md).
 
-## M9 — Explicit versioned migrations
+## M9 — Schema inspection and maintenance utilities
 
-**Goal:** safe evolution of durable persisted data.
+**Goal** — Give applications explicit tools to inspect and maintain databases. Applications own schema versions, migration sequencing, transformations and rebuild policy.
 
-- Use M4.2 validation reports to check migration preconditions and results.
-- Introduce explicit schema versions and migration operations with well-defined transaction and failure behavior.
-- Preserve stable SQL names through C++ refactoring; document deliberate cache rebuild workflows separately.
+- Validate one or more reflected records with `validate_schema<Ts...>` through the existing per-table ADL contract. Collect drift in request order and propagate inspection failures.
+- Offer deferred, immediate and exclusive SQLite transaction modes while preserving the no-argument deferred default.
+- Check stored foreign-key relationships in SQLite's main database on explicit request. Keep the report independent of reflection and schema comparison.
+- Demonstrate a versioned upgrade of durable data and a deliberate rebuild of a disposable cache in [application code](examples/maintenance/).
 
-**Acceptance:** migrate a populated old-version fixture to a new schema while preserving data, verify version tracking, and test failed migrations/rollback. Unexpected schema drift is reported. No silent destructive migration.
+**Acceptance** covers multi-table drift, validation modes, backend dispatch, writer contention, orphan detection, NULL rowids, rollback and reopening a populated database. See [maintenance utilities](docs/MAINTENANCE.md).
 
 ## M10 — Second backend validation (optional)
 
@@ -241,6 +242,6 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M8b.1 — Aggregate expressions | Complete ([contract](docs/AGGREGATES.md), [tests](tests/query/aggregates.cpp)) |
 | M8b.2 — Typed grouping and HAVING | Complete ([contract](docs/GROUPING.md), [tests](tests/query/grouping.cpp)) |
 | M8b.3 — Runtime grouping and combined queries | Complete ([contract](docs/DYNAMIC_GROUPING.md), [tests](tests/query/dynamic_grouping.cpp)) |
-| M9 — Migrations | Pending |
+| M9 — Schema inspection and maintenance utilities | Complete ([contract](docs/MAINTENANCE.md), [schema tests](tests/schema/), [driver tests](tests/sqlite/), [example](examples/maintenance/)) |
 | M10 — Additional backend | Optional / pending |
 | M11 — Benchmarks and packaging | Pending |

@@ -89,7 +89,7 @@ type names from the codecs at compile time. It formats quoted identifiers and
 SQL at runtime. The [M4 contract](docs/SCHEMA.md) covers validation, explicit
 creation and caller-owned transactions. M5 retains assigned keys by default.
 An explicit generated `std::int64_t` key uses the SQLite rowid. Composite
-keys and migrations remain separate decisions.
+keys remain open. Applications own migrations.
 
 M4.1 resolves a foreign key's target member and checks its type and annotations
 at compile time. The runtime descriptor exposes the persisted table and column
@@ -381,8 +381,9 @@ Separate schema generation from schema migration. Creating a table for a new dat
 
 - Generate explicit `CREATE TABLE` and index statements for the supported model.
 - Use [M4.2 validation](docs/VALIDATION.md) to compare the same metadata and codec types with SQLite's live schema. The compiled inspector in `refql::sqlite_mapping` decodes metadata rows through M3. It reports drift separately from database errors.
-- Design migrations as explicit, versioned operations with clear failure behavior. Stable table/column overrides should support C++ renaming without changing storage names.
-- Do not silently drop, recreate, or rename tables/columns. Cache consumers may deliberately choose a rebuild strategy; the library cannot assume all data is disposable.
+- M9 adds `validate_schema<Ts...>` in [common headers](include/refql/schema.hpp). It calls `validate_table<T>` in request order through the existing ADL contract. It inspects only the requested tables and opens no transaction.
+- The SQLite driver owns [transaction modes](docs/SQLITE.md#transactions) and an explicit [foreign-key scan](include/refql/sqlite/integrity.hpp) of stored rows. These C++23 operations work without mapped records. Scanning is independent of validating the schema and enabling enforcement.
+- Applications own version storage, migration steps, transaction boundaries and the decision to replace disposable data. The [maintenance example](docs/MAINTENANCE.md) uses stable table and column annotations across a C++ rename. No migration runner or history table belongs to the library.
 
 ## 9. Backend extension strategy
 
