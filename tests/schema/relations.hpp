@@ -1,6 +1,7 @@
 #pragma once
 
-#include <refql/sqlite/schema.hpp>
+#include <string>
+#include <refql/reflection/entity.hpp>
 
 namespace fixtures {
 

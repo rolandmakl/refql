@@ -21,7 +21,7 @@ The educational objective is deliberate: implementing some mechanisms ourselves 
 
 Use C++26 static reflection to bridge ordinary C++ types and relational database schemas, providing automatic object mapping, annotation-driven schema generation, and optional type-safe SQL construction, including runtime query composition. Retain the ability to write SQL directly and make database interactions explicit.
 
-SQLite is the initial and only required backend. The design should allow future backends, such as PostgreSQL, without imposing a premature universal database abstraction. A second backend is a later architectural validation exercise, not a prerequisite for the first useful release.
+SQLite is the default backend. [PostgreSQL 17](docs/POSTGRES.md) is optional. Both use the same reflected entities, schema and CRUD operations, query builders and result sets. Applications can build either backend independently or link both.
 
 ## Available now
 
@@ -79,6 +79,12 @@ Use `refql::validate_schema<Book, Author>(db)` to check several tables and
 SQLite transactions support deferred, immediate and exclusive modes.
 The [catalog example](examples/maintenance/) keeps versioning, migration
 SQL and cache replacement in the application.
+
+M10 adds the [PostgreSQL backend](docs/POSTGRES.md) with a C++23 libpq
+driver and C++26 reflected operations. Include `<refql/postgres.hpp>` and
+link `refql::postgres_mapping`. The [same query](tests/postgres/both.cpp)
+can run against SQLite and PostgreSQL in one program. Rebuild consumers
+for the new `refql::error::sqlstate` field.
 
 ## Using refql
 
@@ -368,7 +374,7 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 ## Scope
 
-Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. M8a adds typed sources, foreign-key joins, named results and runtime composition. M8b adds aggregates, typed and runtime grouping keys, HAVING and grouped joins. M9 adds explicit maintenance utilities. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. M8a adds typed sources, foreign-key joins, named results and runtime composition. M8b adds aggregates, typed and runtime grouping keys, HAVING and grouped joins. M9 adds explicit maintenance utilities. M10 adds PostgreSQL. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
 Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, migration management, and support for every database engine.
 
@@ -383,10 +389,15 @@ Out of scope for the initial library: implementing a SQL engine, a GUI, distribu
 
 The Dockerfile installs SQLite development files alongside the pinned GCC
 toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
-need SQLite 3.37 or newer and its headers discoverable by CMake.
+using the default backend need SQLite 3.37 or newer and its headers discoverable by CMake.
 With `BUILD_TESTING=OFF`, the default build compiles
 the driver, CRUD and query overloads. Linking `refql::sqlite_mapping` also builds
 the schema generator and inspector.
+
+Run `./dev test debug` for SQLite or `./dev postgres test debug` for both
+backends with a disposable PostgreSQL 17.12 server. The PostgreSQL workflow
+uses its own image and build tree. See [PostgreSQL setup](docs/POSTGRES.md#build-and-test)
+for CLion, CMake options and integration test configuration.
 
 ### CLion
 
@@ -452,4 +463,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
 
-M1 through M9 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M10 was tested with SQLite 3.46.1 and PostgreSQL 17.12 (libpq 17.12) in the GCC 16.2 workflow. SQLite and libpq packages follow Debian and may change on image rebuild.

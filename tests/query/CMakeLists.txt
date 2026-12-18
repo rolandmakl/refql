@@ -81,3 +81,18 @@ add_executable(sqlite_dynamic_grouping dynamic_grouping.cpp)
 target_link_libraries(sqlite_dynamic_grouping PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_dynamic_grouping PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.dynamic_grouping COMMAND sqlite_dynamic_grouping)
+
+add_executable(sqlite_shared_query shared_query.cpp)
+target_link_libraries(sqlite_shared_query PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_shared_query PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.shared_query COMMAND sqlite_shared_query)
+
+add_executable(sqlite_shared_streaming shared_streaming.cpp)
+target_link_libraries(sqlite_shared_streaming PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_shared_streaming PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.shared_streaming COMMAND sqlite_shared_streaming)
+
+add_executable(sqlite_shared_grouping shared_grouping.cpp)
+target_link_libraries(sqlite_shared_grouping PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_shared_grouping PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.shared_grouping COMMAND sqlite_shared_grouping)

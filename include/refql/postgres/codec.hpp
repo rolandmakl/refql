@@ -1,0 +1,237 @@
+#pragma once
+
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <concepts>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <utility>
+
+#include <refql/detail/integer.hpp>
+#include <refql/detail/optional.hpp>
+#include <refql/postgres/connection.hpp>
+
+namespace refql::postgres {
+
+// Built-in PostgreSQL type OIDs. Binary parameters and results use the
+// same representation regardless of the connection's display settings.
+enum class data_type : unsigned
+{
+    boolean = 16,
+    bytea = 17,
+    bigint = 20,
+    smallint = 21,
+    integer = 23,
+    text = 25,
+    real = 700,
+    double_precision = 701,
+    timestamptz = 1184,
+};
+
+inline std::unexpected<error> codec_error(std::string message)
+{
+    return std::unexpected(error{-1, -1, std::move(message), "codec"});
+}
+
+template<class T>
+struct codec;
+
+template<class T>
+concept codable = std::same_as<T, std::remove_cvref_t<T>>
+    && requires(const T& value, std::string_view bytes) {
+        { codec<T>::type } -> std::same_as<const data_type&>;
+        { codec<T>::encode(value) } -> std::same_as<result<std::string>>;
+        { codec<T>::decode(bytes) } -> std::same_as<result<T>>;
+    };
+
+namespace detail {
+
+template<std::integral T>
+std::string pack(T value)
+{
+    if constexpr (std::endian::native == std::endian::little)
+        value = std::byteswap(value);
+    return std::string(reinterpret_cast<const char*>(&value), sizeof(T));
+}
+
+template<std::integral T>
+result<T> unpack(std::string_view bytes)
+{
+    if (bytes.size() != sizeof(T))
+        return codec_error("wrong binary length");
+    T value;
+    std::memcpy(&value, bytes.data(), sizeof(T));
+    if constexpr (std::endian::native == std::endian::little)
+        value = std::byteswap(value);
+    return value;
+}
+
+} // namespace detail
+
+template<refql::detail::integer_value T>
+struct codec<T>
+{
+    static constexpr int digits = std::numeric_limits<T>::digits;
+    using wire = std::conditional_t<digits <= 15, std::int16_t,
+                 std::conditional_t<digits <= 31, std::int32_t, std::int64_t>>;
+    static constexpr data_type type = digits <= 15 ? data_type::smallint
+        : digits <= 31 ? data_type::integer : data_type::bigint;
+
+    static result<std::string> encode(T n)
+    {
+        if (!std::in_range<wire>(n))
+            return codec_error("integer outside PostgreSQL range");
+        return detail::pack(static_cast<wire>(n));
+    }
+
+    static result<T> decode(std::string_view bytes)
+    {
+        auto n = detail::unpack<wire>(bytes);
+        if (!n)
+            return std::unexpected(n.error());
+        if (!std::in_range<T>(*n))
+            return codec_error("integer outside member range");
+        return static_cast<T>(*n);
+    }
+};
+
+template<>
+struct codec<bool>
+{
+    static constexpr auto type = data_type::boolean;
+    static result<std::string> encode(bool value) { return std::string(1, char(value)); }
+    static result<bool> decode(std::string_view bytes)
+    {
+        if (bytes.size() != 1 || (bytes[0] != 0 && bytes[0] != 1))
+            return codec_error("invalid boolean");
+        return bytes[0] == 1;
+    }
+};
+
+template<class T> requires (std::same_as<T, float> || std::same_as<T, double>)
+struct codec<T>
+{
+    using bits = std::conditional_t<std::same_as<T, float>, std::uint32_t, std::uint64_t>;
+    static constexpr auto type = std::same_as<T, float> ? data_type::real : data_type::double_precision;
+
+    static result<std::string> encode(T value)
+    {
+        if (!std::isfinite(value))
+            return codec_error("non-finite floating point input");
+        return detail::pack(std::bit_cast<bits>(value));
+    }
+
+    static result<T> decode(std::string_view bytes)
+    {
+        auto raw = detail::unpack<bits>(bytes);
+        if (!raw)
+            return std::unexpected(raw.error());
+        auto value = std::bit_cast<T>(*raw);
+        if (!std::isfinite(value))
+            return codec_error("non-finite floating point result");
+        return value;
+    }
+};
+
+template<>
+struct codec<std::string>
+{
+    static constexpr auto type = data_type::text;
+    static result<std::string> encode(const std::string& value)
+    {
+        if (value.contains('\0'))
+            return codec_error("embedded NUL in PostgreSQL text");
+        return value;
+    }
+    static result<std::string> decode(std::string_view bytes) { return std::string(bytes); }
+};
+
+template<>
+struct codec<std::vector<std::byte>>
+{
+    static constexpr auto type = data_type::bytea;
+    static result<std::string> encode(const std::vector<std::byte>& value)
+    {
+        if (value.empty())
+            return std::string{};
+        return std::string(reinterpret_cast<const char*>(value.data()), value.size());
+    }
+    static result<std::vector<std::byte>> decode(std::string_view bytes)
+    {
+        auto view = std::as_bytes(std::span(bytes));
+        return std::vector<std::byte>(view.begin(), view.end());
+    }
+};
+
+template<>
+struct codec<std::chrono::sys_seconds>
+{
+    static constexpr auto type = data_type::timestamptz;
+    // PostgreSQL uses microseconds since 2000-01-01 UTC.
+    static constexpr std::int64_t epoch = 946684800;
+    static constexpr std::int64_t scale = 1'000'000;
+
+    static result<std::string> encode(std::chrono::sys_seconds time)
+    {
+        auto seconds = time.time_since_epoch().count();
+        if (seconds < -211813488000LL + epoch || seconds >= 9223371331200LL + epoch)
+            return codec_error("timestamp outside PostgreSQL range");
+        return detail::pack<std::int64_t>((seconds - epoch) * scale);
+    }
+
+    static result<std::chrono::sys_seconds> decode(std::string_view bytes)
+    {
+        auto value = detail::unpack<std::int64_t>(bytes);
+        if (!value)
+            return std::unexpected(value.error());
+        if (*value % scale != 0)
+            return codec_error("timestamp is infinite or loses subsecond precision");
+        return std::chrono::sys_seconds{std::chrono::seconds{*value / scale + epoch}};
+    }
+};
+
+template<class T>
+concept bindable = codable<typename refql::detail::unwrap_optional<T>::type>;
+
+template<bindable T>
+[[nodiscard]] result<void> bind_value(parameter_list& params, int index, const T& value)
+{
+    if constexpr (refql::detail::is_optional<T>) {
+        if (!value)
+            return params.bind(index, std::to_underlying(codec<typename T::value_type>::type), std::nullopt);
+        return bind_value(params, index, *value);
+    } else {
+        auto bytes = codec<T>::encode(value);
+        if (!bytes)
+            return std::unexpected(bytes.error());
+        return params.bind(index, std::to_underlying(codec<T>::type), std::move(*bytes));
+    }
+}
+
+template<bindable T>
+[[nodiscard]] result<T> read_value(const row_view& row, int index)
+{
+    using value = typename refql::detail::unwrap_optional<T>::type;
+    constexpr auto type = std::to_underlying(codec<value>::type);
+    if constexpr (refql::detail::is_optional<T>) {
+        auto null = row.is_null(index);
+        if (!null)
+            return std::unexpected(null.error());
+        if (*null) {
+            if (row.column_type(index) != type)
+                return codec_error("unexpected PostgreSQL type for NULL");
+            return std::nullopt;
+        }
+    }
+    auto bytes = row.value(index, type);
+    if (!bytes)
+        return std::unexpected(bytes.error());
+    if constexpr (refql::detail::is_optional<T>)
+        return codec<value>::decode(*bytes).transform([](value v) { return T{std::move(v)}; });
+    else
+        return codec<value>::decode(*bytes);
+}
+
+} // namespace refql::postgres

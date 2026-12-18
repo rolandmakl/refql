@@ -1,0 +1,60 @@
+#pragma once
+
+#include <refql/postgres/mapping.hpp>
+#include <refql/postgres/operations.hpp>
+#include <refql/schema.hpp>
+
+namespace refql::postgres {
+
+struct table_definition : table_metadata
+{
+    std::span<const data_type> types;
+};
+
+namespace detail {
+
+template<mappable_record T>
+consteval auto types_for()
+{
+    using descriptor = entity_descriptor<T>;
+    static_assert(!descriptor::table_name.empty() && descriptor::table_name.size() <= 63,
+                  "refql: PostgreSQL table names must contain 1 to 63 bytes");
+    static_assert(std::ranges::all_of(descriptor::columns, [](const auto& c) {
+        return !c.reference || (c.reference->table.size() <= 63 && c.reference->column.size() <= 63);
+    }), "refql: PostgreSQL foreign key identifiers exceed 63 bytes");
+    std::array<data_type, descriptor::members.size()> types{};
+    std::size_t index = 0;
+    template for (constexpr auto field : descriptor::members) {
+        using member = [:std::meta::type_of(field):];
+        types[index++] = codec<typename refql::detail::unwrap_optional<member>::type>::type;
+    }
+    return types;
+}
+
+template<mappable_record T>
+constexpr table_definition definition()
+{
+    static constexpr auto types = types_for<T>();
+    return {entity_descriptor<T>::metadata, types};
+}
+
+std::vector<std::string> schema_statements(table_definition table);
+
+} // namespace detail
+
+template<mappable_record T>
+constexpr table_definition describe_table(connection&, std::type_identity<T>)
+{
+    return detail::definition<T>();
+}
+
+template<mappable_record T>
+[[nodiscard]] std::vector<std::string> schema_sql()
+{
+    return detail::schema_statements(detail::definition<T>());
+}
+
+[[nodiscard]] result<void> execute_create_table(connection&, table_definition);
+[[nodiscard]] result<schema_report> execute_validate_table(connection&, table_definition, validation_mode);
+
+} // namespace refql::postgres

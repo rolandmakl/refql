@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M9 are complete. M10 is an optional second-backend evaluation. The remaining milestones form a proposed sequence. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M10 are complete. M11 remains proposed. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -195,15 +195,31 @@ M8 builds explicit multi-table reads and grouped results on the M6 query descrip
 
 **Acceptance** covers multi-table drift, validation modes, backend dispatch, writer contention, orphan detection, NULL rowids, rollback and reopening a populated database. See [maintenance utilities](docs/MAINTENANCE.md).
 
-## M10 — Second backend validation (optional)
+## M10 — Optional PostgreSQL backend
 
-**Goal:** validate that the design generalizes beyond SQLite without erasing database differences.
+**Goal** — Exercise the existing ADL contracts on a second engine while
+preserving standalone SQLite builds and native driver capabilities.
 
-- Use PostgreSQL as the first candidate; choose a driver and verify its supported API and error semantics.
-- Implement the minimum second backend needed to exercise a shared subset of reflected mapping and CRUD.
-- Refine backend concepts and capability boundaries using actual differences, including parameter syntax, type mapping, generated keys, errors and transaction handling.
+| Increment | Completed work |
+|---|---|
+| M10a.1 | Independent CMake switches, optional libpq image and isolated PostgreSQL 17.12 integration server |
+| M10a.2 | Connection, owning result buffer, checked borrowed rows and SQLSTATE diagnostics |
+| M10a.3 | Owned binary parameters, named prepared statements and explicit transaction guards |
+| M10b.1 | Checked scalar, byte, timestamp, nullable and custom codecs |
+| M10b.2 | Shared reflected record visitation, binding and name-based decoding |
+| M10c.1 | Quoted public tables, identity keys, constraints, indexes and DDL preview |
+| M10c.2 | Foreign keys and catalog inspection through single-table and multi-table validation |
+| M10d | Compiled CRUD overloads with returned keys and affected counts |
+| M10e | Typed and dynamic predicates, ordering, limits and offsets |
+| M10f | Typed and runtime projections, lazy single-row results and cleanup |
+| M10g | Inner and left joins, aggregates, static and dynamic grouping, HAVING |
+| M10h | Shared contracts, both drivers in one executable, independent builds and compatibility documentation |
 
-**Acceptance:** the same applicable mapping/CRUD tests run against both backends; backend-specific behavior is explicit and documented. SQLite continues to work without PostgreSQL dependencies. Unsupported features are not advertised as portable.
+**Acceptance met** — [Shared tests](tests/shared/) exercise both drivers
+and [PostgreSQL-specific tests](tests/postgres/) cover resource lifetimes,
+failure modes and native behavior. SQLite remains the default. See the
+[compatibility and testing guide](docs/POSTGRES.md) and
+[backend boundaries](docs/BACKENDS.md).
 
 ## M11 — Benchmarks, documentation and packaging
 
@@ -243,5 +259,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M8b.2 — Typed grouping and HAVING | Complete ([contract](docs/GROUPING.md), [tests](tests/query/grouping.cpp)) |
 | M8b.3 — Runtime grouping and combined queries | Complete ([contract](docs/DYNAMIC_GROUPING.md), [tests](tests/query/dynamic_grouping.cpp)) |
 | M9 — Schema inspection and maintenance utilities | Complete ([contract](docs/MAINTENANCE.md), [schema tests](tests/schema/), [driver tests](tests/sqlite/), [example](examples/maintenance/)) |
-| M10 — Additional backend | Optional / pending |
+| M10 — Optional PostgreSQL backend | Complete ([guide](docs/POSTGRES.md), [tests](tests/postgres/)) |
 | M11 — Benchmarks and packaging | Pending |

@@ -31,7 +31,7 @@ Status vocabulary:
 
 ## D003 — SQLite first, other engines possible
 
-**Status:** SQLite first. D023 defines the backend boundary adopted in M5.
+**Status:** SQLite first. D023 defines the backend boundary adopted in M5. D037 records its validation with PostgreSQL.
 
 **Decision:** Implement only SQLite initially. Distinguish reflection/relational metadata, mapping, backend operations and native driver responsibilities. Consider PostgreSQL later as a practical test of these boundaries.
 
@@ -691,18 +691,53 @@ See the [contract](MAINTENANCE.md), [dispatch test](../tests/schema/dispatch.cpp
 [locking tests](../tests/sqlite/transaction.cpp), [integrity tests](../tests/sqlite/integrity.cpp)
 and [rollback and persistence tests](../tests/schema/maintenance.cpp).
 
+## D037 — PostgreSQL 17 through the existing ADL contracts
+
+Accepted for M10. Extends D003, D023 and D036.
+
+The [optional PostgreSQL backend](POSTGRES.md) targets the mature 17
+major series. The disposable test server uses 17.12 pinned by digest.
+Use libpq directly for parameter binding, protocol handling and result
+ownership. Debian supplies the client library in a separate developer
+image. Keep SQLite as the default and allow either driver to build alone.
+The minor server pin makes tests reproducible and requires deliberate
+updates when adopting maintenance fixes.
+
+Common operations still dispatch by connection type. A PostgreSQL writer
+owns typed binary parameters independently of any prepared statement.
+Separate compiled overloads use those parameters for buffered or single-row
+execution. Reflection and query descriptions remain free of engine types.
+Private [SQL helpers](../src/sql/) share validation and syntax between the
+two SQL implementations. The memory and range test backends retain their
+existing operations without a SQL interface or virtual driver base.
+
+Generated PostgreSQL statements target the public schema so inspection
+and execution refer to the same objects even with temporary tables.
+BY DEFAULT identities allow deliberate imports with explicit values.
+Inserts use RETURNING and omit generated members. Binary decoding requires
+matching physical types even in compatible validation. Migrations remain
+application-owned.
+
+A trailing SQLSTATE string preserves native diagnostics and requires
+rebuilding consumers. PostgreSQL streams reserve the connection and drain
+on close. This keeps memory bounded by the current result and libpq
+buffers at the cost of potentially blocking early termination. Reusable
+statements and guards can defer destruction work until the stream ends.
+See the [shared contracts](../tests/shared/), [two-driver test](../tests/postgres/both.cpp)
+and [stream lifetime tests](../tests/postgres/streaming.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
 |---|---|
 | Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
 | Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
-| Codecs | D018 covers SQLite. Revisit shared representation when a second backend is tested. |
+| Codecs | D018 and D037 retain backend-specific codecs. Revisit additional physical types as needed. |
 | Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
-| Backend portability | Which shared contracts survive actual implementation against PostgreSQL? |
+| Backend portability | D037 covers PostgreSQL 17. Revisit other schemas and driver versions when needed. |
 | Distribution | Test framework, dependency strategy, CI, packaging and public API stability policy. |
 
 ## Alternatives not to pursue by default

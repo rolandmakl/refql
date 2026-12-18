@@ -4,7 +4,7 @@
 #include <array>
 #include <string>
 #include <utility>
-#include <refql/reflection/entity.hpp>
+#include <refql/detail/mapping.hpp>
 #include <refql/sqlite/codec.hpp>
 
 namespace refql::sqlite {
@@ -45,40 +45,6 @@ consteval bool has_writable_codecs()
 result<void> check_record_parameters(const statement& stmt, std::size_t count);
 std::unexpected<error> projection_error(const std::string& message);
 
-template<std::size_t N>
-result<std::array<int, N>> resolve_columns(const row_view& row,
-                                           const std::array<std::string_view, N>& names)
-{
-    auto count = row.column_count();
-    if (!count)
-        return std::unexpected(std::move(count.error()));
-    if (!std::cmp_equal(*count, N))
-        return projection_error("expected " + std::to_string(N) + " columns, got "
-                                + std::to_string(*count));
-
-    std::array<int, N> columns;
-    columns.fill(-1);
-    for (int i = 0; i < *count; ++i) {
-        auto name = row.column_name(i);
-        if (!name)
-            return std::unexpected(std::move(name.error()));
-        const auto field = std::ranges::find(names, *name);
-        if (field == names.end())
-            return projection_error("unexpected column: " + std::string(*name));
-        auto& index = columns[field - names.begin()];
-        if (index != -1)
-            return projection_error("duplicate column: " + std::string(*name));
-        index = i;
-    }
-    return columns;
-}
-
-inline std::unexpected<error> field_error(std::string_view name, error cause)
-{
-    cause.message = std::string(name) + ": " + cause.message;
-    return std::unexpected(std::move(cause));
-}
-
 } // namespace detail
 
 template<class T>
@@ -94,42 +60,16 @@ template<mappable_record T>
     if (!status)
         return status;
 
-    int parameter = 1;
-    visit_columns(object, [&](std::string_view name, const auto& value) {
-        if (!status)
-            return;
-        auto bound = bind_value(stmt, parameter++, value);
-        if (!bound)
-            status = detail::field_error(name, std::move(bound.error()));
-    });
+    status = refql::detail::encode_record(stmt, object);
     if (!status)
         (void)stmt.clear_bindings();
     return status;
 }
 
-// Match the complete result shape by name, independently of SELECT order.
 template<mappable_record T>
 [[nodiscard]] result<T> read_record(const row_view& row)
 {
-    auto columns = detail::resolve_columns(row, entity_descriptor<T>::names);
-    if (!columns)
-        return std::unexpected(std::move(columns.error()));
-
-    T object{};
-    std::size_t field = 0;
-    result<void> status;
-    visit_columns(object, [&]<class Member>(std::string_view name, Member& value) {
-        if (!status)
-            return;
-        auto decoded = read_value<Member>(row, (*columns)[field++]);
-        if (!decoded)
-            status = detail::field_error(name, std::move(decoded.error()));
-        else
-            value = std::move(*decoded);
-    });
-    if (!status)
-        return std::unexpected(std::move(status.error()));
-    return object;
+    return refql::detail::decode_record<T>(row, detail::projection_error);
 }
 
 } // namespace refql::sqlite
