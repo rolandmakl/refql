@@ -20,6 +20,7 @@ flowchart TD
     Requests --> Backend[ADL-selected backend overloads]
     Backend --> Driver
     Driver --> SQLite[SQLite native API]
+    Driver --> PostgreSQL[PostgreSQL libpq]
 ```
 
 Arrows indicate intended use/dependency direction, not runtime call order. The concrete boundaries should be validated as small implementation slices emerge.
@@ -36,7 +37,7 @@ Arrows indicate intended use/dependency direction, not runtime call order. The c
 | Backend operations | Interpret requests, choose storage representation and execute using native resources | Application entity types |
 | Backend driver | Connect, prepare, bind, step, read, finalize, errors, transactions | Reflected entities or application models |
 
-The reflection and metadata layers must not include `sqlite3.h`. The SQLite driver must not depend on entity declarations or C++ reflection. SQLite operations generate their own SQL. The common request contract works with non-SQL storage as well. See the [backend diagram](docs/BACKENDS.md).
+The reflection and metadata layers stay independent of `sqlite3.h` and `libpq-fe.h`. Both C++23 drivers compile independently of entity declarations and reflection. Each backend generates its own SQL. The common request contract works with non-SQL storage as well. See the [backend diagram](docs/BACKENDS.md).
 
 ## 3. Public abstraction levels
 
@@ -122,7 +123,7 @@ initial mapping, with the linked contracts governing conversion and ownership.
 
 SQLite storage classes and column affinities are not the same as a statically enforced C++ type system. Use checked conversions, test mismatches and overflow, and consider STRICT tables where useful without making them a hidden assumption.
 
-The SQLite driver should expose value binding and row reading primitives, while mapping composes them into entity operations. Do not make a backend-neutral variant representation mandatory if direct typed binding is sufficient; revisit this when a second backend demonstrates the need.
+The drivers expose typed binding and row reading. [Shared mapping](include/refql/detail/mapping.hpp) visits members in declaration order and resolves output names. SQLite writes to a statement and PostgreSQL writes to an owning parameter list. Each supplies its own codecs and row view.
 
 The mapper binds one anonymous parameter per persisted field in declaration order. It reads
 hand-written SQL by exact column name, checking the complete projection before
@@ -382,6 +383,7 @@ Separate schema generation from schema migration. Creating a table for a new dat
 - Generate explicit `CREATE TABLE` and index statements for the supported model.
 - Use [M4.2 validation](docs/VALIDATION.md) to compare the same metadata and codec types with SQLite's live schema. The compiled inspector in `refql::sqlite_mapping` decodes metadata rows through M3. It reports drift separately from database errors.
 - M9 adds `validate_schema<Ts...>` in [common headers](include/refql/schema.hpp). It calls `validate_table<T>` in request order through the existing ADL contract. It inspects only the requested tables and opens no transaction.
+- M10 adds a [PostgreSQL inspector](src/postgres/validation.cpp) over `pg_catalog`. Its binary codecs require matching physical types even in compatible mode. Generated operations target the public schema.
 - The SQLite driver owns [transaction modes](docs/SQLITE.md#transactions) and an explicit [foreign-key scan](include/refql/sqlite/integrity.hpp) of stored rows. These C++23 operations work without mapped records. Scanning is independent of validating the schema and enabling enforcement.
 - Applications own version storage, migration steps, transaction boundaries and the decision to replace disposable data. The [maintenance example](docs/MAINTENANCE.md) uses stable table and column annotations across a C++ rename. No migration runner or history table belongs to the library.
 
@@ -391,9 +393,17 @@ Separate schema generation from schema migration. Creating a table for a new dat
 argument-dependent lookup on the concrete connection. Reflected C++26
 templates supply synchronous, type-erased callbacks to compiled operations.
 A test-only memory backend exercises the same insert and list templates
-without SQLite. The production backend remains SQLite.
+without SQLite. The [PostgreSQL backend](docs/POSTGRES.md) uses exactly the same request types.
 
-Portable concepts include entity metadata, many query expression nodes, and common value semantics. SQL syntax, type mapping, placeholder spelling, generated keys, migrations, transactions, full-text search, concurrency, error codes, connection handling and extensions differ. Keep capabilities explicit and offer backend-specific escape hatches. A future PostgreSQL spike should validate real boundaries rather than force superficial interchangeability.
+Portable concepts include entity metadata, many query expression nodes, and common value semantics. SQL syntax, type mapping, placeholder spelling, generated keys, migrations, transactions, full-text search, concurrency, error codes, connection handling and extensions differ. Keep capabilities explicit and offer backend-specific escape hatches.
+
+The compiled SQL backends share [private helpers](src/sql/select.hpp) for
+validating SELECT descriptions, rendering quoted fields, joins and postfix
+predicates. The common API has no SQL dependency. Placeholder syntax,
+aggregate conversion, paging, execution and cursor lifetime belong to the
+backend. A PostgreSQL stream owns the session's active result exchange until
+drained. SQLite can interleave independent statements on one connection.
+The [shared tests](tests/shared/) exercise both through ADL.
 
 ## 10. Repository shape (proposed)
 
@@ -413,8 +423,12 @@ Portable concepts include entity metadata, many query expression nodes, and comm
 │   ├── reflection/
 │   ├── schema.hpp
 │   ├── query/
+│   ├── postgres/
 │   └── sqlite/
 ├── src/
+│   ├── postgres/
+│   ├── sql/
+│   └── sqlite/
 ├── tests/
 ├── examples/
 └── benchmarks/

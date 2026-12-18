@@ -1,0 +1,40 @@
+#pragma once
+
+#include <refql/operations.hpp>
+#include <refql/postgres/connection.hpp>
+
+namespace refql::postgres {
+
+[[nodiscard]] result<void> execute_insert(connection&, insert_request<parameter_list, row_view>);
+[[nodiscard]] result<void> execute_find(connection&, find_request<parameter_list, row_view>);
+[[nodiscard]] result<void> execute_list(connection&, list_request<row_view>);
+[[nodiscard]] result<std::int64_t> execute_update(connection&, update_request<parameter_list>);
+[[nodiscard]] result<std::int64_t> execute_erase(connection&, erase_request<parameter_list>);
+
+[[nodiscard]] result<void> execute_select(connection&, select_request<parameter_list, row_view>);
+
+class cursor
+{
+    std::shared_ptr<detail::connection_state> state_;
+    std::optional<result_buffer> current_;
+    explicit cursor(connection& db) : state_(db.state_) {}
+    static bool available(const connection&) noexcept;
+    pg_result* drain() noexcept;
+    void accept(pg_result* data) { current_ = result_buffer(data); }
+
+    friend result<cursor> open_select(connection&, open_select_request<parameter_list>);
+    friend result<std::optional<row_view>> next_row(cursor&);
+    friend result<void> close_cursor(cursor&);
+
+public:
+    REFQL_COPY_PROTECTOR(cursor);
+    cursor(cursor&&) noexcept = default;
+    cursor& operator=(cursor&&) = delete;
+    ~cursor() noexcept;
+};
+
+[[nodiscard]] result<cursor> open_select(connection&, open_select_request<parameter_list>);
+[[nodiscard]] result<std::optional<row_view>> next_row(cursor&);
+[[nodiscard]] result<void> close_cursor(cursor&);
+
+} // namespace refql::postgres

@@ -11,6 +11,7 @@ struct error
     int extended_code;
     std::string message;
     std::string operation;
+    std::string sqlstate{};
 };
 
 template<class T>

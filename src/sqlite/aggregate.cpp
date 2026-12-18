@@ -67,25 +67,6 @@ result<void> register_aggregate_check(sqlite3* db)
     return check(db, rc, "register aggregate input check");
 }
 
-bool valid_projection(projection_term term)
-{
-    using enum aggregate_kind;
-    switch (term.aggregate) {
-    case count_rows:
-        return term.input == aggregate_input::none && term.column == column_ref{};
-    case none:
-    case count:
-        return term.input == aggregate_input::none;
-    case minimum:
-    case maximum:
-        return term.input >= aggregate_input::i8 && term.input <= aggregate_input::timestamp;
-    case sum:
-    case average:
-        return term.input >= aggregate_input::i8 && term.input <= aggregate_input::real64;
-    }
-    return false;
-}
-
 std::string aggregate_sql(projection_term term, const std::string& column)
 {
     using enum aggregate_kind;

@@ -1,0 +1,136 @@
+#include "state.hpp"
+
+#include <limits>
+
+namespace refql::postgres {
+
+result<void> parameter_list::bind(int slot, unsigned type, std::optional<std::string> bytes)
+{
+    if (slot != static_cast<int>(size()) + 1 || slot > 65535 || !type)
+        return detail::failure("bind", "invalid parameter slot or type");
+    if (bytes && bytes->size() > std::numeric_limits<int>::max())
+        return detail::failure("bind", "parameter exceeds libpq length limit");
+    values_.push_back({type, std::move(bytes)});
+    return {};
+}
+
+result<result_buffer> connection::execute(std::string_view sql, const parameter_list& parameters)
+{
+    if (!handle() || state_->busy || sql.empty() || sql.contains('\0'))
+        return detail::failure("execute", "unavailable connection or invalid SQL");
+    detail::arguments args(parameters);
+    return state_->receive(PQexecParams(handle(), std::string(sql).c_str(), args.count(),
+        args.types.data(), args.values.data(), args.lengths.data(), args.formats.data(), 1), "execute");
+}
+
+result<prepared_statement> connection::prepare(std::string_view sql)
+{
+    if (!handle() || state_->busy || sql.empty() || sql.contains('\0'))
+        return detail::failure("prepare", "unavailable connection or invalid SQL");
+    state_->pending_close.reserve(state_->prepared + 1);
+    auto name = "refql_" + std::to_string(++state_->serial);
+    auto created = state_->receive(PQprepare(handle(), name.c_str(), std::string(sql).c_str(), 0, nullptr),
+                                   "prepare");
+    if (!created)
+        return std::unexpected(created.error());
+
+    ++state_->prepared;
+    prepared_statement stmt(state_, std::move(name));
+    auto info = state_->receive(PQdescribePrepared(handle(), stmt.name_.c_str()), "describe");
+    if (!info)
+        return std::unexpected(info.error());
+    for (int i = 0; i < PQnparams(info->handle()); ++i)
+        stmt.types_.push_back(PQparamtype(info->handle(), i));
+    return stmt;
+}
+
+result<result_buffer> prepared_statement::execute(const parameter_list& parameters) const
+{
+    if (!state_ || !state_->db || state_->busy)
+        return detail::failure("execute", "unavailable prepared statement");
+    detail::arguments args(parameters);
+    if (args.types != types_)
+        return detail::failure("execute", "parameter count or binary types differ from prepared statement");
+    return state_->receive(PQexecPrepared(state_->db.get(), name_.c_str(), args.count(),
+        args.values.data(), args.lengths.data(), args.formats.data(), 1), "execute");
+}
+
+result<void> prepared_statement::close()
+{
+    if (!state_)
+        return {};
+    if (!state_->db || state_->busy)
+        return detail::failure("close", "connection unavailable");
+    auto state = std::move(state_);
+    --state->prepared;
+    auto closed = state->receive(PQclosePrepared(state->db.get(), name_.c_str()), "close prepared");
+    if (!closed)
+        return std::unexpected(closed.error());
+    return {};
+}
+
+prepared_statement::~prepared_statement() noexcept
+{
+    if (state_ && state_->db) {
+        if (state_->busy) {
+            // Reserve a slot at preparation so cleanup cannot allocate.
+            state_->pending_close.push_back(std::move(name_));
+        } else {
+            PQclear(PQclosePrepared(state_->db.get(), name_.c_str()));
+        }
+        --state_->prepared;
+    }
+}
+
+result<transaction> connection::begin_transaction()
+{
+    if (!handle() || state_->busy || state_->guard || PQtransactionStatus(handle()) != PQTRANS_IDLE)
+        return detail::failure("begin", "connection unavailable or transaction already active");
+    auto begun = execute("BEGIN");
+    if (!begun)
+        return std::unexpected(begun.error());
+    state_->guard = true;
+    return transaction(state_);
+}
+
+bool transaction::active() const noexcept
+{
+    if (!state_ || !state_->db)
+        return false;
+    auto status = PQtransactionStatus(state_->db.get());
+    return status == PQTRANS_INTRANS || status == PQTRANS_INERROR || status == PQTRANS_ACTIVE;
+}
+
+transaction::~transaction() noexcept
+{
+    if (!state_)
+        return;
+    if (active()) {
+        if (state_->busy)
+            state_->pending_rollback = true;
+        else
+            PQclear(PQexec(state_->db.get(), "ROLLBACK"));
+    }
+    state_->guard = false;
+}
+
+result<void> transaction::finish(bool commit)
+{
+    if (!active() || state_->busy)
+        return detail::failure("transaction", "transaction inactive or cursor active");
+    auto* db = state_->db.get();
+    // PostgreSQL would accept COMMIT in a failed transaction as ROLLBACK.
+    if (commit && PQtransactionStatus(db) == PQTRANS_INERROR)
+        return detail::failure("commit", "transaction aborted, rollback required");
+    auto command = commit ? "COMMIT" : "ROLLBACK";
+    auto outcome = state_->receive(PQexec(db, command), command);
+    if (!active()) {
+        state_->guard = false;
+        state_.reset();
+    }
+    if (!outcome)
+        return std::unexpected(outcome.error());
+    return {};
+}
+
+} // namespace refql::postgres

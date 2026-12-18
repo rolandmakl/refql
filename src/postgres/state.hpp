@@ -1,0 +1,46 @@
+#pragma once
+
+#include <libpq-fe.h>
+#include <refql/postgres/connection.hpp>
+
+namespace refql::postgres::detail {
+
+std::unexpected<error> failure(std::string operation, std::string message);
+std::unexpected<error> native_error(PGconn* db, PGresult* result, const char* operation);
+
+// Construct pointers only after the owning parameter list has stopped growing.
+struct arguments
+{
+    std::vector<Oid> types;
+    std::vector<const char*> values;
+    std::vector<int> lengths;
+    std::vector<int> formats;
+
+    explicit arguments(const parameter_list& parameters)
+    {
+        for (const auto& [type, bytes] : parameters.values_) {
+            types.push_back(type);
+            values.push_back(bytes ? bytes->data() : nullptr);
+            lengths.push_back(bytes ? static_cast<int>(bytes->size()) : 0);
+            formats.push_back(1);
+        }
+    }
+
+    int count() const { return static_cast<int>(types.size()); }
+};
+
+struct connection_state
+{
+    std::unique_ptr<PGconn, decltype(&PQfinish)> db{nullptr, PQfinish};
+
+    bool busy = false;
+    bool guard = false;
+    bool pending_rollback = false;
+    std::uint64_t serial = 0;
+    std::size_t prepared = 0;
+    std::vector<std::string> pending_close;
+
+    result<result_buffer> receive(PGresult* raw, const char* operation);
+};
+
+} // namespace refql::postgres::detail

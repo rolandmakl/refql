@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5 through M9)
+# Backend operations and ADL (M5 through M10)
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -22,6 +22,13 @@ flowchart TD
     end
     adl --> op
     stmt --> lib["SQLite C library"]
+    subgraph postgres["librefql-postgres · compiled C++23"]
+        pg["postgres::execute_insert and peers"]
+        params["postgres::connection · parameter_list · row_view"]
+        pg --> params
+    end
+    adl --> pg
+    params --> pq["libpq"]
     adl -. test only .-> memory["memory::execute_insert · execute_list"]
     memory --> data["vector of strings"]
 ```
@@ -244,13 +251,31 @@ The [compiled overloads](../src/sqlite/query.cpp) share statement opening
 between eager and lazy reads, and delegate stepping and cleanup to
 `statement::step` and `statement::finalize`.
 
+## PostgreSQL integration
+
+[PostgreSQL](POSTGRES.md) binds into a `parameter_list` owned by the
+[compiled operation](../src/postgres/crud.cpp). The writer is independent
+of a live prepared statement. PostgreSQL uses binary values and type OIDs,
+where SQLite binds directly to its statement. Both use `RETURNING` and the
+same callback for the inserted key. A PostgreSQL `table_definition`
+adds physical types to the common metadata for DDL and inspection.
+
+The [PostgreSQL SELECT overloads](../src/postgres/query.cpp) buffer eager
+results or use libpq single-row mode for a cursor. The cursor holds the
+session and one result at a time. Its opening call copies operands into
+libpq before returning. Closing drains unread results, releases the session
+and performs deferred cleanup. Server errors can surface on a later read
+or during close. See the [stream tests](../tests/postgres/streaming.cpp).
+
 ## CMake boundaries
 
 | Target | Contents |
 |---|---|
 | `refql::refql` | Common headers and C++26 reflection settings, also available as `refql::reflection` |
 | `refql::sqlite` | C++23 driver and compiled CRUD and query overloads in `librefql-sqlite` |
-| `refql::sqlite_mapping` | Compiled SQLite schema generation and validation, with both targets above linked publicly |
+| `refql::sqlite_mapping` | SQLite schema generation and validation plus common headers and SQLite driver |
+| `refql::postgres` | C++23 driver and compiled CRUD and query overloads in `librefql-postgres`, linked with libpq |
+| `refql::postgres_mapping` | PostgreSQL schema generation and validation plus common headers and PostgreSQL driver |
 
 The [standalone consumer](../examples/basic/) links `refql::sqlite_mapping`.
 Use a consistent C++ toolchain and standard library across the application

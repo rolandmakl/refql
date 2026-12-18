@@ -1,0 +1,18 @@
+add_library(refql_postgres
+        driver.cpp
+        execution.cpp
+        crud.cpp
+        query.cpp
+        aggregate.cpp
+)
+add_library(refql::postgres ALIAS refql_postgres)
+set_target_properties(refql_postgres PROPERTIES OUTPUT_NAME refql-postgres)
+target_compile_features(refql_postgres PUBLIC cxx_std_23)
+target_include_directories(refql_postgres PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(refql_postgres PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(refql_postgres PRIVATE PostgreSQL::PostgreSQL)
+
+add_library(refql_postgres_mapping EXCLUDE_FROM_ALL schema.cpp validation.cpp)
+target_compile_options(refql_postgres_mapping PRIVATE -Wall -Wextra -Wpedantic)
+add_library(refql::postgres_mapping ALIAS refql_postgres_mapping)
+target_link_libraries(refql_postgres_mapping PUBLIC refql::refql refql::postgres)
