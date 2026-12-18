@@ -81,9 +81,9 @@ Status vocabulary:
 
 ## D008 — Schema generation is not migration
 
-**Status:** Proposed baseline.
+**Status:** Refined by [D036](DECISIONS.md#d036--schema-inspection-and-application-owned-migrations).
 
-**Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support explicit stable SQL names and later schema validation/versioned migrations.
+**Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support stable SQL names and explicit schema validation. Applications own versioning and migrations.
 
 **Rationale:** C++ entities and physical databases evolve independently. Applications may store anything from disposable caches to irreplaceable business records. The library cannot assume all data can be regenerated.
 
@@ -662,6 +662,35 @@ See the [example and contract](DYNAMIC_GROUPING.md), [SQLite comparisons](../tes
 [negative compilation cases](../tests/query/invalid.cpp) and
 [backend dispatch test](../tests/query/dispatch.cpp).
 
+## D036 — Schema inspection and application-owned migrations
+
+Accepted for the revised M9. Refines D008 and extends D022 and D023.
+
+The application knows whether stored data is durable or disposable, how
+to transform old values and when to change its version. A library migration
+runner would impose a history format and sequencing policy while leaving
+those decisions and the transformation code with the caller. Keep versions,
+migration plans, upgrade SQL and rebuild decisions in application code.
+The [catalog example](../examples/maintenance/catalog.hpp) demonstrates both
+an explicit upgrade and a separate cache rebuild.
+
+Compose the existing validation operation for a nonempty pack of reflected
+records. A caller gets all requested table reports in order, including
+drift. A backend failure stops inspection and propagates the original error.
+The application can start a transaction for a consistent view. No new
+ADL operation, schema registry or implicit transaction is required.
+
+The SQLite driver exposes deferred, immediate and exclusive starts on the
+existing transaction guard. Retain the no-argument deferred overload.
+Stored foreign-key checks can scan many rows, so expose them explicitly
+and independently of table validation or opening a connection. Owning
+results preserve the child, nullable rowid, parent and constraint ID even
+after closing the connection.
+
+See the [contract](MAINTENANCE.md), [dispatch test](../tests/schema/dispatch.cpp),
+[locking tests](../tests/sqlite/transaction.cpp), [integrity tests](../tests/sqlite/integrity.cpp)
+and [rollback and persistence tests](../tests/schema/maintenance.cpp).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
@@ -673,7 +702,6 @@ See the [example and contract](DYNAMIC_GROUPING.md), [SQLite comparisons](../tes
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
-| Migrations | How are schema versions, explicit migration operations, and transactional limits represented? |
 | Backend portability | Which shared contracts survive actual implementation against PostgreSQL? |
 | Distribution | Test framework, dependency strategy, CI, packaging and public API stability policy. |
 

@@ -81,9 +81,9 @@ Status vocabulary:
 
 ## D008 — Schema generation is not migration
 
-**Status:** Proposed baseline.
+**Status:** Refined by [D036](docs/DECISIONS.md#d036--schema-inspection-and-application-owned-migrations).
 
-**Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support explicit stable SQL names and later schema validation/versioned migrations.
+**Decision:** Generate supported SQL schema declarations from metadata, but never silently mutate existing tables to match a changed C++ type. Support stable SQL names and explicit schema validation. Applications own versioning and migrations.
 
 **Rationale:** C++ entities and physical databases evolve independently. Applications may store anything from disposable caches to irreplaceable business records. The library cannot assume all data can be regenerated.
 
@@ -122,7 +122,6 @@ Status vocabulary:
 | Compile-time SQL | Which parts are worth generating at compile time versus runtime? How is descriptor storage represented? |
 | Query API | Expression templates, typed builders, projection types, ownership of operands, and SQL NULL behavior. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
-| Migrations | How are schema versions, explicit migration operations, and transactional limits represented? |
 | Backend portability | Which shared contracts survive actual implementation against PostgreSQL? |
 | Distribution | Test framework, dependency strategy, CI, packaging and public API stability policy. |
 

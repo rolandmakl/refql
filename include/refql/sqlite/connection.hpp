@@ -18,6 +18,7 @@ public:
     [[nodiscard]] result<statement> prepare(std::string_view sql);
     [[nodiscard]] result<void> execute(std::string_view sql);
     [[nodiscard]] result<transaction> begin_transaction();
+    [[nodiscard]] result<transaction> begin_transaction(transaction_mode mode);
     [[nodiscard]] sqlite3* handle() const noexcept;
 
 private:

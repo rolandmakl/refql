@@ -16,10 +16,12 @@ namespace refql::sqlite {
 
 using refql::create_table;
 using refql::validate_table;
+using refql::validate_schema;
 using refql::validation_mode;
 using refql::schema_issue_kind;
 using refql::schema_issue;
 using refql::schema_report;
+using refql::schema_validation_report;
 
 struct table_definition : table_metadata
 {

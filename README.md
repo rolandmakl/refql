@@ -73,6 +73,13 @@ field selection for joins](docs/JOINED_QUERIES.md). M8b.1 adds
 M8b.2 adds [typed grouping, HAVING and aggregate ordering](docs/GROUPING.md).
 M8b.3 adds [runtime grouping keys and grouped joins](docs/DYNAMIC_GROUPING.md).
 
+M9 adds [schema inspection and maintenance utilities](docs/MAINTENANCE.md).
+Use `refql::validate_schema<Book, Author>(db)` to check several tables and
+`refql::sqlite::check_foreign_keys(db)` to scan stored relationships.
+SQLite transactions support deferred, immediate and exclusive modes.
+The [catalog example](examples/maintenance/) keeps versioning, migration
+SQL and cache replacement in the application.
+
 ## Using refql
 
 The entity below opts into a generated key.
@@ -361,9 +368,9 @@ C++ modules, asynchronous database access, sender/receiver execution, and additi
 
 ## Scope
 
-Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. M8a adds typed sources, foreign-key joins, named results and runtime composition. M8b adds aggregates, typed and runtime grouping keys, HAVING and grouped joins. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
+Initial scope includes RAII connection and statement wrappers, value codecs, reflected record mapping, annotation-driven schema generation, CRUD, typed and dynamic queries, runtime field selection, projections and lazy result sets. M8a adds typed sources, foreign-key joins, named results and runtime composition. M8b adds aggregates, typed and runtime grouping keys, HAVING and grouped joins. M9 adds explicit maintenance utilities. See [ROADMAP.md](ROADMAP.md) for milestones and acceptance criteria.
 
-Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, automatic destructive schema migrations, and support for every database engine.
+Out of scope for the initial library: implementing a SQL engine, a GUI, distributed transactions, an implicit object identity map, lazy-loading proxies, migration management, and support for every database engine.
 
 ## Documentation
 
@@ -386,7 +393,7 @@ the schema generator and inspector.
 Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
 CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
-test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and diagnostics. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, projections, SQLite streaming and independent eager and cursor backends.
+test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and maintenance examples. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, projections, SQLite streaming and independent eager and cursor backends.
 
 
 ### VS Code on Linux or WSL
@@ -445,4 +452,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Standard library](tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
 
-M1 through M8b.3 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.
+M1 through M9 were tested with SQLite 3.46.1 in the GCC 16.2 image. The SQLite package follows the Debian repository and may change on image rebuild.

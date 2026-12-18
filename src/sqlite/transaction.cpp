@@ -5,13 +5,25 @@ namespace refql::sqlite {
 
 result<transaction> connection::begin_transaction()
 {
+    return begin_transaction(transaction_mode::deferred);
+}
+
+result<transaction> connection::begin_transaction(transaction_mode mode)
+{
     if (!state_)
         return detail::failure(SQLITE_MISUSE, "BEGIN", "connection is closed");
     if (state_->has_guard || !sqlite3_get_autocommit(state_->db))
         return detail::failure(SQLITE_MISUSE, "BEGIN", "nested transactions are unsupported");
 
-    if (const int rc = sqlite3_exec(state_->db, "BEGIN", nullptr, nullptr, nullptr); rc != SQLITE_OK)
-        return detail::native_error(state_->db, rc, "BEGIN");
+    const char* sql;
+    switch (mode) {
+    case transaction_mode::deferred:  sql = "BEGIN"; break;
+    case transaction_mode::immediate: sql = "BEGIN IMMEDIATE"; break;
+    case transaction_mode::exclusive: sql = "BEGIN EXCLUSIVE"; break;
+    default: return detail::failure(SQLITE_MISUSE, "BEGIN", "invalid transaction mode");
+    }
+    if (const int rc = sqlite3_exec(state_->db, sql, nullptr, nullptr, nullptr); rc != SQLITE_OK)
+        return detail::native_error(state_->db, rc, sql);
     return transaction(state_);
 }
 

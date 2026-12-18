@@ -1,4 +1,4 @@
-foreach(test IN ITEMS connection statement binding transaction codec custom_codec)
+foreach(test IN ITEMS connection statement binding transaction integrity codec custom_codec)
     add_executable(sqlite_${test} ${test}.cpp)
     target_link_libraries(sqlite_${test} PRIVATE refql::sqlite)
     target_compile_options(sqlite_${test} PRIVATE -Wall -Wextra -Wpedantic)
