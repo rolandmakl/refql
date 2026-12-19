@@ -50,7 +50,10 @@ Reads check the actual SQLite storage class after any affinity conversion by
 the database. For example, a TEXT value containing digits fails an integer
 read. Non-optional codecs reject NULL. SQLite copies bound strings and bytes
 during the call. Reads allocate owning buffers as needed. For borrowed reads,
-use the driver's `row.text()` and `row.blob()` directly.
+use the driver's `row.text()` and `row.blob()` directly. Their nullable
+counterparts borrow bytes for the same lifetime. Built-in optional codecs
+check NULL and the storage class together, then use the same conversion
+as a required value. Every row is checked independently.
 
 ## Extending the set of types
 
@@ -71,7 +74,8 @@ Delegate to existing codecs for storage checks. Use `codec_error(message)`
 for invalid domain values. It reports `SQLITE_MISMATCH` with operation
 `codec`. Driver errors propagate unchanged.
 
-The optional codec calls the underlying codec only for non-NULL values.
+For a custom type, the optional codec checks `is_null()` first and calls
+the underlying codec only for non-NULL values.
 C++23 `std::expected::transform` wraps a successful read in an optional while
 preserving any failure. No runtime type registry or intermediate value variant
 is involved.

@@ -73,9 +73,42 @@ void check_null(connection& db)
     CHECK(!read_value<T>(row, 0));
 }
 
+void nullable_columns(connection& db)
+{
+    auto query = require(db.prepare(
+        "VALUES (NULL, NULL, NULL, NULL), (0, 0.0, '', x''), "
+        "(42, 0.5, 'abc', x'00FF'), ('42', 1, x'31', 'abc')"));
+    auto nulls = test::next(query);
+    CHECK(!require(nulls.nullable_integer(0)) && !require(nulls.nullable_real(1)));
+    CHECK(!require(nulls.nullable_text(2)) && !require(nulls.nullable_blob(3)));
+    CHECK(!nulls.integer(0) && !nulls.real(1) && !nulls.text(2) && !nulls.blob(3));
+
+    auto empty = test::next(query);
+    CHECK(!nulls.nullable_integer(0));
+    CHECK(require(empty.nullable_integer(0)) == 0 && require(empty.nullable_real(1)) == 0.0);
+    auto text = require(empty.nullable_text(2));
+    auto blob = require(empty.nullable_blob(3));
+    CHECK(text && text->empty() && blob && blob->empty());
+
+    auto values = test::next(query);
+    CHECK(require(read_value<std::optional<int>>(values, 0)) == 42);
+    CHECK(require(read_value<std::optional<float>>(values, 1)) == 0.5f);
+    auto owned_text = require(read_value<std::optional<std::string>>(values, 2));
+    auto owned_blob = require(read_value<std::optional<bytes>>(values, 3));
+    auto wrong = test::next(query);
+    CHECK(!wrong.nullable_integer(0) && !wrong.nullable_real(1));
+    CHECK(!wrong.nullable_text(2) && !wrong.nullable_blob(3));
+    CHECK(!wrong.nullable_blob(-1) && !wrong.nullable_text(4));
+    require(query.finalize());
+    CHECK(!wrong.nullable_real(1));
+    CHECK(owned_text == "abc");
+    CHECK((owned_blob == bytes{std::byte{0}, std::byte{255}}));
+}
+
 int main()
 {
     auto db = require(connection::open(":memory:"));
+    nullable_columns(db);
     round_trip(db, std::numeric_limits<std::int64_t>::min());
     round_trip(db, std::numeric_limits<std::int64_t>::max());
     round_trip(db, std::uint64_t{9223372036854775807ULL});
@@ -125,6 +158,12 @@ int main()
     CHECK(!read_value<float>(row, 6));
     CHECK(!read_value<float>(row, 7));
     CHECK(!read_value<double>(row, 8));
+    CHECK(!read_value<std::optional<unsigned>>(row, 0));
+    CHECK(!read_value<std::optional<std::int8_t>>(row, 1));
+    CHECK(!read_value<std::optional<sys_seconds>>(row, 4));
+    CHECK(!read_value<std::optional<float>>(row, 5));
+    CHECK(!read_value<std::optional<float>>(row, 6));
+    CHECK(!read_value<std::optional<double>>(row, 8));
     CHECK(!read_value<std::optional<int>>(row, 9));
     CHECK(!read_value<bytes>(row, 9));
     CHECK(!read_value<std::string>(row, 10));

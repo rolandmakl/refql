@@ -830,6 +830,22 @@ expires its views. Prepared executions each get their own metadata.
 Every access still checks the requested type before interpreting NULL
 or bytes. Rebuild consumers because the buffer and view layouts changed.
 
+## D043 — Checked SQLite extraction for required and optional values
+
+Accepted for S1 and S2. Extends D017 and D018.
+
+SQLite can return different storage classes in one result column.
+Check the statement lifetime, row generation and column bounds before
+inspecting each value. Read its storage class once, before invoking
+any SQLite accessor that might coerce it. Report failures directly,
+preserving the existing error codes and operations.
+
+The four nullable primitive readers distinguish SQL NULL from empty
+values. Text and BLOB views still borrow from the current row. Built-in
+codecs share one conversion for required and present optional values.
+Custom codecs retain their existing contract, including the NULL check
+before calling their own reader. See the [measurements](SQLITE_MATERIALIZATION.md).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

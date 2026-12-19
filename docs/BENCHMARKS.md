@@ -7,6 +7,8 @@ The [PostgreSQL follow-up](POSTGRES_MATERIALIZATION.md) separates server
 ordering costs from client decoding and includes the
 [P1–P2](benchmarks/postgres-p1-p2.md) and [P3](benchmarks/postgres-p3.md)
 runtime reports.
+The [SQLite follow-up](SQLITE_MATERIALIZATION.md) covers required and
+nullable reads, statement stepping and the [S1–S2 runtime report](benchmarks/sqlite-s1-s2.md).
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

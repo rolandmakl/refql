@@ -269,6 +269,15 @@ remain separate acceptance work.
 See the [measurements and reassessment](docs/POSTGRES_MATERIALIZATION.md#p3-results)
 for the cache threshold and the decision to defer P4 (row-view reuse).
 
+## S1–S2 — SQLite materialization
+
+| Increment | Delivered behavior |
+|---|---|
+| S1 | Combined NULL and storage checks for the four primitive readers and built-in optional codecs |
+| S2 | Direct lifetime, generation and bounds checks without intermediate statement results |
+
+See the [measurements and S3 reassessment](docs/SQLITE_MATERIALIZATION.md).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -304,3 +313,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11d — Installed consumer verification | Deferred |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
+| S1–S2 — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

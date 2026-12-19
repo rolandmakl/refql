@@ -90,6 +90,9 @@ database parser.
 
 ## Follow-up and remaining options
 
+The [SQLite materialization review](SQLITE_MATERIALIZATION.md) covers
+S1–S2 and the cost of statement stepping after these changes.
+
 1. **PostgreSQL ordering, checked reads and metadata caching are complete in P1–P3.** The
    [materialization investigation](POSTGRES_MATERIALIZATION.md) traced
    most of the large application gap to an extra database sort. It also

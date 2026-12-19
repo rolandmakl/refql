@@ -122,9 +122,12 @@ types. The SQL itself is checked by SQLite when prepared and executed.
   After completion or a step error, call `reset()` before reuse. It retains
   bindings and may report the prior execution error even though the VM was
   reset. `clear_bindings()` sets all parameters to NULL on a ready statement.
-- Column indices start at **0**. Ask `column_type()` or `is_null()` before
-  reading nullable values. The integer, real, text and blob accessors require
-  an exact storage class. SQLite affinity rules still apply when writing.
+- Column indices start at **0**. The integer, real, text and blob accessors
+  require an exact storage class. SQLite affinity rules still apply when writing.
+  For nullable columns, `nullable_integer()`, `nullable_real()`, `nullable_text()`
+  and `nullable_blob()` return a checked optional in one read. SQL NULL gives
+  an empty optional. Empty text and zero-byte BLOBs give engaged optionals.
+  Use `column_type()` or `is_null()` when only the type or presence matters.
 - A `row_view` checks that the statement and row are still current. The next
   step, reset, finalization or statement destruction invalidates it. Moving
   the owner preserves the row. Borrowed column names, text and byte spans

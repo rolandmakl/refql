@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -35,6 +36,11 @@ public:
     [[nodiscard]] result<double> real(int index) const;
     [[nodiscard]] result<std::string_view> text(int index) const;
     [[nodiscard]] result<std::span<const std::byte>> blob(int index) const;
+    // Same storage checks and borrowing rules, with SQL NULL represented by nullopt.
+    [[nodiscard]] result<std::optional<std::int64_t>> nullable_integer(int index) const;
+    [[nodiscard]] result<std::optional<double>> nullable_real(int index) const;
+    [[nodiscard]] result<std::optional<std::string_view>> nullable_text(int index) const;
+    [[nodiscard]] result<std::optional<std::span<const std::byte>>> nullable_blob(int index) const;
 
 private:
     std::weak_ptr<detail::statement_state> lifetime_;
@@ -46,8 +52,10 @@ private:
 
     explicit row_view(const std::shared_ptr<detail::statement_state>&);
 
-    result<sqlite3_stmt*> current() const;
-    result<sqlite3_stmt*> column(int index, int required_type = 0) const;
+    bool current() const noexcept;
+    int check_column(int index) const noexcept;
+    template<class Value>
+    result<Value> extract(int index) const;
 };
 
 } // namespace refql::sqlite
