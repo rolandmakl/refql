@@ -81,6 +81,64 @@ can count even when the values are unchanged. Cascades and trigger side
 effects are excluded. The full count is returned even if an incompatible
 schema allows multiple matches.
 
+## Bulk inserts
+
+`refql::insert_many(db, objects)` accepts a sized contiguous range such as a
+vector, array or span. It borrows the objects synchronously and returns
+`refql::result<std::vector<refql::key_type_t<T>>>`. The keys correspond to
+the input order. Empty input succeeds without touching the database.
+
+```cpp
+struct part
+{
+    [[=refql::primary_key{}]] int id;
+    std::string name;
+};
+
+refql::result<std::vector<int>> store_parts(auto& db, std::span<const part> parts)
+{
+    auto tx = db.begin_transaction();
+    if (!tx)
+        return std::unexpected(std::move(tx.error()));
+    auto keys = refql::insert_many(db, parts);
+    if (!keys)
+        return keys; // the transaction guard rolls back
+    if (auto committed = tx->commit(); !committed)
+        return std::unexpected(std::move(committed.error()));
+    return keys;
+}
+```
+
+With supplied, equality-comparable and swappable keys, each statement
+inserts up to 128 rows subject to the backend parameter limit. The writer
+binds persisted values in input order. The library decodes all returned
+keys and matches them to the input by value within each group. A missing,
+extra or unexpected key fails the call. Equality must compare persisted
+values. A trigger that replaces a supplied key can break this contract.
+
+Generated keys and keys without the required comparison or swap operations
+use one row per statement. Multiple inputs share a prepared statement.
+Each returned key then belongs to exactly one input, even for identical
+payloads, gaps in generated values and tables with only a generated key.
+Generated members stay unchanged in the input.
+
+For repeated batches of a fixed size, prepare once with
+`refql::prepare_insert_many<part>(db, count)`, check the result, then call
+`prepared->execute(parts)`. The positive count is the total number of
+entities per call. A size mismatch fails before binding. The move-only
+operation retains the session and owns one full-group statement plus a
+second statement when the last group is shorter. It retains no input
+references after execution.
+
+**Transaction boundaries matter.** Both entry points stop on the first
+failure and return an error without a partial key vector. Earlier groups
+may already have committed in autocommit mode. Even a key decoding failure
+can follow a successful write. Wrap the call in an explicit transaction for
+all-or-nothing behavior, as in the example. Follow the backend's transaction
+recovery rules before reusing a handle after failure.
+
+See the [shared tests](../tests/shared/bulk.hpp) and [measurements](BULK_AND_DECODING.md).
+
 ## Existing data and transactions
 
 CRUD targets `main` with explicit columns and quoted identifiers. Transient

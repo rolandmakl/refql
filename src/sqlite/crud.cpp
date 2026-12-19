@@ -22,25 +22,34 @@ std::string predicate(table_metadata table)
     return " WHERE " + target(table) + "." + key_name(table) + " = ?";
 }
 
-std::string insert_sql(table_metadata table)
+std::string insert_sql(table_metadata table, std::size_t count = 1)
 {
     std::string sql = "INSERT INTO " + target(table);
     std::string names;
-    std::string values;
     for (const auto& column : table.columns) {
         if (column.generated)
             continue;
-        if (!names.empty()) {
+        if (!names.empty())
             names += ", ";
-            values += ", ";
-        }
         names += quote_identifier(column.name);
-        values += '?';
     }
-    if (names.empty())
+    if (names.empty()) {
         sql += " DEFAULT VALUES";
-    else
-        sql += " (" + names + ") VALUES (" + values + ")";
+    } else {
+        sql += " (" + names + ") VALUES ";
+        const auto width = table.columns.size() - table.columns[table.key_index].generated;
+        for (std::size_t row = 0; row < count; ++row) {
+            if (row)
+                sql += ", ";
+            sql += '(';
+            for (std::size_t i = 0; i < width; ++i) {
+                if (i)
+                    sql += ", ";
+                sql += '?';
+            }
+            sql += ')';
+        }
+    }
     return sql + " RETURNING " + quote_identifier(table.name) + "." + key_name(table);
 }
 
@@ -136,6 +145,48 @@ struct reset_guard
 };
 
 } // namespace detail
+
+std::size_t bulk_insert_limit(connection& db, table_metadata table)
+{
+    if (!db.handle())
+        return 0;
+    if (table.columns[table.key_index].generated)
+        return 1;
+    return sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1) / table.columns.size();
+}
+
+result<statement> prepare_bulk_insert(connection& db, table_metadata table, std::size_t count)
+{
+    if (!count || count > bulk_insert_limit(db, table))
+        return detail::failure(SQLITE_RANGE, "insert_many", "invalid row count or parameter limit");
+    return db.prepare(insert_sql(table, count));
+}
+
+result<void> execute_bulk_insert(statement& stmt, bulk_insert_request<statement, row_view> request)
+{
+    detail::reset_guard reset{stmt};
+    if (auto bound = request.write(stmt); !bound)
+        return bound;
+    // Finish RETURNING even after a codec failure, just like a single insert.
+    result<void> status;
+    for (;;) {
+        auto row = stmt.step();
+        if (!row)
+            return std::unexpected(std::move(row.error()));
+        if (!*row)
+            return status;
+        if (status)
+            status = request.read_key(**row);
+    }
+}
+
+result<void> execute_bulk_insert(connection& db, bulk_insert_request<statement, row_view> request)
+{
+    auto stmt = prepare_bulk_insert(db, request.table, request.count);
+    if (!stmt)
+        return std::unexpected(std::move(stmt.error()));
+    return execute_bulk_insert(*stmt, request);
+}
 
 result<statement> prepare_crud(connection& db, table_metadata table, crud_operation kind)
 {

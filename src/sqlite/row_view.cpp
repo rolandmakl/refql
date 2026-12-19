@@ -13,6 +13,12 @@ row_view::row_view(const std::shared_ptr<detail::statement_state>& state)
     , generation_(state->generation)
 { }
 
+bool change_record_source(const row_view& row, refql::detail::record_source& source)
+{
+    // Force stale rows through the normal checked column lookup.
+    return !row.current() || source.changed(row.lifetime_, row.state_->execution);
+}
+
 bool row_view::current() const noexcept
 {
     // Check lifetime before dereferencing the thread-confined statement.

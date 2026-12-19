@@ -871,6 +871,43 @@ view escapes before successful completion. Defer inline storage because
 its cost depends heavily on the largest variant and outer vector growth.
 See the [C1 measurements](DYNAMIC_PROJECTION_PERFORMANCE.md#implemented-apis).
 
+## D045 — Correlating bulk insert keys
+
+Accepted for B1. Return persisted keys in input order and keep the input
+unchanged. A contiguous range lets the writer borrow values, revisit
+supplied keys and split the work without copying entities. The full key
+vector is the only result storage proportional to input size.
+
+A multi-row RETURNING result may arrive in a different order. For keys
+with value equality and swap support, check each input against the next
+returned key and search the remaining group on a mismatch. A group has
+at most 128 rows, further limited by backend parameter capacity. The
+bounded search avoids a hash or ordering requirement for domain keys.
+Missing or mismatched keys fail the call.
+
+For generated or unmatchable keys, use a single execution per input.
+This preserves association even for identical payloads. Guessing from
+sequence values or relying on row order would make the API unreliable.
+A fixed-size prepared operation owns at most two statement shapes.
+The application controls rollback after partial execution or key errors.
+See the [public contract](CRUD.md#bulk-inserts).
+
+## D046 — Source-aware raw record decoding
+
+Accepted for C2. D040 limits layout reuse to one execution. Raw SQL
+callers can alternate statements or results in a single loop, so the
+[public decoder](MAPPING.md#reusing-a-raw-record-decoder) checks the source
+before reusing its layout. Weak ownership identity survives wrapper moves
+and distinguishes allocator address reuse without extending native resource
+lifetimes. SQLite tracks resets separately from per-row generations because
+a new execution may recompile the same statement with a different layout.
+PostgreSQL buffered rows share one result owner.
+
+The internal per-execution decoder remains in place for managed queries,
+including streams where individual PostgreSQL rows have distinct owners.
+Backends without a raw source identity use their standalone row mapper.
+Rebuild the SQLite driver and mapping consumers together.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

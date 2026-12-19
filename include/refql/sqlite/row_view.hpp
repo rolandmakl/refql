@@ -1,6 +1,7 @@
 #pragma once
 
 #include <refql/error.hpp>
+#include <refql/detail/record_source.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,7 @@ private:
     std::uint64_t generation_;
 
     friend class statement;
+    friend bool change_record_source(const row_view&, refql::detail::record_source&);
 
     explicit row_view(const std::shared_ptr<detail::statement_state>&);
 

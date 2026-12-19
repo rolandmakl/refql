@@ -1,6 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <ranges>
+#include <span>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -48,12 +51,12 @@ auto key_writer(const K& key)
 // The backend receives values in persisted order. An update always ends
 // with its lookup key, independently of the member's declaration position.
 template<bool Update, crud_entity T>
-auto record_writer(const T& object)
+auto record_writer(const T& object, int first = 1)
 {
-    return [&object](auto& writer) -> result<void> {
+    return [&object, first](auto& writer) -> result<void> {
         using descriptor = entity_descriptor<T>;
         constexpr bool skip_key = Update || descriptor::columns[descriptor::key_index].generated;
-        int parameter = 1;
+        int parameter = first;
         result<void> status;
         template for (constexpr auto field : descriptor::members) {
             if constexpr (!skip_key || field != key_member<T>) {
@@ -90,6 +93,127 @@ template<crud_entity T, class DB>
     if (!key)
         return std::unexpected(error{-1, -1, "backend returned no key", "insert"});
     return std::move(*key);
+}
+
+template<crud_entity T>
+using inserted_keys = std::vector<key_type_t<T>>;
+
+template<crud_entity T>
+constexpr bool match_keys = !entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated
+    && std::equality_comparable<key_type_t<T>> && std::swappable<key_type_t<T>>;
+
+template<crud_entity T>
+std::size_t group_size(auto& db, table_metadata table, std::size_t count)
+{
+    // One result per statement is the only unambiguous correlation for
+    // generated keys or keys whose values cannot be compared.
+    constexpr std::size_t maximum = match_keys<T> ? 128 : 1;
+    return std::min({count, maximum, bulk_insert_limit(db, table)});
+}
+
+inline auto bulk_error(const char* message)
+{
+    return std::unexpected(error{-1, -1, message, "insert_many"});
+}
+
+template<crud_entity T>
+result<void> insert_group(auto& target, table_metadata table, std::span<const T> input,
+                          inserted_keys<T>& keys)
+{
+    const auto start = keys.size();
+    auto write = [&](auto& writer) -> result<void> {
+        int first = 1;
+        for (const auto& object : input) {
+            if (auto bound = record_writer<false>(object, first)(writer); !bound)
+                return bound;
+            first += static_cast<int>(table.columns.size());
+        }
+        return {};
+    };
+    auto read = [&](const auto& row) -> result<void> {
+        if (keys.size() - start == input.size())
+            return bulk_error("too many returned keys");
+        auto key = read_value<key_type_t<T>>(row, 0);
+        if (!key)
+            return std::unexpected(std::move(key.error()));
+        keys.push_back(std::move(*key));
+        return {};
+    };
+    if (auto status = execute_bulk_insert(target, {table, input.size(), write, read}); !status)
+        return status;
+    if (keys.size() - start != input.size())
+        return bulk_error("missing returned keys");
+
+    // RETURNING order is unspecified. Check the usual case in linear time,
+    // searching only the unmatched part of this bounded group on a mismatch.
+    if constexpr (match_keys<T>) {
+        for (std::size_t i = 0; i < input.size(); ++i) {
+            const auto& expected = input[i].[:key_member<T>:];
+            auto current = keys.begin() + start + i;
+            auto found = std::find(current, keys.end(), expected);
+            if (found == keys.end())
+                return bulk_error("returned key does not match a supplied key");
+            if (current != found)
+                std::iter_swap(current, found);
+        }
+    }
+    return {};
+}
+
+template<crud_entity T, class Handle>
+class prepared_bulk
+{
+    Handle full_;
+    std::optional<Handle> tail_;
+    table_metadata table_;
+    std::size_t count_;
+    std::size_t width_;
+
+public:
+    prepared_bulk(Handle&& full, std::optional<Handle>&& tail, table_metadata table,
+                  std::size_t count, std::size_t width)
+        : full_(std::move(full)), tail_(std::move(tail)), table_(table), count_(count), width_(width) {}
+
+    prepared_bulk(const prepared_bulk&) = delete;
+    prepared_bulk& operator=(const prepared_bulk&) = delete;
+    prepared_bulk(prepared_bulk&&) = default;
+    prepared_bulk& operator=(prepared_bulk&&) = delete;
+
+    [[nodiscard]] result<inserted_keys<T>> execute(std::span<const T> input)
+    {
+        if (input.size() != count_)
+            return bulk_error("input size differs from prepared count");
+        inserted_keys<T> keys;
+        keys.reserve(count_);
+        while (!input.empty()) {
+            auto group = input.first(std::min(width_, input.size()));
+            auto& handle = group.size() == width_ ? full_ : *tail_;
+            if (auto status = insert_group<T>(handle, table_, group, keys); !status)
+                return std::unexpected(std::move(status.error()));
+            input = input.subspan(group.size());
+        }
+        return keys;
+    }
+};
+
+template<crud_entity T>
+auto prepare_groups(auto& db, table_metadata table, std::size_t count, std::size_t width)
+{
+    using handle = typename decltype(prepare_bulk_insert(db, table, width))::value_type;
+    using output = result<prepared_bulk<T, handle>>;
+    if (!width)
+        return output(bulk_error("expected a positive count within the backend parameter limit"));
+    auto full = prepare_bulk_insert(db, table, width);
+    if (!full)
+        return output(std::unexpected(std::move(full.error())));
+    std::optional<handle> tail;
+    if (auto remaining = count % width) {
+        auto stmt = prepare_bulk_insert(db, table, remaining);
+        if (!stmt)
+            return output(std::unexpected(std::move(stmt.error())));
+        tail.emplace(std::move(*stmt));
+    }
+    return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
 }
 
 template<crud_entity T, class DB, class K>
@@ -201,6 +325,47 @@ template<crud_entity T, class DB>
 [[nodiscard]] result<key_type_t<T>> insert(DB& db, const T& object)
 {
     return detail::insert_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
+}
+
+/// Insert a contiguous range and return persisted keys in input order.
+/// No implicit transaction. Earlier groups may have succeeded on failure.
+template<class DB, std::ranges::contiguous_range R>
+    requires std::ranges::sized_range<R> && crud_entity<std::ranges::range_value_t<R>>
+[[nodiscard]] auto insert_many(DB& db, R&& objects)
+    -> result<detail::inserted_keys<std::ranges::range_value_t<R>>>
+{
+    using T = std::ranges::range_value_t<R>;
+    std::span<const T> input(objects);
+    detail::inserted_keys<T> keys;
+    if (input.empty())
+        return keys;
+    table_metadata table = describe_table(db, std::type_identity<T>{});
+    const auto width = detail::group_size<T>(db, table, input.size());
+    if (!width)
+        return detail::bulk_error("no row fits the backend parameter limit");
+    if (input.size() / width >= 2) {
+        auto prepared = detail::prepare_groups<T>(db, table, input.size(), width);
+        if (!prepared)
+            return std::unexpected(std::move(prepared.error()));
+        return prepared->execute(input);
+    }
+    // Avoid server-side preparation when each statement runs only once.
+    keys.reserve(input.size());
+    while (!input.empty()) {
+        auto group = input.first(std::min(width, input.size()));
+        if (auto status = detail::insert_group<T>(db, table, group, keys); !status)
+            return std::unexpected(std::move(status.error()));
+        input = input.subspan(group.size());
+    }
+    return keys;
+}
+
+/// Prepare for repeated executions with exactly count entities.
+template<crud_entity T, class DB>
+[[nodiscard]] auto prepare_insert_many(DB& db, std::size_t count)
+{
+    table_metadata table = describe_table(db, std::type_identity<T>{});
+    return detail::prepare_groups<T>(db, table, count, detail::group_size<T>(db, table, count));
 }
 
 /// Load one owning record by key. An empty optional means no match. A failed result carries an error.

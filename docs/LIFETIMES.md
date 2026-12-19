@@ -13,6 +13,8 @@ blocking I/O.
 | Transaction guard | Move-constructible. Commit or roll back explicitly. Destruction attempts rollback. |
 | SQLite statement | Owns a prepared statement. Reset before reuse, clear retained bindings when necessary. |
 | SQLite row view | Borrowed until the next step, reset, finalization or statement destruction. |
+| Raw record decoder | Copyable. Tracks one layout through a weak source reference. Each decoded record owns its values. |
+| Prepared bulk insert | Move-constructible. Retains the session and at most two statements. Only the synchronous call borrows input. The output owns the keys. |
 | Prepared CRUD operation | Move-constructible. Retains the backend session and statement. Only execution borrows each input object or key. |
 | PostgreSQL prepared statement | Owns a named server statement and retains its session. |
 | PostgreSQL parameter list | Owns encoded values and typed NULLs. Can be cleared after execution returns. |

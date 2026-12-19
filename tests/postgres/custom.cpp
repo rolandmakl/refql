@@ -28,6 +28,11 @@ struct item
     token code;
 };
 
+struct custom_key
+{
+    [[=refql::primary_key{}]] token key;
+};
+
 struct duplicate
 {
     int id;
@@ -64,4 +69,20 @@ int main()
     refql::postgres::parameter_list writer;
     CHECK(!refql::postgres::bind_record(writer, item{3, {std::string("a\0b", 3)}}));
     CHECK(writer.size() == 0);
+
+    auto batch = require(refql::prepare_insert_many<item>(db, 2));
+    item data[] = {{3, {"ok"}}, {4, {std::string("a\0b", 3)}}};
+    auto failed = batch.execute(data);
+    CHECK(!failed && failed.error().message.contains("code"));
+    CHECK(!require(refql::find<item>(db, 3)));
+    data[1].code.text = "valid";
+    CHECK(require(batch.execute(data)) == std::vector<int>({3, 4}));
+
+    require(refql::create_table<custom_key>(db));
+    custom_key keys[] = {{{"b"}}, {{"a"}}};
+    auto result = require(refql::insert_many(db, keys));
+    CHECK(result.size() == 2 && result[0].text == "b" && result[1].text == "a");
+    keys[0].key.text.clear();
+    auto invalid_key = refql::insert_many(db, std::span(keys).first(1));
+    CHECK(!invalid_key && invalid_key.error().message.contains("empty token"));
 }

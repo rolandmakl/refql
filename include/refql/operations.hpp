@@ -46,6 +46,17 @@ struct insert_request
     operation_callback<const Reader> read_key;
 };
 
+// One bounded group per request. The writer binds the entire group and
+// the backend delivers every persisted key through read_key.
+template<class Writer, class Reader>
+struct bulk_insert_request
+{
+    table_metadata table;
+    std::size_t count;
+    operation_callback<Writer> write;
+    operation_callback<const Reader> read_key;
+};
+
 template<class Writer, class Reader>
 struct find_request
 {

@@ -17,3 +17,8 @@ add_executable(sqlite_shared_crud shared_crud.cpp)
 target_link_libraries(sqlite_shared_crud PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_shared_crud PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.shared_crud COMMAND sqlite_shared_crud)
+
+add_executable(sqlite_bulk bulk.cpp)
+target_link_libraries(sqlite_bulk PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_bulk PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.bulk COMMAND sqlite_bulk)

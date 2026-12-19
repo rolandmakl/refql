@@ -292,6 +292,23 @@ S3 (caching the column count) is deferred based on the
 The [runtime projection guide](docs/DYNAMIC_PROJECTIONS.md) describes the
 ownership choices. Runtime grouping keys keep their existing owning rows.
 
+## B1 — Bulk inserts
+
+| Increment | Status and deliverable |
+|---|---|
+| B1a | Complete. Bound multi-row inserts with checked supplied keys in input order |
+| B1b | Complete. Generated keys use one statement execution per input for reliable association |
+| B1c | Complete. Move-only prepared bulk operations for a fixed input count |
+
+See the [bulk insert contract](docs/CRUD.md#bulk-inserts) and
+[shared tests](tests/shared/bulk.hpp). Transactions remain explicit.
+
+## C2 — Reusable raw record decoder
+
+Complete. [Raw decoding](docs/MAPPING.md#reusing-a-raw-record-decoder)
+retains one checked column layout and automatically resolves it again on a
+new SQLite execution or PostgreSQL result. See the [B1 and C2 benchmarks](docs/BULK_AND_DECODING.md).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -329,3 +346,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2 — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |
 | C1 — Dynamic projections | C1a and C1b complete. C1c deferred ([measurements](docs/DYNAMIC_PROJECTION_PERFORMANCE.md)) |
+| B1 — Bulk inserts | Complete ([measurements](docs/BULK_AND_DECODING.md)) |
+| C2 — Raw record decoder | Complete ([tests](tests/shared/decoder.hpp)) |

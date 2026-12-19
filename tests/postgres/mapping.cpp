@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "../shared/mapping.hpp"
+#include "../shared/decoder.hpp"
 
 using namespace refql::postgres;
 using test::require;
@@ -18,4 +19,9 @@ int main()
         auto data = require(db.execute(sql));
         CHECK(!read_record<contract::entry>(require(data.row(0))));
     }
+    contract::check_decoding([&](auto sql, auto run) {
+        auto rows = require(db.execute(sql));
+        int index = 0;
+        return run([&] { return require(rows.row(index++)); });
+    });
 }

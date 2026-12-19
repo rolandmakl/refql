@@ -163,6 +163,16 @@ record, and list returns owning records. Update and erase report the direct
 row count. SQLite binds the key last on update and steps INSERT RETURNING
 through completion. Transaction boundaries remain explicit.
 
+[Bulk inserts](docs/CRUD.md#bulk-inserts) use the same reflected member
+writer with a starting parameter index. The common layer splits the input
+into bounded groups and matches returned keys to input order. ADL supplies
+the backend limit, statement preparation and execution.
+
+The [raw record decoder](include/refql/record_decoder.hpp) tracks one
+source through a weak owner and execution number. It reuses checked column
+positions while that source remains current. Managed queries already scope
+their internal decoder to one execution.
+
 
 ### 7.1 Static metadata, runtime values and dynamic query structure
 

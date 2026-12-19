@@ -1,6 +1,6 @@
 #pragma once
 
-#include <refql/detail/mapping.hpp>
+#include <refql/record_decoder.hpp>
 #include <refql/postgres/codec.hpp>
 
 namespace refql::postgres {

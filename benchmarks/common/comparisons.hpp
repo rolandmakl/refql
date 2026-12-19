@@ -56,7 +56,7 @@ T decode_driver(const auto& row)
 
 // The same owning vector and input parameter on each path. The wide shape
 // repeats a column under distinct names to isolate per-column decoding.
-template<class T>
+template<class T, bool ReuseLayout = false>
 void scan(benchmark::State& state, db_type& db, strategy mode, int size)
 {
     std::string columns = "id, team, label";
@@ -70,10 +70,15 @@ void scan(benchmark::State& state, db_type& db, strategy mode, int size)
         if (stmt.native) {
             stmt.native->execute({nullptr, size}, [&](native_row row) { rows.push_back(decode_native<T>(row)); });
         } else if (stmt.driver) {
-            stmt.driver->execute([&](auto& writer) { take(bind_value(writer, 1, size)); },
-                [&](const auto& row) {
+            auto bind = [&](auto& writer) { take(bind_value(writer, 1, size)); };
+            if constexpr (ReuseLayout) {
+                refql::record_decoder<T> decoder;
+                stmt.driver->execute(bind, [&](const auto& row) { rows.push_back(take(decoder.decode(row))); });
+            } else {
+                stmt.driver->execute(bind, [&](const auto& row) {
                     rows.push_back(mode.level == layer::mapping ? take(read_record<T>(row)) : decode_driver<T>(row));
                 });
+            }
         } else if constexpr (std::same_as<T, entry>) {
             rows = take(refql::execute(db, query));
         }
@@ -238,6 +243,34 @@ inline void mutate(benchmark::State& state, db_type& db, strategy mode, change o
     state.SetItemsProcessed(state.iterations() * size);
 }
 
+inline void bulk(benchmark::State& state, db_type& db, int size, bool reuse)
+{
+    auto handle = prepare_if(reuse, [&] { return refql::prepare_insert_many<given>(db, size); });
+    std::vector<given> data;
+    data.reserve(size);
+    for (int i = 1; i <= size; ++i)
+        data.push_back({payload, i});
+
+    for (auto _ : state) {
+        {
+            auto tx = take(db.begin_transaction());
+            auto keys = take(handle ? handle->execute(data) : refql::insert_many(db, data));
+            check(int(keys.size()) == size);
+            for (int i = 0; i < size; ++i)
+                check(keys[i] == data[i].id);
+            take(tx.commit());
+        }
+        state.PauseTiming();
+        auto rows = take(refql::list<given>(db));
+        check(int(rows.size()) == size);
+        for (const auto& row : rows)
+            check(row.id > 0 && row.id <= size && row.label == payload);
+        take(db.execute("DELETE FROM " + table("write")));
+        state.ResumeTiming();
+    }
+    state.SetItemsProcessed(state.iterations() * size);
+}
+
 inline void comparisons(db_type& db)
 {
     using benchmark::RegisterBenchmark;
@@ -277,6 +310,17 @@ inline void comparisons(db_type& db)
     }
     add({layer::api, false, "api/once"});
     add({layer::api, true, "api/reuse"});
+    for (int n : {100, 1000, 10000}) {
+        for (bool reuse : {false, true}) {
+            auto name = std::string(reuse ? "bulk/reuse/" : "bulk/once/") + std::to_string(n);
+            RegisterBenchmark(name, bulk, std::ref(db), n, reuse)->UseRealTime()->Iterations(n == 100 ? 3 : 1);
+        }
+    }
+    strategy mapped{layer::mapping, true, "decoder/reuse"};
+    for (int n : {100, 1000, cardinality})
+        RegisterBenchmark("scan/decoder/reuse/" + std::to_string(n), scan<entry, true>, std::ref(db), mapped, n)
+            ->UseRealTime();
+    RegisterBenchmark("wide/decoder/reuse", scan<wide, true>, std::ref(db), mapped, 1000)->UseRealTime();
 }
 
 } // namespace bench

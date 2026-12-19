@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include <refql/error.hpp>
+#include <refql/detail/record_source.hpp>
 #include <refql/refql.hpp>
 
 struct pg_conn;
@@ -28,6 +29,10 @@ class row_view
     int columns_;
     int row_;
     friend class result_buffer;
+    friend bool change_record_source(const row_view& row, refql::detail::record_source& source)
+    {
+        return source.changed(row.lifetime_);
+    }
     row_view(const std::shared_ptr<pg_result>& owner, const unsigned* binary_types, int columns, int row)
         : lifetime_(owner), data_(owner.get()), binary_types_(binary_types), columns_(columns), row_(row) {}
     bool valid_column(int index) const noexcept;

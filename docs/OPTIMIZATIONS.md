@@ -90,6 +90,9 @@ database parser.
 
 ## Follow-up and remaining options
 
+[B1 and C2](BULK_AND_DECODING.md) add bounded multi-row inserts and
+execution-aware column lookup for raw SQL loops.
+
 The [SQLite materialization review](SQLITE_MATERIALIZATION.md) covers
 S1–S2 and the cost of statement stepping after these changes.
 

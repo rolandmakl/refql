@@ -79,6 +79,22 @@ and reuse an execution-local column map. Other readers continue to use
 `read_record<T>(row)`. Rebuild compiled backends and consumers together
 after the request and row-view layout changes.
 
+### Bulk inserts and raw decoding
+
+For [bulk inserts](CRUD.md#bulk-inserts), ADL finds `bulk_insert_limit`
+for the maximum group size, `prepare_bulk_insert` for one statement shape
+and `execute_bulk_insert` on either a connection or a prepared handle.
+Each synchronous `bulk_insert_request` describes one group. Call its
+writer once, then its key reader once for every returned row. The common
+layer checks the count and restores input order for supplied keys.
+
+A raw [record decoder](MAPPING.md#reusing-a-raw-record-decoder) can span
+executions. Backends opt into layout reuse by providing both
+`read_mapped_record` and `change_record_source(row, source)`. The latter
+updates a weak owner and optional execution number, reporting whether
+the layout needs to be resolved again. Other backends fall back to
+`read_record` for each call.
+
 ## Request contract
 
 [CRUD requests](../include/refql/operations.hpp) contain a copy of

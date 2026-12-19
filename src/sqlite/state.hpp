@@ -46,6 +46,7 @@ struct statement_state
     int reset() noexcept
     {
         ++generation;
+        ++execution;
         status = phase::ready;
         return sqlite3_reset(stmt);
     }
@@ -56,6 +57,7 @@ struct statement_state
     sqlite3_stmt* stmt = nullptr;
     phase status = phase::ready;
     std::uint64_t generation = 0;
+    std::uint64_t execution = 0;
 };
 
 std::unexpected<error> failure(int code, const char* operation, const char* message);

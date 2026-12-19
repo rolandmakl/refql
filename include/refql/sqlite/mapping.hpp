@@ -4,7 +4,7 @@
 #include <array>
 #include <string>
 #include <utility>
-#include <refql/detail/mapping.hpp>
+#include <refql/record_decoder.hpp>
 #include <refql/sqlite/codec.hpp>
 
 namespace refql::sqlite {

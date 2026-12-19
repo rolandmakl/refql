@@ -2,7 +2,7 @@
 
 Link `refql::sqlite_mapping` to opt into GCC 16.2's C++26 reflection support.
 This target also links the C++23 [SQLite driver](SQLITE.md). The example
-uses hand-written SQL. See [M4 schemas](SCHEMA.md) for generated DDL. CRUD generation is a later milestone.
+uses hand-written SQL. See [M4 schemas](SCHEMA.md) for generated DDL. See [CRUD](CRUD.md) for automatic operations.
 
 ```cmake
 add_subdirectory(refql)
@@ -91,6 +91,45 @@ int main()
   partial record is discarded. Field errors retain their native codes and
   operation, and prefix the message with the member name. Decoded values own
   their storage and outlive the row and connection.
+
+## Reusing a raw record decoder
+
+Use `refql::record_decoder<T>` from `<refql/record_decoder.hpp>` for loops
+over raw SQLite or PostgreSQL results. The backend mapping headers include
+it. This function consumes an already prepared and bound SQLite query.
+
+```cpp
+refql::result<std::vector<person>> read_people(refql::sqlite::statement& stmt)
+{
+    refql::record_decoder<person> decoder;
+    std::vector<person> people;
+    for (;;) {
+        auto row = stmt.step();
+        if (!row)
+            return std::unexpected(std::move(row.error()));
+        if (!*row)
+            return people;
+        auto value = decoder.decode(**row);
+        if (!value)
+            return std::unexpected(std::move(value.error()));
+        people.push_back(std::move(*value));
+    }
+}
+```
+
+For PostgreSQL, pass a checked row from `result_buffer::row(i)` to the
+same decoder and reserve the output vector using `row_count()`.
+The first successful layout match caches the indexes. Switching statements,
+resetting an SQLite statement or switching PostgreSQL results invalidates
+the cached layout automatically. Reordered columns are resolved afresh.
+Column type, NULL, lifetime and conversion checks still run on each row.
+Empty results require no decoding.
+
+The decoder is a copyable, movable value holding a fixed-size layout and
+a weak reference to its last source. Copies have independent caches. It
+keeps no row or database resource alive. Serialize access to each instance.
+Lists and mapped queries already reuse their layout internally.
+See the [measurements](BULK_AND_DECODING.md) and [tests](../tests/shared/decoder.hpp).
 
 ## Reflection without SQLite
 

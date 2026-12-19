@@ -1,5 +1,6 @@
 // Include the generic definitions before declaring any backend operations.
 #include <refql/crud.hpp>
+#include <refql/record_decoder.hpp>
 #include "memory.hpp"
 
 namespace memory {
@@ -24,6 +25,51 @@ refql::result<T> read_record(const reader& in)
     return T{in.key, in.text};
 }
 
+// This backend delivers supplied keys in reverse order. No SQL or native
+// column layout is involved.
+struct bulk
+{
+    enum response { reverse, wrong, extra, missing } mode = reverse;
+};
+
+struct sink { std::vector<std::int64_t> keys; };
+
+template<class T>
+refql::table_metadata describe_table(bulk&, std::type_identity<T>)
+{
+    return refql::entity_descriptor<T>::metadata;
+}
+
+std::size_t bulk_insert_limit(bulk&, refql::table_metadata) { return 3; }
+refql::result<bulk> prepare_bulk_insert(bulk& db, refql::table_metadata, std::size_t) { return db; }
+
+refql::result<void> bind_value(sink& out, int index, std::int64_t key)
+{
+    if (index != int(out.keys.size()) + 1)
+        return std::unexpected(refql::error{1, 1, "unexpected position", "bind"});
+    out.keys.push_back(key);
+    return {};
+}
+
+refql::result<void> execute_bulk_insert(bulk& db, refql::bulk_insert_request<sink, reader> request)
+{
+    sink out;
+    if (auto result = request.write(out); !result)
+        return result;
+    if (out.keys.size() != request.count)
+        return std::unexpected(refql::error{1, 1, "unexpected count", "insert"});
+    if (db.mode == bulk::wrong)
+        out.keys.front() = -1;
+    if (db.mode == bulk::extra)
+        out.keys.push_back(-1);
+    if (db.mode == bulk::missing)
+        out.keys.pop_back();
+    for (auto key : std::views::reverse(out.keys))
+        if (auto status = request.read_key({key, ""}); !status)
+            return status;
+    return {};
+}
+
 } // namespace memory
 
 struct [[=refql::table{"notes"}]] note
@@ -32,8 +78,25 @@ struct [[=refql::table{"notes"}]] note
     [[=refql::column{"body"}]] std::string text;
 };
 
+struct supplied
+{
+    [[=refql::primary_key{}]] std::int64_t key;
+};
+
 int main()
 {
+    memory::bulk backend;
+    const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
+    if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
+        return 2;
+    for (auto mode : {memory::bulk::wrong, memory::bulk::extra, memory::bulk::missing}) {
+        backend.mode = mode;
+        if (refql::insert_many(backend, inputs))
+            return 3;
+    }
+    refql::record_decoder<note> decoder;
+    if (decoder.decode(memory::reader{3, "raw"}).value().text != "raw")
+        return 4;
     memory::connection db;
     if (refql::insert(db, note{42, "hello"}).value() != 1)
         return 1;

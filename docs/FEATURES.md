@@ -20,6 +20,7 @@ CMake discovery from versions actually tested.
 | Single-column foreign keys | Enabled on open | Enforced by server under ordinary session settings |
 | Schema validation | Metadata and PRAGMAs, compatible affinity rules | Catalogs, matching physical types in both modes |
 | Stored foreign-key scan | `sqlite::check_foreign_keys` | No refql scan |
+| [Bulk inserts](CRUD.md#bulk-inserts) and [raw record decoder](MAPPING.md#reusing-a-raw-record-decoder) | Yes | Yes |
 | CRUD, mapping and custom codecs | Yes | Yes |
 | Typed and dynamic predicates, ordering, IN and paging | Yes | Yes |
 | Scalar, tuple, named and runtime projections | Yes | Yes |

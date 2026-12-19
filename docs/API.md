@@ -13,6 +13,7 @@ All I/O is explicit and synchronous.
 | `<refql/reflection/entity.hpp>` | `entity_descriptor<T>` and `visit_columns` describe persisted fields in declaration order |
 | `bind_record(writer, object)` | Bind persisted members to an SQLite statement or PostgreSQL parameter list |
 | `read_record<T>(row)` | Decode the complete persisted column set by exact name, independent of order |
+| [`refql::record_decoder<T>`](MAPPING.md#reusing-a-raw-record-decoder) | `decoder.decode(row)` returns an owning record and reuses the layout within a raw result |
 | `refql::create_table<T>(db)` | Create the table and annotated indexes. The caller chooses transaction boundaries |
 | `refql::validate_table<T>(db, mode)` | Return a checked schema report. The default mode is exact |
 | `refql::validate_schema<A, B>(db, mode)` | Inspect only the listed tables and collect drift in order |
@@ -34,6 +35,7 @@ success values inside [refql::result](ERRORS.md).
 | Operation | Success value |
 |---|---|
 | `refql::insert(db, object)` | Returned key. Generated key members are omitted and the argument stays unchanged |
+| [`refql::insert_many(db, objects)`](CRUD.md#bulk-inserts) | Vector of persisted keys in input order. `prepare_insert_many<T>(db, count)` prepares for repeated batches of exactly that size |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
