@@ -12,24 +12,8 @@ std::string key_name(table_metadata table)
     return quote_identifier(table.columns[table.key_index].name);
 }
 
-result<result_buffer> execute(connection& db, const std::string& sql, operation_callback<parameter_list> write)
+std::string insert_sql(table_metadata table)
 {
-    parameter_list params;
-    if (auto status = write(params); !status)
-        return std::unexpected(status.error());
-    return db.execute(sql, params);
-}
-
-result<std::int64_t> affected(const result_buffer& data)
-{
-    return data.affected_rows();
-}
-
-} // namespace
-
-result<void> execute_insert(connection& db, insert_request<parameter_list, row_view> request)
-{
-    auto table = request.table;
     std::string sql = "INSERT INTO " + target(table);
     std::string names;
     std::string values;
@@ -48,36 +32,11 @@ result<void> execute_insert(connection& db, insert_request<parameter_list, row_v
         sql += " DEFAULT VALUES";
     else
         sql += " (" + names + ") VALUES (" + values + ")";
-    auto rows = execute(db, sql + " RETURNING " + key_name(table), request.write);
-    if (!rows)
-        return std::unexpected(rows.error());
-    if (rows->row_count() != 1)
-        return detail::failure("insert", "expected one returned key");
-    return detail::read_all(*rows, request.read_key);
+    return sql + " RETURNING " + key_name(table);
 }
 
-result<void> execute_find(connection& db, find_request<parameter_list, row_view> request)
+std::string update_sql(table_metadata table)
 {
-    auto sql = detail::select_sql(request.table) + " WHERE t." + key_name(request.table) + " = $1";
-    auto rows = execute(db, sql, request.write_key);
-    if (!rows)
-        return std::unexpected(rows.error());
-    if (rows->row_count() > 1)
-        return detail::failure("find", "multiple rows for a single key");
-    return detail::read_all(*rows, request.read);
-}
-
-result<void> execute_list(connection& db, list_request<row_view> request)
-{
-    auto rows = db.execute(detail::select_sql(request.table));
-    if (!rows)
-        return std::unexpected(rows.error());
-    return detail::read_all(*rows, request.read);
-}
-
-result<std::int64_t> execute_update(connection& db, update_request<parameter_list> request)
-{
-    auto table = request.table;
     std::string sql = "UPDATE " + target(table) + " SET ";
     int slot = 0;
     for (const auto& column : table.columns) {
@@ -88,13 +47,141 @@ result<std::int64_t> execute_update(connection& db, update_request<parameter_lis
         sql += quote_identifier(column.name) + " = $" + std::to_string(++slot);
     }
     sql += " WHERE " + key_name(table) + " = $" + std::to_string(++slot);
-    return execute(db, sql, request.write).and_then(affected);
+    return sql;
+}
+
+std::string crud_sql(table_metadata table, crud_operation kind)
+{
+    switch (kind) {
+    case crud_operation::insert: return insert_sql(table);
+    case crud_operation::find: return detail::select_sql(table) + " WHERE t." + key_name(table) + " = $1";
+    case crud_operation::list: return detail::select_sql(table);
+    case crud_operation::update: return update_sql(table);
+    case crud_operation::erase: return "DELETE FROM " + target(table) + " WHERE " + key_name(table) + " = $1";
+    }
+    return {};
+}
+
+result<result_buffer> submit(connection& db, table_metadata table, crud_operation kind,
+                             const parameter_list& params)
+{
+    return db.execute(crud_sql(table, kind), params);
+}
+
+result<result_buffer> submit(prepared_statement& stmt, table_metadata, crud_operation,
+                             const parameter_list& params)
+{
+    return stmt.execute(params);
+}
+
+result<result_buffer> execute(auto& target, table_metadata table, crud_operation kind,
+                              operation_callback<parameter_list> write)
+{
+    parameter_list params;
+    if (kind == crud_operation::insert)
+        params.reserve(table.columns.size() - table.columns[table.key_index].generated);
+    else if (kind == crud_operation::update)
+        params.reserve(table.columns.size());
+    if (auto status = write(params); !status)
+        return std::unexpected(std::move(status.error()));
+    return submit(target, table, kind, params);
+}
+
+result<void> run(auto& db, insert_request<parameter_list, row_view> request)
+{
+    auto rows = execute(db, request.table, crud_operation::insert, request.write);
+    if (!rows)
+        return std::unexpected(std::move(rows.error()));
+    if (rows->row_count() != 1)
+        return detail::failure("insert", "expected one returned key");
+    return detail::read_all(*rows, request.read_key);
+}
+
+result<void> run(auto& db, find_request<parameter_list, row_view> request)
+{
+    auto rows = execute(db, request.table, crud_operation::find, request.write_key);
+    if (!rows)
+        return std::unexpected(std::move(rows.error()));
+    if (rows->row_count() > 1)
+        return detail::failure("find", "multiple rows for a single key");
+    return detail::read_all(*rows, request.read);
+}
+
+result<void> run(auto& db, list_request<row_view> request)
+{
+    auto rows = submit(db, request.table, crud_operation::list, {});
+    if (!rows)
+        return std::unexpected(std::move(rows.error()));
+    return detail::read_all(*rows, request.read, request.reserve);
+}
+
+result<std::int64_t> run(auto& db, update_request<parameter_list> request)
+{
+    return execute(db, request.table, crud_operation::update, request.write)
+        .and_then(&result_buffer::affected_rows);
+}
+
+result<std::int64_t> run(auto& db, erase_request<parameter_list> request)
+{
+    return execute(db, request.table, crud_operation::erase, request.write_key)
+        .and_then(&result_buffer::affected_rows);
+}
+
+} // namespace
+
+result<prepared_statement> prepare_crud(connection& db, table_metadata table, crud_operation kind)
+{
+    return db.prepare(crud_sql(table, kind));
+}
+
+result<void> execute_insert(connection& db, insert_request<parameter_list, row_view> request)
+{
+    return run(db, request);
+}
+
+result<void> execute_find(connection& db, find_request<parameter_list, row_view> request)
+{
+    return run(db, request);
+}
+
+result<void> execute_list(connection& db, list_request<row_view> request)
+{
+    return run(db, request);
+}
+
+result<std::int64_t> execute_update(connection& db, update_request<parameter_list> request)
+{
+    return run(db, request);
 }
 
 result<std::int64_t> execute_erase(connection& db, erase_request<parameter_list> request)
 {
-    auto sql = "DELETE FROM " + target(request.table) + " WHERE " + key_name(request.table) + " = $1";
-    return execute(db, sql, request.write_key).and_then(affected);
+    return run(db, request);
+}
+
+result<void> execute_insert(prepared_statement& db, insert_request<parameter_list, row_view> request)
+{
+    return run(db, request);
+}
+
+result<void> execute_find(prepared_statement& db, find_request<parameter_list, row_view> request)
+{
+    return run(db, request);
+}
+
+result<void> execute_list(prepared_statement& db, list_request<row_view> request)
+{
+    return run(db, request);
+}
+
+result<std::int64_t> execute_update(prepared_statement& db, update_request<parameter_list> request)
+{
+    return run(db, request);
+}
+
+result<std::int64_t> execute_erase(prepared_statement& db, erase_request<parameter_list> request)
+{
+    return run(db, request);
 }
 
 } // namespace refql::postgres

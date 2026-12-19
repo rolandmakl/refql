@@ -48,8 +48,9 @@ There is no AUTOINCREMENT or guarantee of contiguous values.
 
 ## Operations
 
-All functions live in `refql`. Each call borrows the connection, prepares
-one statement, binds runtime values and executes synchronously. Each
+The one-shot functions in `refql` borrow the connection for one synchronous
+execution. SQLite prepares one statement per call. PostgreSQL sends the
+SQL with its bound parameters. Each
 `result<T>` carries either an owning value or an error. For example, after
 creating the table with `refql::create_table<note>(db)` the caller can use
 
@@ -96,3 +97,43 @@ the row. Use a transaction when the write and successful decoding must
 succeed together.
 
 See [backend dispatch](BACKENDS.md) and the [integration tests](../tests/crud/crud.cpp).
+
+## Preparing an operation for reuse
+
+SQLite and PostgreSQL support explicit preparation for a fixed entity and
+operation. Preparation contacts the database immediately and can fail.
+The returned move-only operation owns its statement and retains the session.
+It can outlive the connection wrapper. Destroy it before explicitly closing
+the connection. Use one operation at a time on its session.
+
+```cpp
+refql::result<void> save_notes(auto& db, std::span<const note> notes)
+{
+    auto insert = refql::prepare_insert<note>(db);
+    if (!insert)
+        return std::unexpected(std::move(insert.error()));
+    for (const note& value : notes) {
+        auto key = insert->execute(value);
+        if (!key)
+            return std::unexpected(std::move(key.error()));
+    }
+    return {};
+}
+```
+
+| Factory | Execute on the successful operation | Same result as |
+|---|---|---|
+| `prepare_insert<T>(db)` | `op.execute(object)` | `insert(db, object)` |
+| `prepare_find<T>(db)` | `op.execute(key)` | `find<T>(db, key)` |
+| `prepare_list<T>(db)` | `op.execute()` | `list<T>(db)` |
+| `prepare_update<T>(db)` | `op.execute(object)` | `update(db, object)` |
+| `prepare_erase<T>(db)` | `op.execute(key)` | `erase<T>(db, key)` |
+
+Each call binds fresh values. SQLite resets the statement and clears
+bindings even after a failed bind, read or step. PostgreSQL checks binary
+parameter types against its named statement. After a server error in a
+transaction, roll back the transaction or recover at an existing savepoint
+before trying another operation. The application controls transactions,
+retries and the lifetime of every prepared operation. Without an explicit
+transaction an earlier successful insert can remain committed after a later
+failure. Prepare again after changing the schema.

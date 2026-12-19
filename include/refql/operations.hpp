@@ -36,6 +36,8 @@ private:
     result<void> (*invoke_)(const void*, Argument&);
 };
 
+enum class crud_operation { insert, find, list, update, erase };
+
 template<class Writer, class Reader>
 struct insert_request
 {
@@ -52,11 +54,35 @@ struct find_request
     operation_callback<const Reader> read;
 };
 
+// An optional, synchronous hint from a buffered backend. Never count rows
+// just to call this. Like operation_callback, the target is borrowed.
+class row_reservation
+{
+    void* target_ = nullptr;
+    void (*reserve_)(void*, std::size_t) = nullptr;
+
+public:
+    row_reservation() = default;
+
+    template<class Container> requires requires(Container& c) { c.reserve(std::size_t{}); }
+    row_reservation(Container& rows) noexcept
+        : target_(std::addressof(rows)), reserve_([](void* target, std::size_t count) {
+            static_cast<Container*>(target)->reserve(count);
+        }) {}
+
+    void operator()(std::size_t count) const
+    {
+        if (reserve_)
+            reserve_(target_, count);
+    }
+};
+
 template<class Reader>
 struct list_request
 {
     table_metadata table;
     operation_callback<const Reader> read;
+    row_reservation reserve{};
 };
 
 template<class Writer>
@@ -87,6 +113,7 @@ struct select_request
     select_description query;
     operation_callback<Writer> write;
     operation_callback<const Reader> read;
+    row_reservation reserve{};
 };
 
 } // namespace refql

@@ -63,7 +63,7 @@ public:
             || std::same_as<Order, typename field_type::ordering>) && ...)
     decltype(auto) order_by(this auto&& self, Order... order)
     {
-        (self.ordering_.push_back(sort(order)), ...);
+        self.ordering_.append_range(std::array{sort(order)...});
         return finish(std::forward<decltype(self)>(self));
     }
 

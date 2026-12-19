@@ -62,6 +62,23 @@ C++17 implementation would otherwise need to register. All runtime operands
 stay ordinary C++ values. Backend selection uses the static connection type.
 The generic interface requires neither a base class nor virtual dispatch.
 
+## Reuse and result layout
+
+The optional ADL hook `prepare_crud(connection, table, kind)` returns
+a backend handle. Common typed wrappers keep that handle and static
+table metadata. Execution selects the same `execute_*` request signatures
+by ADL on the handle. Application objects and callbacks remain local to
+each call. SQLite and PostgreSQL own all SQL generation and native cleanup.
+
+A buffered backend can call `request.reserve(count)` before delivering
+list or eager SELECT rows. The hint borrows its destination and defaults
+to a no-op. PostgreSQL uses the buffered row count. SQLite stepping and
+both streaming paths issue no count query. A backend with a stable column
+layout can implement `read_mapped_record<T>(row, layout)` to initialize
+and reuse an execution-local column map. Other readers continue to use
+`read_record<T>(row)`. Rebuild compiled backends and consumers together
+after the request and row-view layout changes.
+
 ## Request contract
 
 [CRUD requests](../include/refql/operations.hpp) contain a copy of

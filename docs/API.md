@@ -39,6 +39,11 @@ success values inside [refql::result](ERRORS.md).
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
 | `refql::erase<T>(db, key)` | Affected count, including zero |
 
+For repeated operations use [prepared CRUD](CRUD.md#preparing-an-operation-for-reuse).
+The factories `prepare_insert<T>`, `prepare_find<T>`, `prepare_list<T>`,
+`prepare_update<T>` and `prepare_erase<T>` take a connection. Invoke
+`execute` on the successful operation with the same object or key as above.
+
 See the [CRUD guide](CRUD.md) and [complete example](../examples/crud/main.cpp).
 
 ## Queries

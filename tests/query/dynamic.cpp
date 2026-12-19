@@ -1,7 +1,9 @@
 #include <refql/query.hpp>
+#include "../../src/sql/select.hpp"
 #include "../sqlite/check.hpp"
 
 #include <limits>
+#include <memory>
 #include <sstream>
 
 using test::require;
@@ -31,6 +33,61 @@ struct ambiguous
     int id;
     [[=refql::column{"id"}]] int other;
 };
+
+struct resource { std::unique_ptr<int> value; };
+
+template<class R>
+concept accepts_resources = requires(R&& values) {
+    field<^^resource::value>.in(std::forward<R>(values));
+};
+static_assert(accepts_resources<std::vector<std::unique_ptr<int>>>);
+static_assert(!accepts_resources<std::vector<std::unique_ptr<int>>&>);
+static_assert(!accepts_resources<std::span<std::unique_ptr<int>>>);
+
+void owned_ranges()
+{
+    const std::string original(128, 'x');
+    std::vector<std::string> input{original};
+    auto copy = name.in(std::span{input});
+    CHECK(input.front() == original);
+    input.clear();
+    auto verify_copy = [&](auto, const auto& value) {
+        if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, std::string>)
+            CHECK(value == original);
+    };
+    copy.visit(verify_copy);
+
+    std::vector<std::unique_ptr<int>> owners;
+    owners.push_back(std::make_unique<int>(42));
+    auto moved = field<^^resource::value>.in(std::move(owners));
+    int actual = 0;
+    auto verify = [&](auto, const auto& value) { actual = *value; };
+    moved.visit(verify);
+    CHECK(actual == 42);
+}
+
+void rendering()
+{
+    auto render = [](const auto& query, std::size_t& slot) {
+        std::string sql;
+        refql::sql::append_predicate(sql, query.description().predicate, slot, '$',
+            [](auto) { return "x"; });
+        return sql;
+    };
+    auto query = refql::dynamic_select<player>();
+    query.where(!(score.in({1, 2}) || (active == true && score.is_null())));
+    query.where(name.in({}));
+    std::size_t slot = 0;
+    CHECK(render(query, slot) == "((NOT (x IN ($1, $2) OR (x = $3 AND x IS NULL))) AND (1 = 0))");
+    CHECK(slot == 3);
+
+    auto deep = refql::dynamic_select<player>();
+    for (int i = 0; i < 4096; ++i)
+        deep.where(score > i);
+    slot = 0;
+    auto sql = render(deep, slot);
+    CHECK(slot == 4096 && sql.starts_with(std::string(4095, '(')) && sql.ends_with(" AND x > $4096)"));
+}
 
 void resolution()
 {
@@ -200,7 +257,9 @@ void membership(connection& db)
 
 int main()
 {
+    rendering();
     resolution();
+    owned_ranges();
     auto db = require(connection::open(":memory:"));
     require(refql::create_table<player>(db));
     require(db.execute(R"(INSERT INTO "group" VALUES

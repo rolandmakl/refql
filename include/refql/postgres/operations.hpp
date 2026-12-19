@@ -5,6 +5,13 @@
 
 namespace refql::postgres {
 
+[[nodiscard]] result<prepared_statement> prepare_crud(connection&, table_metadata, crud_operation);
+[[nodiscard]] result<void> execute_insert(prepared_statement&, insert_request<parameter_list, row_view>);
+[[nodiscard]] result<void> execute_find(prepared_statement&, find_request<parameter_list, row_view>);
+[[nodiscard]] result<void> execute_list(prepared_statement&, list_request<row_view>);
+[[nodiscard]] result<std::int64_t> execute_update(prepared_statement&, update_request<parameter_list>);
+[[nodiscard]] result<std::int64_t> execute_erase(prepared_statement&, erase_request<parameter_list>);
+
 [[nodiscard]] result<void> execute_insert(connection&, insert_request<parameter_list, row_view>);
 [[nodiscard]] result<void> execute_find(connection&, find_request<parameter_list, row_view>);
 [[nodiscard]] result<void> execute_list(connection&, list_request<row_view>);

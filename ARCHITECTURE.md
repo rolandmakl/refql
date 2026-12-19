@@ -447,4 +447,17 @@ engines share workload definitions and keep their native command paths
 separate. Benchmark, example and documentation dependencies stay outside
 the public target interfaces.
 
+A record decoder can reuse its column layout for one execution of a
+stable result. A buffered backend can announce its exact row count before
+materialization. Row access checks the owner's weak lifetime token before
+using a borrowed address. This relies on serialized access including owner
+destruction. SQLite also checks the statement generation. Field codecs
+continue to validate each value. The SQL backends traverse validated
+postfix descriptions iteratively and append predicates into the final SQL.
+
+[Prepared CRUD](docs/CRUD.md#preparing-an-operation-for-reuse) keeps the
+backend handle in a move-only typed operation. ADL selects preparation
+on a connection and execution on a handle. Reusing the operation is
+explicit and never opens a transaction or populates a global cache.
+
 Make failure context useful without logging parameter values or sensitive application data by default.

@@ -53,7 +53,7 @@ std::unexpected<error> invalid_query(const char* message)
 result<std::string> select_statement(select_description query, std::size_t max_slots)
 {
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
-        return std::unexpected(status.error());
+        return std::unexpected(std::move(status.error()));
     auto expression = [&](projection_term term) {
         if (term.aggregate == aggregate_kind::count_rows)
             return detail::aggregate_sql(term, {});
@@ -62,11 +62,15 @@ result<std::string> select_statement(select_description query, std::size_t max_s
     };
     auto statement = "SELECT " + sql::projection(query, expression) + sql::from(query, detail::target);
     std::size_t slot = 0;
-    if (!query.predicate.empty())
-        statement += " WHERE " + sql::predicate(query.predicate, slot, '?', expression);
+    if (!query.predicate.empty()) {
+        statement += " WHERE ";
+        sql::append_predicate(statement, query.predicate, slot, '?', expression);
+    }
     statement += sql::group_by(query);
-    if (!query.having.empty())
-        statement += " HAVING " + sql::predicate(query.having, slot, '?', expression);
+    if (!query.having.empty()) {
+        statement += " HAVING ";
+        sql::append_predicate(statement, query.having, slot, '?', expression);
+    }
     bool first = true;
     for (const auto& sort : query.ordering) {
         statement += first ? " ORDER BY " : ", ";

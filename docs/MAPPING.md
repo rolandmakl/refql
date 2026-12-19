@@ -80,10 +80,12 @@ int main()
   unknown names fail before any values are read. Use `AS` for renamed columns
   or expressions. Even optional members require a column. Only SQL NULL
   represents an absent value.
-- Resolution happens on each current row. A fixed-size array maps fields to
-  column indices with a linear name search per column. There is no global
-  cache. An empty query has no row to validate. Check for exhaustion via
-  `step()` independently of decoding.
+- Standalone `read_record` validates the current row on every call. SQLite
+  and PostgreSQL lists, full-record and named SELECTs and inspection loops
+  resolve a fixed-size index array on their first row and reuse it for that
+  execution only. Names in declaration order match directly. A reordered
+  column falls back to a name search. Empty results skip resolution.
+  Each value still goes through its codec on every row.
 - Reads default-construct a record and move-assign its fields. Each field uses
   its [codec](CODECS.md), including custom specializations. On failure the
   partial record is discarded. Field errors retain their native codes and

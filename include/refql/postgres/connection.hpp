@@ -22,11 +22,17 @@ namespace detail { struct connection_state; struct arguments; }
 /// Borrows a row from its result buffer. Column numbers start at zero.
 class row_view
 {
-    std::weak_ptr<pg_result> owner_;
+    std::weak_ptr<pg_result> lifetime_;
+    pg_result* data_;
+    const unsigned* binary_types_;
+    int columns_;
     int row_;
     friend class result_buffer;
-    row_view(const std::shared_ptr<pg_result>& owner, int row) : owner_(owner), row_(row) {}
-    result<pg_result*> checked(int index) const;
+    row_view(const std::shared_ptr<pg_result>& owner, const unsigned* binary_types, int columns, int row)
+        : lifetime_(owner), data_(owner.get()), binary_types_(binary_types), columns_(columns), row_(row) {}
+    bool valid_column(int index) const noexcept;
+    template<class Value>
+    result<Value> read_binary(int index, unsigned type) const;
 
 public:
     [[nodiscard]] result<int> column_count() const;
@@ -35,15 +41,18 @@ public:
     [[nodiscard]] result<bool> is_null(int index) const;
     // Borrowed binary bytes. Check the PostgreSQL type before decoding.
     [[nodiscard]] result<std::string_view> value(int index, unsigned type) const;
+    [[nodiscard]] result<std::optional<std::string_view>> nullable_value(int index, unsigned type) const;
 };
 
 /// Owns a complete binary result independently of the connection. Moving transfers ownership.
 class result_buffer
 {
     std::shared_ptr<pg_result> data_;
+    std::unique_ptr<unsigned[]> binary_types_;
     friend struct detail::connection_state;
     friend class cursor;
     explicit result_buffer(pg_result* data);
+    void cache_binary_types();
 
 public:
     REFQL_COPY_PROTECTOR(result_buffer);
@@ -73,6 +82,7 @@ public:
     REFQL_MOVE_DEFAULT(parameter_list);
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
+    void reserve(std::size_t count) { values_.reserve(count); }
     void clear() noexcept { values_.clear(); }
     // Append one network-order value or a typed NULL. Slots start at one.
     [[nodiscard]] result<void> bind(int slot, unsigned type, std::optional<std::string> bytes);

@@ -32,14 +32,16 @@ result<prepared_statement> connection::prepare(std::string_view sql)
     auto created = state_->receive(PQprepare(handle(), name.c_str(), std::string(sql).c_str(), 0, nullptr),
                                    "prepare");
     if (!created)
-        return std::unexpected(created.error());
+        return std::unexpected(std::move(created.error()));
 
     ++state_->prepared;
     prepared_statement stmt(state_, std::move(name));
     auto info = state_->receive(PQdescribePrepared(handle(), stmt.name_.c_str()), "describe");
     if (!info)
-        return std::unexpected(info.error());
-    for (int i = 0; i < PQnparams(info->handle()); ++i)
+        return std::unexpected(std::move(info.error()));
+    const int count = PQnparams(info->handle());
+    stmt.types_.reserve(count);
+    for (int i = 0; i < count; ++i)
         stmt.types_.push_back(PQparamtype(info->handle(), i));
     return stmt;
 }
@@ -65,7 +67,7 @@ result<void> prepared_statement::close()
     --state->prepared;
     auto closed = state->receive(PQclosePrepared(state->db.get(), name_.c_str()), "close prepared");
     if (!closed)
-        return std::unexpected(closed.error());
+        return std::unexpected(std::move(closed.error()));
     return {};
 }
 
@@ -88,7 +90,7 @@ result<transaction> connection::begin_transaction()
         return detail::failure("begin", "connection unavailable or transaction already active");
     auto begun = execute("BEGIN");
     if (!begun)
-        return std::unexpected(begun.error());
+        return std::unexpected(std::move(begun.error()));
     state_->guard = true;
     return transaction(state_);
 }
@@ -129,7 +131,7 @@ result<void> transaction::finish(bool commit)
         state_.reset();
     }
     if (!outcome)
-        return std::unexpected(outcome.error());
+        return std::unexpected(std::move(outcome.error()));
     return {};
 }
 

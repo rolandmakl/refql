@@ -22,5 +22,10 @@ int main()
         std::cout << key << ' ' << notes[0].text << '\n';
         demo::check(require(refql::erase<note>(db, key)) == 1);
         demo::check(!require(refql::find<note>(db, key)));
+
+        auto add = require(refql::prepare_insert<note>(db));
+        auto first = require(add.execute(note{.text = "One"}));
+        auto second = require(add.execute(note{.text = "Two"}));
+        demo::check(first != second && require(refql::list<note>(db)).size() == 2);
     });
 }

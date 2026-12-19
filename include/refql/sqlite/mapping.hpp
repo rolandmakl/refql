@@ -67,9 +67,16 @@ template<mappable_record T>
 }
 
 template<mappable_record T>
+[[nodiscard]] result<T> read_mapped_record(const row_view& row, refql::detail::column_layout<T>& columns)
+{
+    return refql::detail::decode_record<T>(row, detail::projection_error, columns);
+}
+
+template<mappable_record T>
 [[nodiscard]] result<T> read_record(const row_view& row)
 {
-    return refql::detail::decode_record<T>(row, detail::projection_error);
+    refql::detail::column_layout<T> columns;
+    return read_mapped_record<T>(row, columns);
 }
 
 } // namespace refql::sqlite

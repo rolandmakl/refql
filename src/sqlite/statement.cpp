@@ -109,10 +109,7 @@ result<void> statement::reset()
 {
     if (!state_)
         return detail::failure(SQLITE_MISUSE, "reset", "statement finalized");
-    // Even when reset reports the previous execution's error, it resets the VM.
-    ++state_->generation;
-    state_->status = detail::phase::ready;
-    return detail::check(state_->connection->db, sqlite3_reset(state_->stmt), "reset");
+    return detail::check(state_->connection->db, state_->reset(), "reset");
 }
 
 result<void> statement::clear_bindings()

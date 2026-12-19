@@ -99,10 +99,22 @@ void failures(connection& db)
     require(refql::create_table<counter>(db));
     CHECK(!refql::insert(db, counter{1, std::numeric_limits<std::uint64_t>::max()}));
     CHECK(require(refql::list<counter>(db)).empty());
+    {
+        auto insert = require(refql::prepare_insert<counter>(db));
+        CHECK(!insert.execute({42, std::numeric_limits<std::uint64_t>::max()}));
+        CHECK(require(insert.execute({2, 20})) == 2);
+        CHECK(require(refql::erase<counter>(db, 2)) == 1);
+    }
     require(db.execute("INSERT INTO counter VALUES(1, 'not a number')"));
     auto invalid = refql::find<counter>(db, 1);
     CHECK(!invalid && invalid.error().code == SQLITE_MISMATCH);
     CHECK(!refql::list<counter>(db));
+    {
+        auto list = require(refql::prepare_list<counter>(db));
+        CHECK(!list.execute());
+        require(db.execute("UPDATE counter SET total = 10"));
+        CHECK(require(list.execute()).front().total == 10);
+    }
     require(db.execute("CREATE TRIGGER skip BEFORE INSERT ON note BEGIN SELECT RAISE(IGNORE); END"));
     CHECK(!refql::insert(db, note{"ignored", 0, {}}));
     require(db.execute("DROP TRIGGER skip"));

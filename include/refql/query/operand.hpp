@@ -1,11 +1,13 @@
 #pragma once
 
+#include <array>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <refql/reflection/entity.hpp>
 
@@ -54,10 +56,20 @@ T own_operand(V&& value)
         return T(std::forward<V>(value));
 }
 
+// A temporary view can still point into caller-owned storage. Consume
+// only known owners or ranges explicitly exposing rvalue references.
+template<class R> inline constexpr bool consume_elements = false;
+template<class T, class A> inline constexpr bool consume_elements<std::vector<T, A>> = true;
+template<class T, std::size_t N> inline constexpr bool consume_elements<std::array<T, N>> = true;
+
+template<class R>
+using operand_reference = std::conditional_t<consume_elements<R>,
+    std::ranges::range_rvalue_reference_t<R>, std::ranges::range_reference_t<R>>;
+
 template<class R, class T>
 concept operand_range = std::ranges::input_range<R>
     && (!std::convertible_to<R, std::string_view>)
-    && (compatible_operand<T, std::ranges::range_reference_t<R>>
+    && (compatible_operand<T, operand_reference<R>>
         || (std::same_as<T, bool> && std::same_as<std::ranges::range_value_t<R>, bool>));
 
 } // namespace refql::detail

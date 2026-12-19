@@ -34,6 +34,7 @@ template<mappable_record T>
 {
     if (params.size())
         return codec_error("bind_record needs an empty parameter list");
+    params.reserve(entity_descriptor<T>::names.size());
     auto status = refql::detail::encode_record(params, object);
     if (!status)
         params.clear();
@@ -41,9 +42,16 @@ template<mappable_record T>
 }
 
 template<mappable_record T>
+[[nodiscard]] result<T> read_mapped_record(const row_view& row, refql::detail::column_layout<T>& columns)
+{
+    return refql::detail::decode_record<T>(row, codec_error, columns);
+}
+
+template<mappable_record T>
 [[nodiscard]] result<T> read_record(const row_view& row)
 {
-    return refql::detail::decode_record<T>(row, codec_error);
+    refql::detail::column_layout<T> columns;
+    return read_mapped_record<T>(row, columns);
 }
 
 } // namespace refql::postgres

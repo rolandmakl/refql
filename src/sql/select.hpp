@@ -169,41 +169,80 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     return {};
 }
 
-inline std::string predicate(std::span<const expression_node> nodes, std::size_t& slot,
-                             char prefix, auto expression)
+// The validated postfix tree ends at its root. Index each subtree's first
+// node so we can traverse left-to-right without recursion or copying SQL.
+inline void append_predicate(std::string& sql, std::span<const expression_node> nodes,
+                             std::size_t& slot, char prefix, auto expression)
 {
     using enum expression_op;
-    std::vector<std::string> stack;
-    for (const auto& node : nodes) {
+    auto parameter = [&] {
+        sql += prefix;
+        sql += std::to_string(++slot);
+    };
+    auto leaf = [&](const expression_node& node) {
         const auto op = node.operation;
-        if (op == logical_not) {
-            stack.back() = "(NOT " + stack.back() + ")";
-        } else if (op == logical_and || op == logical_or) {
-            auto right = std::move(stack.back());
-            stack.pop_back();
-            stack.back() = "(" + stack.back() + (op == logical_and ? " AND " : " OR ") + right + ")";
-        } else if (op == in && node.operand_count == 0) {
-            stack.emplace_back("(1 = 0)");
-        } else {
-            auto term = expression(node.expression());
-            if (op == is_null || op == is_not_null) {
-                term += op == is_null ? " IS NULL" : " IS NOT NULL";
-            } else if (op == in) {
-                term += " IN (";
-                for (std::size_t i = 0; i < node.operand_count; ++i) {
-                    if (i)
-                        term += ", ";
-                    term += prefix + std::to_string(++slot);
-                }
-                term += ")";
-            } else {
-                term += comparison_sql(op);
-                term += prefix + std::to_string(++slot);
+        if (op == in && node.operand_count == 0) {
+            sql += "(1 = 0)";
+            return;
+        }
+        sql += expression(node.expression());
+        if (op == is_null || op == is_not_null) {
+            sql += op == is_null ? " IS NULL" : " IS NOT NULL";
+        } else if (op == in) {
+            sql += " IN (";
+            for (std::size_t i = 0; i < node.operand_count; ++i) {
+                if (i)
+                    sql += ", ";
+                parameter();
             }
-            stack.push_back(std::move(term));
+            sql += ')';
+        } else {
+            sql += comparison_sql(op);
+            parameter();
+        }
+    };
+    if (nodes.empty())
+        return;
+    if (nodes.size() == 1)
+        return leaf(nodes.front());
+
+    std::vector<std::size_t> first;
+    first.reserve(nodes.size());
+    for (auto& node : nodes) {
+        const auto op = node.operation;
+        const auto start = op == logical_not ? first.back()
+            : op == logical_and || op == logical_or ? first[first.back() - 1] : first.size();
+        first.push_back(start);
+    }
+
+    enum class stage { enter, right, close };
+    struct frame { std::size_t index; stage next = stage::enter; };
+    std::vector<frame> stack;
+    stack.reserve(nodes.size());
+    stack.push_back({nodes.size() - 1});
+    while (!stack.empty()) {
+        auto& [i, next] = stack.back();
+        const auto op = nodes[i].operation;
+        if (next == stage::close) {
+            sql += ')';
+            stack.pop_back();
+        } else if (next == stage::right) {
+            sql += op == logical_and ? " AND " : " OR ";
+            next = stage::close;
+            stack.push_back({i - 1});
+        } else if (op == logical_not) {
+            sql += "(NOT ";
+            next = stage::close;
+            stack.push_back({i - 1});
+        } else if (op == logical_and || op == logical_or) {
+            sql += '(';
+            next = stage::right;
+            stack.push_back({first[i - 1] - 1});
+        } else {
+            leaf(nodes[i]);
+            stack.pop_back();
         }
     }
-    return std::move(stack.front());
 }
 
 inline std::string projection(select_description query, auto expression)

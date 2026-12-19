@@ -37,7 +37,9 @@ public:
     [[nodiscard]] result<std::span<const std::byte>> blob(int index) const;
 
 private:
-    std::weak_ptr<detail::statement_state> state_;
+    std::weak_ptr<detail::statement_state> lifetime_;
+    detail::statement_state* state_;
+    int columns_;
     std::uint64_t generation_;
 
     friend class statement;

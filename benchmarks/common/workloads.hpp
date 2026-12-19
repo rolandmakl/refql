@@ -1,6 +1,6 @@
 #pragma once
 
-#include "comparisons.hpp"
+#include "application.hpp"
 
 namespace bench {
 
@@ -156,6 +156,7 @@ inline int run(int argc, char** argv) try
     } else {
         benchmark::AddCustomContext("storage", storage);
         comparisons(db);
+        application(db);
         queries(db);
         construction();
         check(benchmark::RunSpecifiedBenchmarks() > 0);

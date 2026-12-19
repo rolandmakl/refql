@@ -36,6 +36,8 @@ public:
     {
         dynamic_projection projection;
         std::array<bool, Scope::columns.size()> seen{};
+        if constexpr (std::ranges::sized_range<R>)
+            projection.fields_.reserve(std::min<std::size_t>(std::ranges::size(columns), seen.size()));
         for (dynamic_field<T, Scope> column : columns) {
             if (seen[column.index()])
                 return std::unexpected(error{-1, -1,

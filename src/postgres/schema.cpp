@@ -42,7 +42,7 @@ result<void> execute_create_table(connection& db, table_definition table)
     for (auto& sql : detail::schema_statements(table)) {
         auto outcome = db.execute(sql);
         if (!outcome)
-            return std::unexpected(outcome.error());
+            return std::unexpected(std::move(outcome.error()));
     }
     return {};
 }

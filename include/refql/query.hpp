@@ -66,38 +66,51 @@ result<void> validate_select(const Projection& projection, const select_descript
     return {};
 }
 
+// Borrow eager projections. A cursor materializes its own decoder.
+template<class Projection>
+decltype(auto) decoder_for(Projection&& projection)
+{
+    if constexpr (requires { projection.make_decoder(); })
+        return projection.make_decoder();
+    else
+        return std::forward<Projection>(projection);
+}
+
 template<class DB, class Projection, class Write>
 result<std::vector<typename Projection::row_type>> collect_rows(
     DB& db, const Projection& projection, select_description description, Write& write)
 {
     std::vector<typename Projection::row_type> rows;
+    auto&& decoder = decoder_for(projection);
     auto read = [&](const auto& row) -> result<void> {
-        auto value = projection.decode(row);
+        auto value = decoder.decode(row);
         if (!value)
             return std::unexpected(std::move(value.error()));
         rows.push_back(std::move(*value));
         return {};
     };
-    auto status = execute_select(db, {description, write, read});
+    auto status = execute_select(db, {description, write, read, rows});
     if (!status)
         return std::unexpected(std::move(status.error()));
     return rows;
 }
 
 template<class DB, class Projection, class Write>
-auto open_rows(DB& db, const Projection& projection,
+auto open_rows(DB& db, Projection&& projection,
                select_description description, Write& write)
 {
     auto cursor = open_select(db, {description, write});
-    using rows = result_set<typename Projection::row_type, typename decltype(cursor)::value_type, Projection>;
+    using decoder = std::remove_cvref_t<decltype(decoder_for(projection))>;
+    using row_type = typename std::remove_cvref_t<Projection>::row_type;
+    using rows = result_set<row_type, typename decltype(cursor)::value_type, decoder>;
     if (!cursor)
         return result<rows>{std::unexpected(std::move(cursor.error()))};
-    return result<rows>{std::in_place, std::move(*cursor), projection};
+    return result<rows>{std::in_place, std::move(*cursor), decoder_for(std::forward<Projection>(projection))};
 }
 
 // Both modes borrow the description and writer only during synchronous dispatch.
 template<retrieval Mode, class Scope, class Projection, class DB, class Visit>
-auto run_select(DB& db, const Projection& projection, select_description description,
+auto run_select(DB& db, Projection&& projection, select_description description,
                 std::int64_t limit, std::int64_t offset, Visit visit)
 {
     auto write = [&](auto& writer) -> result<void> {
@@ -122,17 +135,17 @@ auto run_select(DB& db, const Projection& projection, select_description descrip
         description.sources = sources;
         description.projection = projection.fields();
         if constexpr (Mode == retrieval::lazy)
-            return open_rows(db, projection, description, write);
+            return open_rows(db, std::forward<Projection>(projection), description, write);
         else
             return collect_rows(db, projection, description, write);
     });
 }
 
 template<retrieval Mode, class Projection, class DB, class Query>
-auto execute_query(DB& db, const Query& query, const Projection& projection)
+auto execute_query(DB& db, const Query& query, Projection&& projection)
 {
     auto [limit, offset] = query.paging();
-    return run_select<Mode, typename Query::scope_type>(db, projection, query_shape(query),
+    return run_select<Mode, typename Query::scope_type>(db, std::forward<Projection>(projection), query_shape(query),
         limit, offset, [&](auto& bind) { query.visit(bind); });
 }
 
@@ -172,6 +185,13 @@ template<detail::cursor_backend DB, class Query, class Projection>
 [[nodiscard]] auto stream(DB& db, const projected_query<Query, Projection>& query)
 {
     return detail::execute_query<detail::retrieval::lazy>(db, query.base, query.projection);
+}
+
+/// Transfer the projection after successful opening when the query is disposable.
+template<detail::cursor_backend DB, class Query, class Projection>
+[[nodiscard]] auto stream(DB& db, projected_query<Query, Projection>&& query)
+{
+    return detail::execute_query<detail::retrieval::lazy>(db, query.base, std::move(query.projection));
 }
 
 } // namespace refql

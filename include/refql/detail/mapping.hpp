@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
 
 #include <refql/error.hpp>
@@ -27,7 +28,7 @@ result<std::array<int, N>> resolve_columns(const auto& row,
         auto name = row.column_name(i);
         if (!name)
             return std::unexpected(std::move(name.error()));
-        const auto field = std::ranges::find(names, *name);
+        const auto field = names[i] == *name ? names.begin() + i : std::ranges::find(names, *name);
         if (field == names.end())
             return projection_error("unexpected column: " + std::string(*name));
         auto& index = columns[field - names.begin()];
@@ -61,11 +62,17 @@ result<void> encode_record(Writer& stmt, const T& object)
 
 // Match the complete result shape by name, independently of SELECT order.
 template<class T>
-[[nodiscard]] result<T> decode_record(const auto& row, auto projection_error)
+using column_layout = std::optional<std::array<int, entity_descriptor<T>::names.size()>>;
+
+template<class T>
+[[nodiscard]] result<T> decode_record(const auto& row, auto projection_error, column_layout<T>& columns)
 {
-    auto columns = resolve_columns(row, entity_descriptor<T>::names, projection_error);
-    if (!columns)
-        return std::unexpected(std::move(columns.error()));
+    if (!columns) {
+        auto matched = resolve_columns(row, entity_descriptor<T>::names, projection_error);
+        if (!matched)
+            return std::unexpected(std::move(matched.error()));
+        columns = *matched;
+    }
 
     T object{};
     std::size_t field = 0;
@@ -83,5 +90,21 @@ template<class T>
         return std::unexpected(std::move(status.error()));
     return object;
 }
+
+// One decoder per execution. Only backends with stable result layouts opt in.
+template<class T>
+class record_decoder
+{
+    column_layout<T> columns_;
+
+public:
+    result<T> decode(const auto& row)
+    {
+        if constexpr (requires { read_mapped_record<T>(row, columns_); })
+            return read_mapped_record<T>(row, columns_);
+        else
+            return read_record<T>(row);
+    }
+};
 
 } // namespace refql::detail

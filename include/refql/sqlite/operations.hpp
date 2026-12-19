@@ -5,6 +5,13 @@
 
 namespace refql::sqlite {
 
+[[nodiscard]] result<statement> prepare_crud(connection&, table_metadata, crud_operation);
+[[nodiscard]] result<void> execute_insert(statement&, insert_request<statement, row_view>);
+[[nodiscard]] result<void> execute_find(statement&, find_request<statement, row_view>);
+[[nodiscard]] result<void> execute_list(statement&, list_request<row_view>);
+[[nodiscard]] result<std::int64_t> execute_update(statement&, update_request<statement>);
+[[nodiscard]] result<std::int64_t> execute_erase(statement&, erase_request<statement>);
+
 [[nodiscard]] result<void> execute_insert(connection&, insert_request<statement, row_view>);
 [[nodiscard]] result<void> execute_find(connection&, find_request<statement, row_view>);
 [[nodiscard]] result<void> execute_list(connection&, list_request<row_view>);

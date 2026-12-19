@@ -53,7 +53,7 @@ Start with [your first database](docs/GETTING_STARTED.md), the
 
 - [API guide](docs/API.md) and [query tour](docs/QUERY_TOUR.md)
 - [Feature and type matrix](docs/FEATURES.md), [errors](docs/ERRORS.md) and [lifetimes](docs/LIFETIMES.md)
-- [Runtime and compilation benchmarks](docs/BENCHMARKS.md)
+- [Runtime and compilation benchmarks](docs/BENCHMARKS.md) and [optimization results](docs/OPTIMIZATIONS.md)
 - [Architecture](ARCHITECTURE.md), [backend dispatch](docs/BACKENDS.md) and [design decisions](docs/DECISIONS.md)
 - [Roadmap](ROADMAP.md) and [contributor instructions](AGENTS.md)
 

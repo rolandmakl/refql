@@ -10,6 +10,8 @@
 
 namespace refql::sqlite {
 
+namespace detail { struct reset_guard; }
+
 /// Move-only prepared statement. Bind at one-based slots before stepping or after reset.
 class statement
 {
@@ -49,6 +51,7 @@ private:
     static result<void> integer_overflow();
 
     friend class connection;
+    friend struct detail::reset_guard;
 
     explicit statement(std::shared_ptr<detail::statement_state> state)
         : state_(std::move(state))

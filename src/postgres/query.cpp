@@ -6,10 +6,24 @@
 namespace refql::postgres {
 namespace {
 
-result<std::string> select_statement(select_description query)
+// A plain primary key can use the index's native ordering. A left join
+// can introduce NULLs even for a key on the newly added source.
+bool non_null_key(const select_description& query, const sort_term& sort)
+{
+    if (sort.aggregate != aggregate_kind::none)
+        return false;
+    const auto [source, field] = sort.column;
+    if (source != 0 && query.joins[source - 1].kind == join_kind::left)
+        return false;
+    return query.sources[source].table.columns[field].primary_key;
+}
+
+} // namespace
+
+result<std::string> detail::select_statement(select_description query, parameter_list& params)
 {
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
-        return std::unexpected(status.error());
+        return std::unexpected(std::move(status.error()));
     auto expression = [&](projection_term term) {
         if (term.aggregate == aggregate_kind::count_rows)
             return std::string("COUNT(*)");
@@ -18,39 +32,45 @@ result<std::string> select_statement(select_description query)
     };
     auto statement = "SELECT " + sql::projection(query, expression) + sql::from(query, detail::target);
     std::size_t slot = 0;
-    if (!query.predicate.empty())
-        statement += " WHERE " + sql::predicate(query.predicate, slot, '$', expression);
+    if (!query.predicate.empty()) {
+        statement += " WHERE ";
+        sql::append_predicate(statement, query.predicate, slot, '$', expression);
+    }
     statement += sql::group_by(query);
-    if (!query.having.empty())
-        statement += " HAVING " + sql::predicate(query.having, slot, '$', expression);
+    if (!query.having.empty()) {
+        statement += " HAVING ";
+        sql::append_predicate(statement, query.having, slot, '$', expression);
+    }
     bool first = true;
     for (const auto& sort : query.ordering) {
         statement += first ? " ORDER BY " : ", ";
         first = false;
         statement += expression(sort.expression());
-        statement += sort.direction == sort_direction::ascending ? " ASC NULLS FIRST" : " DESC NULLS LAST";
+        const bool ascending = sort.direction == sort_direction::ascending;
+        statement += ascending ? " ASC" : " DESC";
+        if (!non_null_key(query, sort))
+            statement += ascending ? " NULLS FIRST" : " NULLS LAST";
     }
     if (query.has_limit)
         statement += " LIMIT $" + std::to_string(++slot);
     if (query.has_offset)
         statement += " OFFSET $" + std::to_string(++slot);
+    params.reserve(slot);
     return statement;
 }
 
-} // namespace
-
 result<void> execute_select(connection& db, select_request<parameter_list, row_view> request)
 {
-    auto sql = select_statement(request.query);
-    if (!sql)
-        return std::unexpected(sql.error());
     parameter_list params;
+    auto sql = detail::select_statement(request.query, params);
+    if (!sql)
+        return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
         return bound;
     auto rows = db.execute(*sql, params);
     if (!rows)
-        return std::unexpected(rows.error());
-    return detail::read_all(*rows, request.read);
+        return std::unexpected(std::move(rows.error()));
+    return detail::read_all(*rows, request.read, request.reserve);
 }
 
 bool cursor::available(const connection& db) noexcept
@@ -60,12 +80,12 @@ bool cursor::available(const connection& db) noexcept
 
 result<cursor> open_select(connection& db, open_select_request<parameter_list> request)
 {
-    auto sql = select_statement(request.query);
-    if (!sql)
-        return std::unexpected(sql.error());
     parameter_list params;
+    auto sql = detail::select_statement(request.query, params);
+    if (!sql)
+        return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
-        return std::unexpected(bound.error());
+        return std::unexpected(std::move(bound.error()));
 
     if (!cursor::available(db))
         return detail::failure("stream", "connection unavailable");
@@ -139,7 +159,7 @@ result<std::optional<row_view>> next_row(cursor& stream)
         return stream.current_->row(0);
     case PGRES_TUPLES_OK:
         if (auto closed = close_cursor(stream); !closed)
-            return std::unexpected(closed.error());
+            return std::unexpected(std::move(closed.error()));
         return std::nullopt;
     default: {
         auto error = detail::native_error(db, data, "next_row");

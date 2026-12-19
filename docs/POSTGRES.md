@@ -96,6 +96,11 @@ object with both connection types in one process.
   `row(i)` returns a borrowed view that detects expiration. Byte and name
   views borrow from the underlying result. Buffered results can outlive
   the session. `affected_rows()` requires a command with a row count.
+- For buffered results of at least 16 rows, the driver checks the column
+  formats once and stores one type OID per column if all are binary.
+  The array moves with the result. Smaller results, streams and results
+  containing text-format columns use direct libpq metadata checks.
+  Each read still checks the requested type, including for NULL.
 - Use `parameter_list` and `bind_value(params, 1, value)` in consecutive
   one-based order. Slots own their bytes. The protocol limit is 65,535.
   `bind_record` needs an empty list and clears partial writes on failure.
@@ -178,8 +183,14 @@ remain specific to SQLite. The application owns migrations.
 Typed and dynamic queries, runtime selection, projections, inner and left
 joins, grouping, HAVING, ordering and paging use the common API. PostgreSQL
 binds `$1`, `$2` and subsequent operands in WHERE, HAVING, limit, offset order.
-Ascending order puts NULL first and descending order puts NULL last. Text
-order depends on collation. Integral sums return checked `bigint`, floating
+Ascending order puts NULL first and descending order puts NULL last.
+For a primary key on the root or an inner-joined source, refql emits
+just the direction so PostgreSQL can use normal index order. This assumes
+the mapped key matches the database. Validate pre-existing tables explicitly.
+Keys introduced by a left join, other columns and aggregates retain explicit
+NULL placement. Text order depends on collation.
+
+Integral sums return checked `bigint`, floating
 sums and averages return double precision. Counts measure presence.
 Other [aggregates](../src/postgres/aggregate.cpp) check input domains so an
 invalid input cannot disappear behind a minimum or maximum. These checks

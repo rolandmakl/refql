@@ -9,6 +9,7 @@
 #include <tuple>
 #include <utility>
 
+#include <refql/detail/mapping.hpp>
 #include <refql/error.hpp>
 #include <refql/query/aggregate.hpp>
 #include <refql/query/dynamic_projection.hpp>
@@ -38,10 +39,7 @@ struct record_projection
     using row_type = R;
     static constexpr std::span<const projection_term> fields() { return {}; }
 
-    static result<R> decode(const auto& row)
-    {
-        return read_record<R>(row);
-    }
+    static auto make_decoder() { return record_decoder<R>{}; }
 };
 
 // Resolve persisted names in output order. Type identity includes optionality.

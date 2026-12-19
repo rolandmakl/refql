@@ -47,6 +47,10 @@ auto ordered()
     return refql::select<player>().order_by(id.ascending());
 }
 
+template<class R>
+concept borrow_name = requires(R&& r) { std::forward<R>(r).get_ref(name); };
+static_assert(borrow_name<const row&> && borrow_name<row&> && !borrow_name<row> && !borrow_name<const row>);
+
 void validation()
 {
     for (auto invalid : {"cache", "name", "missing", "team, id", "team DESC", "id; DROP TABLE users"})
@@ -85,6 +89,9 @@ void compare(connection& db)
         CHECK(require(entry.get<^^player::name>()) == expected_name);
         CHECK(require(entry.get<^^player::team>()) == expected_team);
         CHECK(require(entry.get<^^player::score>()) == expected_score);
+        CHECK(&require(entry.get_ref(name)).get() == &std::get<1>(values[0]));
+        CHECK(&require(entry.get_ref(label)).get() == &values[0]);
+        CHECK(!entry.get_ref(id));
         CHECK(require(entry.get(label)) == values[0]);
         CHECK(require(entry.get(group)) == values[2]);
     }
@@ -111,6 +118,11 @@ void compare(connection& db)
     CHECK(complete.front().size() == all.size());
     CHECK(complete.front().values().front().index() == 4);
     CHECK(complete.front().values().back().index() == 3);
+    CHECK(require(std::move(one[0]).take(name)) == "Dan");
+    CHECK(std::get<1>(require(std::move(selected[0]).take(label))) == "Dan");
+    CHECK(!std::move(selected[1]).take(id));
+    auto stream = require(refql::stream(db, std::move(query)));
+    CHECK(require(require(stream.next())->get(name)) == "Dan");
 }
 
 auto saved_query()

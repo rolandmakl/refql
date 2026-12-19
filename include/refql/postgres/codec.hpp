@@ -90,7 +90,7 @@ struct codec<T>
     {
         auto n = detail::unpack<wire>(bytes);
         if (!n)
-            return std::unexpected(n.error());
+            return std::unexpected(std::move(n.error()));
         if (!std::in_range<T>(*n))
             return codec_error("integer outside member range");
         return static_cast<T>(*n);
@@ -127,7 +127,7 @@ struct codec<T>
     {
         auto raw = detail::unpack<bits>(bytes);
         if (!raw)
-            return std::unexpected(raw.error());
+            return std::unexpected(std::move(raw.error()));
         auto value = std::bit_cast<T>(*raw);
         if (!std::isfinite(value))
             return codec_error("non-finite floating point result");
@@ -185,7 +185,7 @@ struct codec<std::chrono::sys_seconds>
     {
         auto value = detail::unpack<std::int64_t>(bytes);
         if (!value)
-            return std::unexpected(value.error());
+            return std::unexpected(std::move(value.error()));
         if (*value % scale != 0)
             return codec_error("timestamp is infinite or loses subsecond precision");
         return std::chrono::sys_seconds{std::chrono::seconds{*value / scale + epoch}};
@@ -205,7 +205,7 @@ template<bindable T>
     } else {
         auto bytes = codec<T>::encode(value);
         if (!bytes)
-            return std::unexpected(bytes.error());
+            return std::unexpected(std::move(bytes.error()));
         return params.bind(index, std::to_underlying(codec<T>::type), std::move(*bytes));
     }
 }
@@ -216,22 +216,20 @@ template<bindable T>
     using value = typename refql::detail::unwrap_optional<T>::type;
     constexpr auto type = std::to_underlying(codec<value>::type);
     if constexpr (refql::detail::is_optional<T>) {
-        auto null = row.is_null(index);
-        if (!null)
-            return std::unexpected(null.error());
-        if (*null) {
-            if (row.column_type(index) != type)
-                return codec_error("unexpected PostgreSQL type for NULL");
+        auto bytes = row.nullable_value(index, type);
+        if (!bytes)
+            return std::unexpected(std::move(bytes.error()));
+        if (!*bytes)
             return std::nullopt;
-        }
-    }
-    auto bytes = row.value(index, type);
-    if (!bytes)
-        return std::unexpected(bytes.error());
-    if constexpr (refql::detail::is_optional<T>)
-        return codec<value>::decode(*bytes).transform([](value v) { return T{std::move(v)}; });
-    else
+        return codec<value>::decode(**bytes).transform([](value&& v) {
+            return T{std::in_place, std::move(v)};
+        });
+    } else {
+        auto bytes = row.value(index, type);
+        if (!bytes)
+            return std::unexpected(std::move(bytes.error()));
         return codec<value>::decode(*bytes);
+    }
 }
 
 } // namespace refql::postgres

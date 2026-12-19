@@ -11,6 +11,7 @@ CMake discovery from versions actually tested.
 | CMake dependency | SQLite3 ≥ 3.37 | PostgreSQL client ≥ 17 |
 | C++23 driver | `refql::sqlite` | `refql::postgres` |
 | C++26 mapping | `refql::sqlite_mapping` | `refql::postgres_mapping` |
+| Prepared CRUD | All five operations, reset and clear on reuse | All five operations, named prepared statements |
 | Direct commands | `execute` for no result columns, `prepare` and `step` for rows | `execute` returns a buffered result, named `prepare` supports reuse |
 | Binding raw SQL | One-based slots, use anonymous `?` for records | Consecutive `$1`, `$2`, … with binary types |
 | Generated table location | Main database | Public schema, quoted identifiers up to 63 bytes |

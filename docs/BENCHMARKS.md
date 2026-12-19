@@ -1,11 +1,19 @@
 # Benchmarks
 
+See the [O1–O7 follow-up](OPTIMIZATIONS.md) for before-and-after results,
+prepared CRUD timings and an end-to-end comparison with a handwritten
+dynamic query builder. The original measurements below remain the baseline.
+The [PostgreSQL follow-up](POSTGRES_MATERIALIZATION.md) separates server
+ordering costs from client decoding and includes the
+[P1–P2](benchmarks/postgres-p1-p2.md) and [P3](benchmarks/postgres-p3.md)
+runtime reports.
+
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
 and [complete PostgreSQL results](benchmarks/postgres.md) for all 127
 workloads per storage mode, variation, memory and compilation results.
 
-## Reproduce the baseline
+## Running the suite
 
 Run the following sequentially on an idle machine. Use the same Docker
 resource limits for each run. Each report needs its runtime and compilation
@@ -95,7 +103,7 @@ Both columns use reflected binding and return one key per row.
 
 Statement reuse reduced elapsed time in each of these runs. Applications
 with a stable bulk write can already prepare once and use `bind_record`.
-High-level CRUD uses the one-shot strategy. These measurements do not
+The M11 high-level CRUD benchmark used the one-shot strategy. These measurements do not
 establish a cache policy or imply a particular gain on other workloads.
 
 ### Streaming 100,000 rows
@@ -153,7 +161,19 @@ measures complete programs and does not isolate a single template.
   executes repeatedly. SQLite resets the statement. PostgreSQL uses a
   named statement and binary parameters and results. The native and driver
   paths use prewritten SQL. The public API also renders its SQL at execution.
+  The O7 `api/reuse` cases prepare a typed CRUD handle outside timing.
+  In the mapping tier each standalone `read_record` validates column names
+  per row. Entity SELECTs use one layout per execution from O1 onward.
   No run attempts to evict the database or OS page cache.
+- [Application comparisons](../benchmarks/common/application.hpp) time
+  **two** full reads per iteration. Both resolve a sort field, build the
+  query, bind the upper key, prepare or submit, decode and destroy the
+  owning vector. The first sorts ascending. The second sorts descending
+  and adds a bound, owned text filter. The native builder allowlists fields,
+  checks column names once, rejects unexpected types and NULLs, and checks
+  integer ranges or binary widths. Both paths verify every record before
+  timing. The handwritten builder handles this fixture only. Its errors
+  throw exceptions and lack the library's structured diagnostics.
 - `hit` and `miss` use a fixed primary key. `scan` reads ordered prefixes
   of 100, 1,000 or 100,000 records. `wide` reads 1,000 ten-column records
   using repeated text under distinct aliases. It measures wider decoding

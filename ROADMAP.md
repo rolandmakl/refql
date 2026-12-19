@@ -246,6 +246,29 @@ transaction boundaries, statement reuse and limitations. The example
 applications build and run from source. Installation and distribution
 remain separate acceptance work.
 
+## O1–O7 — Runtime optimization pass
+
+| Increment | Delivered behavior |
+|---|---|
+| O1 | One record layout per execution for stable readers |
+| O2 | Exact buffered row and parameter reservations, moving from disposable IN inputs |
+| O3 | Linear, iterative SQL predicate rendering |
+| O4 | Checked borrowed row access and combined PostgreSQL nullable reads |
+| O5 | Borrowing and consuming dynamic values, projection transfer and incremental HAVING slots |
+| O6 | Explicit reusable CRUD handles for SQLite and PostgreSQL |
+| O7 | Prepared and checked application benchmarks, [results and reassessment](docs/OPTIMIZATIONS.md) |
+
+## P1–P3 — PostgreSQL materialization
+
+| Increment | Delivered behavior |
+|---|---|
+| P1 | Allow native index ordering for primary keys that cannot be NULL-extended |
+| P2 | Direct checked binary extraction for required and nullable fields |
+| P3 | Result-owned column type metadata for buffered binary reads of at least 16 rows |
+
+See the [measurements and reassessment](docs/POSTGRES_MATERIALIZATION.md#p3-results)
+for the cache threshold and the decision to defer P4 (row-view reuse).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -279,3 +302,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11b — Documentation and examples | Complete ([API](docs/API.md), [examples](examples/README.md)) |
 | M11c — Packaging | Deferred |
 | M11d — Installed consumer verification | Deferred |
+| O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
+| P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |

@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include <refql/detail/mapping.hpp>
 #include <refql/operations.hpp>
 #include <refql/schema.hpp>
 
@@ -70,13 +71,9 @@ auto record_writer(const T& object)
     };
 }
 
-} // namespace detail
-
-// Each unqualified execute_* call selects a compiled backend overload by ADL.
-// All metadata and callbacks are borrowed only until that call returns.
-/// Insert one entity and return its persisted key. Generated fields are omitted. The argument stays unchanged.
+// The same callbacks serve a connection and a reusable backend handle.
 template<crud_entity T, class DB>
-[[nodiscard]] result<key_type_t<T>> insert(DB& db, const T& object)
+[[nodiscard]] result<key_type_t<T>> insert_impl(DB& db, table_metadata table, const T& object)
 {
     auto write = detail::record_writer<false>(object);
     std::optional<key_type_t<T>> key;
@@ -87,7 +84,7 @@ template<crud_entity T, class DB>
         key.emplace(std::move(*value));
         return {};
     };
-    auto status = execute_insert(db, {describe_table(db, std::type_identity<T>{}), write, read_key});
+    auto status = execute_insert(db, {table, write, read_key});
     if (!status)
         return std::unexpected(std::move(status.error()));
     if (!key)
@@ -95,10 +92,9 @@ template<crud_entity T, class DB>
     return std::move(*key);
 }
 
-/// Load one owning record by key. An empty optional means no match. A failed result carries an error.
 template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
-[[nodiscard]] result<std::optional<T>> find(DB& db, const K& key)
+[[nodiscard]] result<std::optional<T>> find_impl(DB& db, table_metadata table, const K& key)
 {
     auto write_key = detail::key_writer<T>(key);
     std::optional<T> found;
@@ -109,28 +105,117 @@ template<crud_entity T, class DB, class K>
         found.emplace(std::move(*value));
         return {};
     };
-    auto status = execute_find(db, {describe_table(db, std::type_identity<T>{}), write_key, read});
+    auto status = execute_find(db, {table, write_key, read});
     if (!status)
         return std::unexpected(std::move(status.error()));
     return found;
+}
+
+template<crud_entity T, class DB>
+[[nodiscard]] result<std::vector<T>> list_impl(DB& db, table_metadata table)
+{
+    std::vector<T> rows;
+    detail::record_decoder<T> decoder;
+    auto read = [&](const auto& row) -> result<void> {
+        auto value = decoder.decode(row);
+        if (!value)
+            return std::unexpected(std::move(value.error()));
+        rows.push_back(std::move(*value));
+        return {};
+    };
+    auto status = execute_list(db, {table, read, rows});
+    if (!status)
+        return std::unexpected(std::move(status.error()));
+    return rows;
+}
+
+template<crud_entity T, class DB>
+    requires (entity_descriptor<T>::columns.size() > 1)
+[[nodiscard]] result<std::int64_t> update_impl(DB& db, table_metadata table, const T& object)
+{
+    auto write = detail::record_writer<true>(object);
+    return execute_update(db, {table, write});
+}
+
+template<crud_entity T, class DB, class K>
+    requires detail::lookup_key<T, K>
+[[nodiscard]] result<std::int64_t> erase_impl(DB& db, table_metadata table, const K& key)
+{
+    auto write_key = detail::key_writer<T>(key);
+    return execute_erase(db, {table, write_key});
+}
+
+template<crud_entity T, crud_operation Kind, class Handle>
+class prepared_operation
+{
+    Handle handle_;
+    table_metadata table_;
+
+public:
+    prepared_operation(Handle&& handle, table_metadata table)
+        : handle_(std::move(handle)), table_(table) {}
+
+    prepared_operation(const prepared_operation&) = delete;
+    prepared_operation& operator=(const prepared_operation&) = delete;
+    prepared_operation(prepared_operation&&) = default;
+    prepared_operation& operator=(prepared_operation&&) = delete;
+
+    [[nodiscard]] auto execute(const T& object)
+        requires (Kind == crud_operation::insert || Kind == crud_operation::update)
+    {
+        if constexpr (Kind == crud_operation::insert)
+            return insert_impl<T>(handle_, table_, object);
+        else
+            return update_impl<T>(handle_, table_, object);
+    }
+
+    template<class K>
+        requires (Kind == crud_operation::find || Kind == crud_operation::erase) && lookup_key<T, K>
+    [[nodiscard]] auto execute(const K& key)
+    {
+        if constexpr (Kind == crud_operation::find)
+            return find_impl<T>(handle_, table_, key);
+        else
+            return erase_impl<T>(handle_, table_, key);
+    }
+
+    [[nodiscard]] auto execute() requires (Kind == crud_operation::list)
+    {
+        return list_impl<T>(handle_, table_);
+    }
+};
+
+template<crud_entity T, crud_operation Kind, class DB>
+auto prepare_operation(DB& db)
+{
+    table_metadata table = describe_table(db, std::type_identity<T>{});
+    return prepare_crud(db, table, Kind).transform([table](auto&& handle) {
+        return prepared_operation<T, Kind, std::remove_cvref_t<decltype(handle)>>{std::move(handle), table};
+    });
+}
+
+} // namespace detail
+
+/// Insert one entity and return its persisted key. Generated fields are omitted. The argument stays unchanged.
+template<crud_entity T, class DB>
+[[nodiscard]] result<key_type_t<T>> insert(DB& db, const T& object)
+{
+    return detail::insert_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
+}
+
+/// Load one owning record by key. An empty optional means no match. A failed result carries an error.
+template<crud_entity T, class DB, class K>
+    requires detail::lookup_key<T, K>
+[[nodiscard]] result<std::optional<T>> find(DB& db, const K& key)
+{
+    return detail::find_impl<T>(db, describe_table(db, std::type_identity<T>{}), key);
 }
 
 /// Materialize all records in unspecified order. Use an ordered SELECT for stable pagination.
 template<crud_entity T, class DB>
 [[nodiscard]] result<std::vector<T>> list(DB& db)
 {
-    std::vector<T> rows;
-    auto read = [&](const auto& row) -> result<void> {
-        auto value = read_record<T>(row);
-        if (!value)
-            return std::unexpected(std::move(value.error()));
-        rows.push_back(std::move(*value));
-        return {};
-    };
-    auto status = execute_list(db, {describe_table(db, std::type_identity<T>{}), read});
-    if (!status)
-        return std::unexpected(std::move(status.error()));
-    return rows;
+    return detail::list_impl<T>(db, describe_table(db, std::type_identity<T>{}));
 }
 
 /// Write all persisted non-key members by primary key and return the affected row count.
@@ -138,8 +223,7 @@ template<crud_entity T, class DB>
     requires (entity_descriptor<T>::columns.size() > 1)
 [[nodiscard]] result<std::int64_t> update(DB& db, const T& object)
 {
-    auto write = detail::record_writer<true>(object);
-    return execute_update(db, {describe_table(db, std::type_identity<T>{}), write});
+    return detail::update_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
 }
 
 /// Delete by key and return the affected row count. Zero is a successful miss.
@@ -147,8 +231,40 @@ template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
 [[nodiscard]] result<std::int64_t> erase(DB& db, const K& key)
 {
-    auto write_key = detail::key_writer<T>(key);
-    return execute_erase(db, {describe_table(db, std::type_identity<T>{}), write_key});
+    return detail::erase_impl<T>(db, describe_table(db, std::type_identity<T>{}), key);
+}
+
+// These factories prepare immediately. The move-only result owns its
+// backend handle. Each execute call binds fresh values synchronously.
+template<crud_entity T, class DB>
+[[nodiscard]] auto prepare_insert(DB& db)
+{
+    return detail::prepare_operation<T, crud_operation::insert>(db);
+}
+
+template<crud_entity T, class DB>
+[[nodiscard]] auto prepare_find(DB& db)
+{
+    return detail::prepare_operation<T, crud_operation::find>(db);
+}
+
+template<crud_entity T, class DB>
+[[nodiscard]] auto prepare_list(DB& db)
+{
+    return detail::prepare_operation<T, crud_operation::list>(db);
+}
+
+template<crud_entity T, class DB>
+    requires (entity_descriptor<T>::columns.size() > 1)
+[[nodiscard]] auto prepare_update(DB& db)
+{
+    return detail::prepare_operation<T, crud_operation::update>(db);
+}
+
+template<crud_entity T, class DB>
+[[nodiscard]] auto prepare_erase(DB& db)
+{
+    return detail::prepare_operation<T, crud_operation::erase>(db);
 }
 
 } // namespace refql

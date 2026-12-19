@@ -50,6 +50,28 @@ struct database
 struct native_row
 {
     sqlite3_stmt* stmt;
+    void layout(std::vector<entry>&) const
+    {
+        check(sqlite3_column_count(stmt) == 3);
+        int i = 0;
+        for (std::string_view expected : {"id", "team", "label"}) {
+            auto* name = sqlite3_column_name(stmt, i++);
+            check(name && expected == name);
+        }
+    }
+
+    entry checked_entry() const
+    {
+        auto number = [&](int index) {
+            check(sqlite3_column_type(stmt, index) == SQLITE_INTEGER);
+            auto value = sqlite3_column_int64(stmt, index);
+            check(std::in_range<int>(value));
+            return static_cast<int>(value);
+        };
+        check(sqlite3_column_type(stmt, 2) == SQLITE_TEXT);
+        return {number(0), number(1), text(2)};
+    }
+
     int integer(int i) const { return sqlite3_column_int(stmt, i); }
     std::int64_t key() const { return sqlite3_column_int64(stmt, 0); }
     std::string text(int i) const

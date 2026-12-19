@@ -90,8 +90,9 @@ The builder consumes the range once and owns the ordered field indexes.
 It copies an lvalue base query or moves an rvalue. Execution borrows the
 selection for one synchronous [ADL request](BACKENDS.md). An invalid
 database value fails the entire eager read. No partial vector is returned.
-For [streaming](STREAMING.md), the result set owns a copy of the selection
-and reports a failed read during iteration. Already returned rows remain valid.
+For [streaming](STREAMING.md), the result set copies the selection from a
+named query or moves it from a disposable query after opening succeeds.
+It reports a failed read during iteration. Already returned rows remain valid.
 
 ## Reading a row
 
@@ -100,9 +101,16 @@ and reports a failed read during iteration. Already returned rows remain valid.
 | `row.size()` | Number of selected fields |
 | `row.get<^^player::score>()` | `result<std::optional<int>>` |
 | `row.get(selected_field)` | `result<dynamic_row<player>::value_type>` |
+| `row.get_ref(field)` | Checked read-only reference wrapper for the typed value or runtime variant |
+| `std::move(row).take(field)` | Checked owning value moved from the selected slot |
 | `row.values()` | Borrowed read-only span of variants in request order |
 
 Both `get` forms search the row by persisted index and return a copy.
+Use `get_ref` on an lvalue and call `.get()` on the successful wrapper
+to read without copying. The reference borrows the selected storage.
+Moving, replacing or destroying the row invalidates the borrowing contract.
+After `take`, the slot contains a moved-from value. Both accessors also
+accept a reflected member as a template argument.
 A missing selection returns an error. For a selected optional field, NULL
 returns a successful empty optional. An incompatible database value or
 NULL in a required field is a decoding error during execution.

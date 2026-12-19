@@ -1,6 +1,7 @@
 #include "state.hpp"
 
 #include <charconv>
+#include <concepts>
 
 namespace refql::postgres {
 
@@ -28,6 +29,8 @@ result<result_buffer> connection_state::receive(PGresult* raw, const char* opera
     result_buffer buffer(raw);
     switch (PQresultStatus(raw)) {
     case PGRES_TUPLES_OK:
+        buffer.cache_binary_types();
+        return buffer;
     case PGRES_COMMAND_OK:
         return buffer;
     case PGRES_COPY_IN:
@@ -69,6 +72,25 @@ result<void> connection::close()
 
 result_buffer::result_buffer(PGresult* data) : data_(data, PQclear) {}
 
+void result_buffer::cache_binary_types()
+{
+    // Keep small results allocation-free here. See docs/POSTGRES_MATERIALIZATION.md.
+    constexpr int min_rows = 16;
+    if (row_count() < min_rows)
+        return;
+    const int count = column_count();
+    if (!count)
+        return;
+    auto types = std::make_unique_for_overwrite<unsigned[]>(count);
+    for (int i = 0; i < count; ++i) {
+        if (PQfformat(handle(), i) != 1)
+            return;
+        types[i] = PQftype(handle(), i);
+    }
+    // Publish only a fully binary layout. The array follows the result on moves.
+    binary_types_ = std::move(types);
+}
+
 int result_buffer::row_count() const noexcept { return handle() ? PQntuples(handle()) : 0; }
 int result_buffer::column_count() const noexcept { return handle() ? PQnfields(handle()) : 0; }
 
@@ -76,7 +98,7 @@ result<row_view> result_buffer::row(int index) const
 {
     if (index < 0 || index >= row_count())
         return detail::failure("row", "invalid row index");
-    return row_view(data_, index);
+    return row_view(data_, binary_types_.get(), column_count(), index);
 }
 
 result<std::int64_t> result_buffer::affected_rows() const
@@ -94,45 +116,69 @@ result<std::int64_t> result_buffer::affected_rows() const
 
 result<int> row_view::column_count() const
 {
-    auto owner = owner_.lock();
-    if (!owner)
+    if (lifetime_.expired())
         return detail::failure("row", "expired row");
-    return PQnfields(owner.get());
+    return columns_;
 }
 
-result<PGresult*> row_view::checked(int index) const
+bool row_view::valid_column(int index) const noexcept
 {
-    auto owner = owner_.lock();
-    if (!owner || index < 0 || index >= PQnfields(owner.get()))
-        return detail::failure("row", "expired row or invalid column");
-    return owner.get();
+    // Access to the result and destruction of its owner are serialized.
+    return !lifetime_.expired() && index >= 0 && index < columns_;
+}
+
+static std::unexpected<error> invalid_column()
+{
+    return detail::failure("row", "expired row or invalid column");
 }
 
 result<std::string_view> row_view::column_name(int index) const
 {
-    return checked(index).transform([&](auto* data) { return std::string_view(PQfname(data, index)); });
+    if (!valid_column(index))
+        return invalid_column();
+    return std::string_view(PQfname(data_, index));
 }
 
 result<unsigned> row_view::column_type(int index) const
 {
-    return checked(index).transform([&](auto* data) { return PQftype(data, index); });
+    if (!valid_column(index))
+        return invalid_column();
+    return binary_types_ ? binary_types_[index] : PQftype(data_, index);
 }
 
 result<bool> row_view::is_null(int index) const
 {
-    return checked(index).transform([&](auto* data) { return PQgetisnull(data, row_, index) != 0; });
+    if (!valid_column(index))
+        return invalid_column();
+    return PQgetisnull(data_, row_, index) != 0;
+}
+
+template<class Value>
+result<Value> row_view::read_binary(int index, unsigned type) const
+{
+    if (!valid_column(index))
+        return invalid_column();
+    const bool matches = binary_types_ ? binary_types_[index] == type
+                                       : PQftype(data_, index) == type && PQfformat(data_, index) == 1;
+    if (!matches)
+        return detail::failure("read", "unexpected PostgreSQL type or format");
+    if (PQgetisnull(data_, row_, index)) {
+        if constexpr (std::same_as<Value, std::string_view>)
+            return detail::failure("read", "unexpected NULL");
+        else
+            return std::nullopt;
+    }
+    return std::string_view(PQgetvalue(data_, row_, index), PQgetlength(data_, row_, index));
 }
 
 result<std::string_view> row_view::value(int index, unsigned type) const
 {
-    auto data = checked(index);
-    if (!data)
-        return std::unexpected(data.error());
-    if (PQftype(*data, index) != type || PQfformat(*data, index) != 1)
-        return detail::failure("read", "unexpected PostgreSQL type or format");
-    if (PQgetisnull(*data, row_, index))
-        return detail::failure("read", "unexpected NULL");
-    return std::string_view(PQgetvalue(*data, row_, index), PQgetlength(*data, row_, index));
+    return read_binary<std::string_view>(index, type);
+}
+
+result<std::optional<std::string_view>> row_view::nullable_value(int index, unsigned type) const
+{
+    return read_binary<std::optional<std::string_view>>(index, type);
 }
 
 } // namespace refql::postgres

@@ -66,52 +66,8 @@ result<void> read_one(statement& stmt, operation_callback<const row_view> read, 
     return decoded;
 }
 
-result<std::int64_t> modify(connection& db, const std::string& sql,
-                            operation_callback<statement> write)
+std::string update_sql(table_metadata table)
 {
-    auto stmt = db.prepare(sql);
-    if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
-    if (auto bound = write(*stmt); !bound)
-        return std::unexpected(std::move(bound.error()));
-    if (auto done = stmt->execute(); !done)
-        return std::unexpected(std::move(done.error()));
-    return sqlite3_changes64(db.handle());
-}
-
-} // namespace
-
-result<void> execute_insert(connection& db, insert_request<statement, row_view> request)
-{
-    auto stmt = db.prepare(insert_sql(request.table));
-    if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
-    if (auto bound = request.write(*stmt); !bound)
-        return bound;
-    return read_one(*stmt, request.read_key, true);
-}
-
-result<void> execute_find(connection& db, find_request<statement, row_view> request)
-{
-    auto stmt = db.prepare(select_sql(request.table) + " WHERE t." + key_name(request.table) + " = ?");
-    if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
-    if (auto bound = request.write_key(*stmt); !bound)
-        return bound;
-    return read_one(*stmt, request.read, false);
-}
-
-result<void> execute_list(connection& db, list_request<row_view> request)
-{
-    auto stmt = db.prepare(select_sql(request.table));
-    if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
-    return detail::read_all(*stmt, request.read);
-}
-
-result<std::int64_t> execute_update(connection& db, update_request<statement> request)
-{
-    const auto table = request.table;
     std::string assignments;
     for (const auto& column : table.columns) {
         if (column.primary_key)
@@ -120,14 +76,137 @@ result<std::int64_t> execute_update(connection& db, update_request<statement> re
             assignments += ", ";
         assignments += quote_identifier(column.name) + " = ?";
     }
-    return modify(db, "UPDATE " + target(table) + " SET " + assignments + predicate(table),
-                  request.write);
+    return "UPDATE " + target(table) + " SET " + assignments + predicate(table);
+}
+
+result<std::int64_t> modify(statement& stmt, operation_callback<statement> write)
+{
+    if (auto bound = write(stmt); !bound)
+        return std::unexpected(std::move(bound.error()));
+    if (auto done = stmt.execute(); !done)
+        return std::unexpected(std::move(done.error()));
+    return sqlite3_changes64(sqlite3_db_handle(stmt.handle()));
+}
+
+result<void> run(statement& stmt, insert_request<statement, row_view> request)
+{
+    if (auto bound = request.write(stmt); !bound)
+        return bound;
+    return read_one(stmt, request.read_key, true);
+}
+
+result<void> run(statement& stmt, find_request<statement, row_view> request)
+{
+    if (auto bound = request.write_key(stmt); !bound)
+        return bound;
+    return read_one(stmt, request.read, false);
+}
+
+result<void> run(statement& stmt, list_request<row_view> request)
+{
+    return detail::read_all(stmt, request.read);
+}
+
+result<std::int64_t> run(statement& stmt, update_request<statement> request)
+{
+    return modify(stmt, request.write);
+}
+
+result<std::int64_t> run(statement& stmt, erase_request<statement> request)
+{
+    return modify(stmt, request.write_key);
+}
+
+} // namespace
+
+namespace detail {
+
+// The execution already reports step errors. Reset without constructing a
+// second diagnostic (or allocating in a destructor) even on partial binds.
+struct reset_guard
+{
+    statement& stmt;
+    ~reset_guard() noexcept
+    {
+        if (stmt.handle()) {
+            (void)stmt.state_->reset();
+            sqlite3_clear_bindings(stmt.handle());
+        }
+    }
+};
+
+} // namespace detail
+
+result<statement> prepare_crud(connection& db, table_metadata table, crud_operation kind)
+{
+    switch (kind) {
+    case crud_operation::insert: return db.prepare(insert_sql(table));
+    case crud_operation::find: return db.prepare(select_sql(table) + " WHERE t." + key_name(table) + " = ?");
+    case crud_operation::list: return db.prepare(select_sql(table));
+    case crud_operation::update: return db.prepare(update_sql(table));
+    case crud_operation::erase: return db.prepare("DELETE FROM " + target(table) + predicate(table));
+    }
+    return detail::failure(SQLITE_MISUSE, "prepare", "unknown CRUD operation");
+}
+
+result<void> execute_insert(statement& stmt, insert_request<statement, row_view> request)
+{
+    detail::reset_guard reset{stmt};
+    return run(stmt, request);
+}
+
+result<void> execute_find(statement& stmt, find_request<statement, row_view> request)
+{
+    detail::reset_guard reset{stmt};
+    return run(stmt, request);
+}
+
+result<void> execute_list(statement& stmt, list_request<row_view> request)
+{
+    detail::reset_guard reset{stmt};
+    return run(stmt, request);
+}
+
+result<std::int64_t> execute_update(statement& stmt, update_request<statement> request)
+{
+    detail::reset_guard reset{stmt};
+    return run(stmt, request);
+}
+
+result<std::int64_t> execute_erase(statement& stmt, erase_request<statement> request)
+{
+    detail::reset_guard reset{stmt};
+    return run(stmt, request);
+}
+
+result<void> execute_insert(connection& db, insert_request<statement, row_view> request)
+{
+    return prepare_crud(db, request.table, crud_operation::insert).and_then(
+        [&](statement&& stmt) { return run(stmt, request); });
+}
+
+result<void> execute_find(connection& db, find_request<statement, row_view> request)
+{
+    return prepare_crud(db, request.table, crud_operation::find).and_then(
+        [&](statement&& stmt) { return run(stmt, request); });
+}
+
+result<void> execute_list(connection& db, list_request<row_view> request)
+{
+    return prepare_crud(db, request.table, crud_operation::list).and_then(
+        [&](statement&& stmt) { return run(stmt, request); });
+}
+
+result<std::int64_t> execute_update(connection& db, update_request<statement> request)
+{
+    return prepare_crud(db, request.table, crud_operation::update).and_then(
+        [&](statement&& stmt) { return run(stmt, request); });
 }
 
 result<std::int64_t> execute_erase(connection& db, erase_request<statement> request)
 {
-    return modify(db, "DELETE FROM " + target(request.table) + predicate(request.table),
-                  request.write_key);
+    return prepare_crud(db, request.table, crud_operation::erase).and_then(
+        [&](statement&& stmt) { return run(stmt, request); });
 }
 
 } // namespace refql::sqlite

@@ -42,6 +42,14 @@ struct statement_state
         : connection(std::move(owner))
     { }
 
+    // SQLite resets even when it reports the previous step's error.
+    int reset() noexcept
+    {
+        ++generation;
+        status = phase::ready;
+        return sqlite3_reset(stmt);
+    }
+
     ~statement_state() noexcept { sqlite3_finalize(stmt); }
 
     std::shared_ptr<connection_state> connection;

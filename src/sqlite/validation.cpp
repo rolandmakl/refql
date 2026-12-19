@@ -17,6 +17,7 @@ result<std::vector<T>> inspect(connection& db, std::string_view sql, std::string
     if (auto bound = stmt->bind(1, table); !bound)
         return std::unexpected(std::move(bound.error()));
 
+    refql::detail::record_decoder<T> decoder;
     std::vector<T> rows;
     for (;;) {
         auto row = stmt->step();
@@ -24,7 +25,7 @@ result<std::vector<T>> inspect(connection& db, std::string_view sql, std::string
             return std::unexpected(std::move(row.error()));
         if (!row->has_value())
             return rows;
-        auto decoded = read_record<T>(**row);
+        auto decoded = decoder.decode(**row);
         if (!decoded)
             return std::unexpected(std::move(decoded.error()));
         rows.push_back(std::move(*decoded));

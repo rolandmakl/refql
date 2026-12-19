@@ -45,6 +45,26 @@ struct native_row
         return value;
     }
 
+    void layout(std::vector<entry>& rows) const
+    {
+        check(PQnfields(result) == 3);
+        int i = 0;
+        for (std::string_view expected : {"id", "team", "label"}) {
+            auto* name = PQfname(result, i++);
+            check(name && expected == name);
+        }
+        rows.reserve(PQntuples(result));
+    }
+
+    entry checked_entry() const
+    {
+        for (int i = 0; i < 3; ++i) {
+            check(PQfformat(result, i) == 1 && PQftype(result, i) == (i == 2 ? 25u : 23u));
+            check(!PQgetisnull(result, row, i));
+        }
+        return {integer(0), integer(1), text(2)};
+    }
+
     int integer(int i) const { return number<std::int32_t>(i); }
     std::int64_t key() const { return number<std::int64_t>(0); }
     std::string text(int i) const

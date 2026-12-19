@@ -70,6 +70,47 @@ void people(connection& db)
     CHECK(other == second);
 }
 
+struct counting_row
+{
+    row_view row;
+    int& names;
+
+    auto column_count() const { return row.column_count(); }
+    auto column_name(int i) const
+    {
+        ++names;
+        return row.column_name(i);
+    }
+
+    template<class T>
+    friend auto read_value(const counting_row& current, int i)
+    {
+        return refql::sqlite::read_value<T>(current.row, i);
+    }
+
+    template<class T>
+    friend auto read_mapped_record(const counting_row& current, refql::detail::column_layout<T>& layout)
+    {
+        return refql::detail::decode_record<T>(current, refql::sqlite::detail::projection_error, layout);
+    }
+};
+
+void cached_layout(connection& db)
+{
+    auto query = require(db.prepare(
+        "SELECT 'Ada' AS name, 1 AS id, NULL AS age UNION ALL SELECT 'Ben', 2, 42 "
+        "UNION ALL SELECT 'Cara', 3, 'invalid'"));
+    int names = 0;
+    auto fetch = [&] { return counting_row{next(query), names}; };
+    refql::detail::record_decoder<person> decoder;
+    CHECK(require(decoder.decode(fetch())).id == 1);
+    auto moved = std::move(decoder);
+    CHECK(require(moved.decode(fetch())).age == 42);
+    auto bad = moved.decode(fetch());
+    CHECK(!bad && bad.error().message.starts_with("age: "));
+    CHECK(names == 3);
+}
+
 void samples(connection& db)
 {
     require(db.execute("CREATE TABLE samples(at INTEGER, ok INTEGER, data BLOB, value REAL)"));
@@ -149,6 +190,7 @@ int main()
 {
     auto db = require(connection::open(":memory:"));
     people(db);
+    cached_layout(db);
     samples(db);
     invalid_projections(db);
     invalid_bindings(db);

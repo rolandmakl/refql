@@ -17,14 +17,15 @@ def table(columns, rows):
     return "\n".join([line(columns), line(["---"] * len(columns)), *(line(row) for row in rows)])
 
 
-def summarize(tree):
+def summarize(tree, runtime_only=False):
     run = tree / "benchmark"
     build = tree / "benchmark-compile"
     env = load(run / "environment.json")
-    compiler = load(build / "environment.json")
-    for field in ("backend", "compiler", "cpu", "system"):
-        if env[field] != compiler[field]:
-            raise SystemExit(f"Different {field} across runs. Re-run both commands in one environment.")
+    if not runtime_only:
+        compiler = load(build / "environment.json")
+        for field in ("backend", "compiler", "cpu", "system"):
+            if env[field] != compiler[field]:
+                raise SystemExit(f"Different {field} across runs. Re-run both commands in one environment.")
     backend = env["backend"]
     title = "SQLite" if backend == "sqlite" else "PostgreSQL"
     pages = [f"# {title} measurements", f'{env["compiler"]} on {env["cpu"]}, {env["system"]}.',
@@ -59,6 +60,8 @@ def summarize(tree):
         pages.append("Wall time per operation or complete batch. CV is the coefficient of variation across three runs.")
         pages.append(table(["Workload", "Median µs", "CV"],
                            [(key, format(v['median'] / 1000, ',.5f').rstrip('0').rstrip('.'), f'{v["cv"]:.1%}') for key, v in samples.items()]))
+    if runtime_only:
+        return "\n\n".join(pages) + "\n"
     pages.extend(["## Consumer compilation",
                   "Each time includes linking. Peak memory is the clean build's maximum RSS. Sizes are bytes."])
     pages.append(table(["Case", "Fields", "Clean s", "Rebuild s", "Peak KiB", "Object B", "Executable B"],
@@ -70,6 +73,7 @@ def summarize(tree):
 
 if __name__ == "__main__":
     tree = Path(sys.argv[1])
-    output = tree / "report.md"
-    output.write_text(summarize(tree))
+    runtime_only = sys.argv[2:] == ["--runtime-only"]
+    output = tree / ("runtime.md" if runtime_only else "report.md")
+    output.write_text(summarize(tree, runtime_only))
     print(output)

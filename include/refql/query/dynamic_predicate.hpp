@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <ranges>
 #include <vector>
 
@@ -112,9 +113,15 @@ public:
         dynamic_predicate result;
         if constexpr (std::ranges::sized_range<R>)
             result.operands_.reserve(std::ranges::size(values));
-        for (auto&& value : values)
-            result.operands_.emplace_back(std::in_place_index<Index>,
-                detail::own_operand<value_type>(std::forward<decltype(value)>(value)));
+        auto store = [&](auto&& range) {
+            for (auto&& value : range)
+                result.operands_.emplace_back(std::in_place_index<Index>,
+                    detail::own_operand<value_type>(std::forward<decltype(value)>(value)));
+        };
+        if constexpr (detail::consume_elements<R>)
+            store(values | std::views::as_rvalue);
+        else
+            store(values);
         const auto count = result.operands_.size();
         result.nodes_.push_back({expression_op::in, {0, Index}, count ? 1u : 0u, count});
         return result;

@@ -1,7 +1,11 @@
 # Ownership and lifetimes
 
-Keep SQLite connections and their dependents on one thread. Serialize operations on a PostgreSQL session. Use separate
-connections for independent work. The wrappers perform blocking I/O.
+Keep SQLite connections and their dependents on one thread. Serialize
+access to PostgreSQL sessions and their dependents, including result
+destruction. A row view checks a weak lifetime token before accessing
+the native owner. Concurrent destruction during that access is unsafe.
+Use separate connections for independent work. The wrappers perform
+blocking I/O.
 
 | Owner or view | Lifetime contract |
 |---|---|
@@ -9,13 +13,14 @@ connections for independent work. The wrappers perform blocking I/O.
 | Transaction guard | Move-constructible. Commit or roll back explicitly. Destruction attempts rollback. |
 | SQLite statement | Owns a prepared statement. Reset before reuse, clear retained bindings when necessary. |
 | SQLite row view | Borrowed until the next step, reset, finalization or statement destruction. |
+| Prepared CRUD operation | Move-constructible. Retains the backend session and statement. Only execution borrows each input object or key. |
 | PostgreSQL prepared statement | Owns a named server statement and retains its session. |
 | PostgreSQL parameter list | Owns encoded values and typed NULLs. Can be cleared after execution returns. |
 | PostgreSQL result buffer | Owns all buffered rows. Can outlive the session. A row view expires with the buffer's data. |
 | Raw text, byte and column name views | Copy before the backing row or result expires. Raw views cannot detect expiration. |
 | Query | Owns stored runtime operands. Builders perform no I/O. |
 | Eager result | Owns a vector of decoded values. References into it follow vector invalidation rules. |
-| Runtime projection | The row owns its selected values. The span from `values()` borrows that row. |
+| Runtime projection | The row owns its selected values. The span from `values()` and reference from `get_ref()` borrow that row. `take()` moves out one selected value. |
 | Result set | Move-only. Owns a decoder and a single-pass cursor. The query can die after opening. |
 
 ## Stopping a stream

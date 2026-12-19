@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <functional>
 #include <span>
 #include <string>
 #include <variant>
@@ -59,15 +60,56 @@ public:
         return missing(selected.index());
     }
 
+    /// Borrow selected storage from a named row. Moving or destroying the row invalidates the reference.
+    template<std::meta::info Member, class Role = detail::unqualified>
+        requires detail::in_scope<field_expression<Member, Role>, Scope>
+    [[nodiscard]] auto get_ref(this auto&& self, field_expression<Member, Role> = {})
+        -> result<std::reference_wrapper<const detail::projected_type<Scope, field_expression<Member, Role>>>>
+        requires std::is_lvalue_reference_v<decltype(self)>
+    {
+        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
+        if (auto* value = self.find(index))
+            return std::cref(std::get<index>(*value));
+        return missing(index);
+    }
+
+    [[nodiscard]] auto get_ref(this auto&& self, dynamic_field<T, Scope> selected)
+        -> result<std::reference_wrapper<const value_type>>
+        requires std::is_lvalue_reference_v<decltype(self)>
+    {
+        if (auto* value = self.find(selected.index()))
+            return std::cref(*value);
+        return missing(selected.index());
+    }
+
+    /// Move one selected value out of a disposable row.
+    template<std::meta::info Member, class Role = detail::unqualified>
+        requires detail::in_scope<field_expression<Member, Role>, Scope>
+    [[nodiscard]] auto take(field_expression<Member, Role> = {}) &&
+        -> result<detail::projected_type<Scope, field_expression<Member, Role>>>
+    {
+        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
+        if (auto* value = find(index))
+            return std::move(std::get<index>(*value));
+        return missing(index);
+    }
+
+    [[nodiscard]] result<value_type> take(dynamic_field<T, Scope> selected) &&
+    {
+        if (auto* value = find(selected.index()))
+            return std::move(*value);
+        return missing(selected.index());
+    }
+
 private:
     friend class detail::dynamic_projection<T, Scope>;
     std::vector<value_type> values_;
 
     dynamic_row() = default;
 
-    const value_type* find(std::size_t index) const noexcept
+    auto find(this auto& self, std::size_t index) noexcept -> decltype(&self.values_[0])
     {
-        for (const auto& value : values_)
+        for (auto& value : self.values_)
             if (value.index() == index)
                 return &value;
         return nullptr;

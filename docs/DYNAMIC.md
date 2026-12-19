@@ -118,8 +118,14 @@ rules. Parse external values into the intended C++ types before comparing.
 
 ## Membership and binding
 
-`in` consumes an input range once and owns its elements. For text, use a
-range of strings or string views, or a braced list of string literals.
+`in` consumes an input range once and owns its elements. Passing an
+ordinary lvalue vector copies its elements. Passing a disposable non-const
+`std::vector` or `std::array` as an rvalue allows the builder to move
+from its elements, including move-only values. Temporary spans borrow
+their input and leave it intact. For other ranges, the expression
+`values | std::views::as_rvalue` explicitly permits moving from the
+underlying elements, including through a view. For text, use a range
+of strings or string views, or a braced list of string literals.
 Braced string literals preserve embedded NULs just like typed comparisons.
 Use explicit lengths when creating views from pointers. An optional column
 takes a range of its underlying type. Optional elements are rejected.

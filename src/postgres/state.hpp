@@ -18,6 +18,10 @@ struct arguments
 
     explicit arguments(const parameter_list& parameters)
     {
+        types.reserve(parameters.size());
+        values.reserve(parameters.size());
+        lengths.reserve(parameters.size());
+        formats.reserve(parameters.size());
         for (const auto& [type, bytes] : parameters.values_) {
             types.push_back(type);
             values.push_back(bytes ? bytes->data() : nullptr);

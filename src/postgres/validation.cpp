@@ -52,12 +52,15 @@ result<std::vector<T>> inspect(connection& db, const parameter_list& params, std
     sql += query;
     auto rows = db.execute(sql, params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return std::unexpected(std::move(rows.error()));
+    refql::detail::record_decoder<T> decoder;
     std::vector<T> values;
-    for (int i = 0; i < rows->row_count(); ++i) {
-        auto value = read_record<T>(*rows->row(i));
+    const int count = rows->row_count();
+    values.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        auto value = decoder.decode(*rows->row(i));
         if (!value)
-            return std::unexpected(value.error());
+            return std::unexpected(std::move(value.error()));
         values.push_back(std::move(*value));
     }
     return values;
@@ -161,10 +164,10 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
     schema_report report{std::string(table.name), {}};
     parameter_list params;
     if (auto bound = bind_value(params, 1, report.table); !bound)
-        return std::unexpected(bound.error());
+        return std::unexpected(std::move(bound.error()));
     auto tables = inspect<relation>(db, params, "SELECT relkind::text AS kind FROM tab");
     if (!tables)
-        return std::unexpected(tables.error());
+        return std::unexpected(std::move(tables.error()));
     if (tables->empty()) {
         report.issues.push_back({issue::missing_table, "", "table", "absent"});
         return report;
@@ -184,7 +187,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
         WHERE a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum)");
     if (!fields)
-        return std::unexpected(fields.error());
+        return std::unexpected(std::move(fields.error()));
 
     auto indexes = inspect<index_info>(db, params, R"(
         SELECT idx.relname::text AS name, coalesce(a.attname::text, '') AS column_name,
@@ -199,7 +202,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = i.indkey[0]
         ORDER BY idx.relname)");
     if (!indexes)
-        return std::unexpected(indexes.error());
+        return std::unexpected(std::move(indexes.error()));
 
     auto refs = inspect<reference>(db, params, R"(
         SELECT a.attname::text AS column_name, p.relname::text AS parent, b.attname::text AS target,
@@ -216,7 +219,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         JOIN pg_catalog.pg_attribute b ON b.attrelid = p.oid AND b.attnum = c.confkey[1]
         WHERE c.contype = 'f' ORDER BY c.conname)");
     if (!refs)
-        return std::unexpected(refs.error());
+        return std::unexpected(std::move(refs.error()));
     compare(report, table, mode, *fields, *indexes, *refs);
     return report;
 }

@@ -97,9 +97,20 @@ void scan(benchmark::State& state, db_type& db, strategy mode, int size)
     state.SetItemsProcessed(state.iterations() * size);
 }
 
+// Preparation lives outside timing just like the native and driver paths.
+auto prepare_if(bool enabled, auto prepare)
+{
+    std::optional<typename decltype(prepare())::value_type> operation;
+    if (enabled)
+        operation.emplace(take(prepare()));
+    return operation;
+}
+
 inline void lookup(benchmark::State& state, db_type& db, strategy mode, int key)
 {
     command stmt(db, "SELECT id, team, label FROM " + table("entry") + " WHERE id = " + p1, mode);
+    auto prepared = prepare_if(mode.level == layer::api && mode.reuse,
+                               [&] { return refql::prepare_find<entry>(db); });
     auto find = [&] {
         std::optional<entry> result;
         if (stmt.native)
@@ -110,7 +121,7 @@ inline void lookup(benchmark::State& state, db_type& db, strategy mode, int key)
                     result = mode.level == layer::mapping ? take(read_record<entry>(row)) : decode_driver<entry>(row);
                 });
         else
-            result = take(refql::find<entry>(db, key));
+            result = take(prepared ? prepared->execute(key) : refql::find<entry>(db, key));
         return result;
     };
     auto expected = find();
@@ -143,7 +154,13 @@ inline void mutate(benchmark::State& state, db_type& db, strategy mode, change o
         break;
     }
     command stmt(db, sql, mode);
+    const bool reuse = mode.level == layer::api && mode.reuse;
+    auto insert = prepare_if(reuse && op == change::insert, [&] { return refql::prepare_insert<given>(db); });
+    auto generate = prepare_if(reuse && generated_key, [&] { return refql::prepare_insert<generated>(db); });
+    auto update = prepare_if(reuse && op == change::update, [&] { return refql::prepare_update<given>(db); });
+    auto erase = prepare_if(reuse && op == change::erase, [&] { return refql::prepare_erase<given>(db); });
     std::vector<given> data;
+    data.reserve(size);
     for (int i = 1; i <= size; ++i)
         data.push_back({payload, i});
     generated object{0, payload};
@@ -168,10 +185,18 @@ inline void mutate(benchmark::State& state, db_type& db, strategy mode, change o
             });
         } else {
             switch (op) {
-            case change::insert:   key = take(refql::insert(db, value)); break;
-            case change::generate: key = take(refql::insert(db, object)); break;
-            case change::update:   check(take(refql::update(db, value)) == 1); break;
-            case change::erase:    check(take(refql::erase<given>(db, value.id)) == 1); break;
+            case change::insert:
+                key = take(insert ? insert->execute(value) : refql::insert(db, value));
+                break;
+            case change::generate:
+                key = take(generate ? generate->execute(object) : refql::insert(db, object));
+                break;
+            case change::update:
+                check(take(update ? update->execute(value) : refql::update(db, value)) == 1);
+                break;
+            case change::erase:
+                check(take(erase ? erase->execute(value.id) : refql::erase<given>(db, value.id)) == 1);
+                break;
             }
         }
         if (op == change::insert)
@@ -218,9 +243,11 @@ inline void comparisons(db_type& db)
     using benchmark::RegisterBenchmark;
     auto add = [&](strategy mode) {
         auto name = mode.name;
-        for (int n : {100, 1000, cardinality})
-            RegisterBenchmark("scan/" + name + "/" + std::to_string(n), scan<entry>, std::ref(db), mode, n)
-                ->UseRealTime();
+        if (mode.level != layer::api || !mode.reuse) {
+            for (int n : {100, 1000, cardinality})
+                RegisterBenchmark("scan/" + name + "/" + std::to_string(n), scan<entry>, std::ref(db), mode, n)
+                    ->UseRealTime();
+        }
         if (mode.level != layer::api)
             RegisterBenchmark("wide/" + name, scan<wide>, std::ref(db), mode, 1000)->UseRealTime();
         for (int key : {0, 50000})
@@ -249,6 +276,7 @@ inline void comparisons(db_type& db)
         add({layer::mapping, reuse, "mapping" + suffix});
     }
     add({layer::api, false, "api/once"});
+    add({layer::api, true, "api/reuse"});
 }
 
 } // namespace bench

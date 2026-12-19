@@ -11,7 +11,7 @@ function(refql_benchmarks backend)
 
     if(BUILD_TESTING AND backend STREQUAL sqlite)
         add_test(NAME benchmark.smoke COMMAND bench_sqlite memory
-            --benchmark_filter=/reuse --benchmark_min_time=1x)
+            "--benchmark_filter=/reuse|^application/" --benchmark_min_time=1x)
     endif()
 
     # Each probe is a standalone consumer. Build only on request, with the

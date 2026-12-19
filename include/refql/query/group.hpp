@@ -111,6 +111,7 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
     [[no_unique_address]] Having filter_;
     std::vector<sort_term> ordering_;
     std::vector<expression_node> having_nodes_;
+    std::size_t filter_slots_ = 0;
 
     static sort_term sort(runtime_order order) { return order.term(); }
     template<detail::order_for<Group> Order>
@@ -120,17 +121,17 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
     auto append_filter(Next next) &&
     {
         // A runtime IN list may shift every subsequent parameter.
-        std::size_t slot = 0;
-        for (auto node : detail::query_shape(base_).predicate)
-            slot += node.operand_count;
-        for (auto node : having_nodes_)
-            slot += node.operand_count;
+        auto slot = filter_slots_;
+        if constexpr (std::same_as<Having, detail::unfiltered>)
+            for (const auto& node : detail::query_shape(base_).predicate)
+                slot += node.operand_count;
         if constexpr (std::same_as<Next, runtime_predicate>) {
             // Keep the operands in the predicate and transfer its description.
             auto nodes = std::move(next.nodes_);
             for (auto& node : nodes)
                 if (node.operand_index)
                     node.operand_index += slot;
+            slot += next.operands_.size();
             if (having_nodes_.empty())
                 having_nodes_ = std::move(nodes);
             else
@@ -141,12 +142,12 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
 
         if constexpr (std::same_as<Having, detail::unfiltered>) {
             return grouped_query<Base, Group, Next>{std::move(base_), std::move(group_), std::move(next),
-                std::move(ordering_), std::move(having_nodes_)};
+                std::move(ordering_), std::move(having_nodes_), slot};
         } else {
             auto combined = detail::having_filters{std::move(filter_), std::move(next)};
             having_nodes_.push_back({expression_op::logical_and});
             return grouped_query<Base, Group, decltype(combined)>{std::move(base_), std::move(group_),
-                std::move(combined), std::move(ordering_), std::move(having_nodes_)};
+                std::move(combined), std::move(ordering_), std::move(having_nodes_), slot};
         }
     }
 
@@ -156,9 +157,10 @@ public:
     using detail::typed_projectable<entity_type, Group>::project;
 
     grouped_query(Base base, Group group, Having filter, std::vector<sort_term> ordering,
-                  std::vector<expression_node> having_nodes)
+                  std::vector<expression_node> having_nodes, std::size_t filter_slots = 0)
         : base_(std::move(base)), group_(std::move(group)), filter_(std::move(filter)),
-          ordering_(std::move(ordering)), having_nodes_(std::move(having_nodes)) {}
+          ordering_(std::move(ordering)), having_nodes_(std::move(having_nodes)),
+          filter_slots_(filter_slots) {}
 
     [[nodiscard]] auto paging() const { return base_.paging(); }
 
@@ -181,7 +183,7 @@ public:
             || (runtime_keys && std::same_as<Orders, runtime_order>)) && ...)
     [[nodiscard]] auto order_by(this auto self, Orders... orders)
     {
-        (self.ordering_.push_back(sort(orders)), ...);
+        self.ordering_.append_range(std::array{sort(orders)...});
         return self;
     }
 
@@ -198,14 +200,14 @@ public:
     {
         auto base = std::move(self.base_).limit(count);
         return grouped_query<decltype(base), Group, Having>{std::move(base), std::move(self.group_),
-            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_)};
+            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_), self.filter_slots_};
     }
 
     [[nodiscard]] auto offset(this auto self, detail::page_integer auto count)
     {
         auto base = std::move(self.base_).offset(count);
         return grouped_query<decltype(base), Group, Having>{std::move(base), std::move(self.group_),
-            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_)};
+            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_), self.filter_slots_};
     }
 
     [[nodiscard]] select_description description() const &
@@ -258,6 +260,8 @@ public:
     {
         group_scope<Scope> group;
         std::array<bool, Scope::columns.size()> seen{};
+        if constexpr (std::ranges::sized_range<R>)
+            group.grouping.reserve(std::min<std::size_t>(std::ranges::size(keys), seen.size()));
         for (field_type key : keys) {
             if (seen[key.index()])
                 return std::unexpected(error{-1, -1,

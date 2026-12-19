@@ -762,6 +762,74 @@ Experimental C++26 constructs may not parse fully in documentation tools.
 The compiled examples verify the interfaces in use. These are source builds.
 Package installation and independent consumer validation remain deferred.
 
+## D040 — Bounded execution state and explicit prepared CRUD
+
+Accepted for O1–O7. Extends D023, D024, D029 and D038.
+
+Names, positions and result sizes belong to one execution. A backend
+that guarantees a stable layout can opt in to a record decoder that
+resolves names on its first row. The next execution starts fresh, even
+on the same prepared handle. Buffered results can announce their size
+before the first callback. Stepping drivers never query for a count or
+reserve from an unbounded page limit. Row views use a weak lifetime
+token and a borrowed address under the existing serialization rules.
+SQLite generations and per-value checks remain necessary.
+
+The compiled backends share an iterative postfix renderer. Explicit
+subtree boundaries trade linear scratch storage for linear rendering
+work on deeply chained queries. Query operands remain owning. Disposable
+vectors and arrays can transfer their elements, and a projected rvalue
+query can transfer its selection into a stream. Dynamic rows expose
+separate copying, borrowing and consuming accessors.
+
+Preparation is explicit because statement lifetimes pin resources and
+PostgreSQL may require additional round trips. The common type enforces
+the entity and operation, and ADL selects the native preparation and
+execution overloads. Each execution borrows fresh callbacks. The
+application controls transactions and recovery. No automatic statement
+cache or implicit retry is added. Rebuild consumers with the updated
+request and row layouts.
+
+See [measurements and remaining options](OPTIMIZATIONS.md). The checked
+application comparison includes runtime construction and decoding on
+both paths. Keep the simpler positional baseline for a separate measure
+of the cost relative to prewritten SQL.
+
+## D041 — PostgreSQL key ordering and checked binary reads
+
+Accepted for P1 and P2. See the [measurements](POSTGRES_MATERIALIZATION.md).
+
+Explicit NULL placement can force a sort even when a primary key excludes
+NULL. After validating the query shape, the PostgreSQL renderer uses plain
+`ASC` or `DESC` for direct primary-key terms on the root and inner-joined
+sources. A left join can supply NULL for an absent key. Keep explicit
+placement there, on all other columns and on aggregate expressions.
+The optimization assumes a matching schema and adds no catalog queries.
+
+Required and nullable binary reads share one implementation specialized
+by return type. Check lifetime, bounds, OID and binary format before
+handling NULL. Return the requested result directly, leaving length and
+range validation to the codecs. The public row API, borrowed byte lifetime
+and serialization requirements stay the same.
+
+## D042 — Result-owned PostgreSQL type metadata
+
+Accepted for P3. Extends D040 and D041.
+
+The binary format and type of a column are stable within a buffered
+result. For at least 16 rows, inspect the formats once and retain the
+OIDs only when every column is binary. Otherwise keep direct checks.
+The [threshold measurements](POSTGRES_MATERIALIZATION.md#p3-results)
+show that the allocation costs more than it saves for a single row.
+Single-row streams bypass this step entirely.
+
+The move-only result owns one fixed-size array. Its address stays stable
+through moves, so views can borrow it under the same weak lifetime check
+and serialization rules as the PGresult. Replacing or destroying a result
+expires its views. Prepared executions each get their own metadata.
+Every access still checks the requested type before interpreting NULL
+or bytes. Rebuild consumers because the buffer and view layouts changed.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |
