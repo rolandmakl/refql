@@ -92,6 +92,12 @@ int main()
 
     db.projected = false;
     auto projected = query.project(selected).value();
+    auto batch = refql::execute_batch(db, projected).value();
+    auto slot = projected.projection.locate(value).value();
+    if (!db.projected || batch.size() != 2 || batch[0].get(slot).value() != 4
+        || batch[1].own().get(value).value() != 3)
+        return 1;
+    db.projected = false;
     auto runtime = refql::execute(db, projected).value();
     return db.projected && runtime.size() == 2
         && runtime[0].get<^^sample::value>().value() == 4

@@ -9,6 +9,10 @@ ordering costs from client decoding and includes the
 runtime reports.
 The [SQLite follow-up](SQLITE_MATERIALIZATION.md) covers required and
 nullable reads, statement stepping and the [S1–S2 runtime report](benchmarks/sqlite-s1-s2.md).
+The [C1 follow-up](DYNAMIC_PROJECTION_PERFORMANCE.md#implemented-apis)
+compares reusable slots and batch storage in the latest
+[SQLite](benchmarks/sqlite-c1.md) and [PostgreSQL](benchmarks/postgres-c1.md)
+reports. Each storage mode includes 165 cases.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

@@ -61,6 +61,7 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Compute totals | `count`, `sum`, `avg`, `min`, `max` | [Aggregates](AGGREGATES.md) |
 | Group and filter results | `group_by`, `having`, `group_keys` | [Typed](GROUPING.md) and [runtime](DYNAMIC_GROUPING.md) groups |
 | Read results | `execute(db, query)`, `stream(db, query)` | [Streaming](STREAMING.md) and [lifetimes](LIFETIMES.md) |
+| Read runtime selections in bulk | `execute_batch(db, query)`, `query.projection.locate(field)` | [Batches and reusable positions](DYNAMIC_PROJECTIONS.md#reusable-positions) |
 
 Joined and grouped queries require explicit projections. Runtime field
 resolution uses persisted names and checks scope. A left join makes fields

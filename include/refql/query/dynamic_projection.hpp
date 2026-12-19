@@ -53,6 +53,19 @@ public:
     std::span<const projection_term> fields() const & noexcept { return fields_; }
     std::span<const projection_term> fields() const && = delete;
 
+    template<std::meta::info Member, class Role = unqualified>
+        requires in_scope<field_expression<Member, Role>, Scope>
+    [[nodiscard]] auto locate(field_expression<Member, Role> = {}) const
+    {
+        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
+        return locate_index<index>(index);
+    }
+
+    [[nodiscard]] auto locate(dynamic_field<T, Scope> field) const
+    {
+        return locate_index<std::variant_npos>(field.index());
+    }
+
     template<class Reader>
     result<row_type> decode(const Reader& row) const
     {
@@ -61,38 +74,57 @@ public:
 
 private:
     template<class, class, class...> friend class dynamic_group_projection;
+    template<class, class> friend struct batch_collector;
+    using storage = std::vector<typename row_type::value_type>;
     std::vector<projection_term> fields_;
 
     dynamic_projection() = default;
 
+    template<std::size_t Index>
+    result<projection_slot<Scope, Index>> locate_index(std::size_t index) const
+    {
+        for (std::size_t i = 0; i < fields_.size(); ++i)
+            if (Scope::position_of(fields_[i].column) == index)
+                return projection_slot<Scope, Index>(index, i);
+        return missing_field<Scope>(index);
+    }
+
     template<class Reader>
     static result<row_type> decode_fields(const Reader& row, std::span<const projection_term> fields)
+    {
+        row_type output;
+        output.values_.reserve(fields.size());
+        if (auto status = append_fields(output.values_, row, fields); !status)
+            return std::unexpected(std::move(status.error()));
+        return output;
+    }
+
+    template<class Reader>
+    static result<void> append_fields(storage& output, const Reader& row, std::span<const projection_term> fields)
     {
         // One checked decoder per persisted field, selected by source index.
         static constexpr auto decoders = []<std::size_t... I>(std::index_sequence<I...>) {
             return std::array{&append<Reader, I>...};
         }(std::make_index_sequence<Scope::columns.size()>{});
 
-        row_type output;
-        output.values_.reserve(fields.size());
         int position = 0;
         for (auto field : fields) {
             auto status = decoders[Scope::position_of(field.column)](output, row, position++);
             if (!status)
-                return std::unexpected(std::move(status.error()));
+                return status;
         }
-        return output;
+        return {};
     }
 
     template<class Reader, std::size_t Index>
-    static result<void> append(row_type& output, const Reader& row, int position)
+    static result<void> append(storage& output, const Reader& row, int position)
     {
         using field = selected_type<Scope, Index>;
         auto value = read_projected_value<typename field::owner_type, field::index, projected_type<Scope, field>>(
             row, position);
         if (!value)
             return std::unexpected(std::move(value.error()));
-        output.values_.emplace_back(std::in_place_index<Index>, std::move(*value));
+        output.emplace_back(std::in_place_index<Index>, std::move(*value));
         return {};
     }
 };

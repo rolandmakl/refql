@@ -6,8 +6,9 @@ following single-source API keeps the entity as its only type parameter
 at the call site.
 
 Both [typed](QUERY.md) and [dynamic](DYNAMIC.md) builders accept a selection
-of `dynamic_field<T>` objects. Choose fields at runtime and keep the result
-type fixed as `refql::result<std::vector<refql::dynamic_row<T>>>`.
+of `dynamic_field<T>` objects. For single-source queries, `execute()` returns
+`refql::result<std::vector<refql::dynamic_row<T>>>`. The optional
+[`execute_batch()`](#batch-execution) returns one owner for all rows.
 
 Link `refql::sqlite_mapping` for this example. The caller supplies the
 persisted names in display order. The returned rows own their values after
@@ -129,9 +130,97 @@ values. A typed `get` requires only that member to be copyable. A runtime
 For inspection without copying, iterate `row.values()` on an lvalue.
 Keep the row alive and avoid moving or replacing it while using the span.
 
-A lookup takes linear time in the selected width. Each variant reserves
+An ordinary field lookup on an owning row takes linear time in the selected
+width. Each variant reserves
 space for its largest alternative plus bookkeeping. Use [typed projections](PROJECTIONS.md)
 when output columns are known at compile time.
+
+## Reusable positions
+
+Resolve a frequently used position once with `query.projection.locate(field)`.
+The checked slot carries the output offset and the identity of the selected
+field. It survives the query and can be copied into a loop or cursor consumer.
+
+```cpp
+auto name = refql::field<^^player::name>;
+auto slot = query.projection.locate(name);
+if (!slot)
+    return std::unexpected(slot.error());
+auto rows = refql::execute(db, query);
+if (!rows)
+    return std::unexpected(rows.error());
+for (const auto& row : *rows) {
+    auto text = row.get_ref(*slot);
+    if (!text)
+        return std::unexpected(text.error());
+    std::cout << text->get() << '\n';
+}
+```
+
+The compiler checks the scope and preserves the result type of a reflected
+field, including left-join nullability. A slot located with a runtime
+`dynamic_field` returns the full variant. A field absent from the projection
+fails at `locate`. The owning row accepts a slot in `get`, `get_ref` and
+`take`. It checks the saved offset and variant identity in constant time.
+If the selection changed within the same scope, it searches by identity.
+This prevents a stale position from silently reading a different column
+of the same type. A slot from a different scope fails to compile.
+
+## Batch execution
+
+Use `execute_batch` for eager runtime field selections that will be processed
+together. The following function uses the `player` definition above.
+
+```cpp
+refql::result<refql::dynamic_batch<player>>
+scores(refql::sqlite::connection& db)
+{
+    auto base = refql::select<player>();
+    auto score = base.resolve("score");
+    auto name = base.resolve("name");
+    if (!score)
+        return std::unexpected(score.error());
+    if (!name)
+        return std::unexpected(name.error());
+    auto query = base.project(*score, *name);
+    if (!query)
+        return std::unexpected(query.error());
+    return refql::execute_batch(db, *query);
+}
+```
+
+The move-only batch owns its layout and decoded values. It can outlive
+the query and the connection. A failed read discards the entire batch.
+The same API handles joined runtime selections. Grouping keys, typed
+projections and complete entities keep their existing execution APIs.
+
+```cpp
+auto rows = scores(db);
+if (!rows)
+    return std::unexpected(rows.error());
+for (auto row : *rows) {
+    auto score = row.get<^^player::score>();
+    if (score && *score)
+        std::cout << **score << '\n';
+}
+if (!rows->empty()) {
+    auto independent = (*rows)[0].own();
+    // independent can outlive the batch.
+}
+```
+
+Each iteration yields a read-only `dynamic_row_view`. Both the iterator
+and view borrow the batch. Moving, replacing or destroying the batch
+invalidates them and any borrowed references or spans. Keep the owner
+alive. Views do not check for expiration. Indexing requires an index
+less than `size()`. Name a view before calling `get_ref()`.
+
+The batch stores one inverse map from field identity to output position,
+so both field and slot reads are constant time. Views support `values()`,
+`size()`, `get()` and `get_ref()`. A view can copy out an owning row with
+`own()` if every variant alternative is copyable. For move-only payloads
+use borrowed reads or choose `execute()` and `take()` to transfer ownership.
+For bounded result memory use [streaming](STREAMING.md).
 
 See the [SQLite tests](../tests/query/dynamic_projection.cpp), [negative
 compilation cases](../tests/query/invalid.cpp) and [independent backend](../tests/query/dispatch.cpp).

@@ -37,6 +37,11 @@ target_link_libraries(sqlite_dynamic_projection PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_dynamic_projection PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.dynamic_projection COMMAND sqlite_dynamic_projection)
 
+add_executable(sqlite_batch batch.cpp)
+target_link_libraries(sqlite_batch PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_batch PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.batch COMMAND sqlite_batch)
+
 add_executable(sqlite_streaming streaming.cpp)
 target_link_libraries(sqlite_streaming PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_streaming PRIVATE -Wall -Wextra -Wpedantic)

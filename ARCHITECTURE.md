@@ -240,6 +240,14 @@ a vector of variants in projection order. Each variant keeps its source
 index and original member type, so nullable values and repeated types
 retain their meaning. See the [runtime projection contract](docs/DYNAMIC_PROJECTIONS.md).
 
+**Projection lookup and batches (C1).** A reusable position checks
+field identity before indexing an owning row. The optional
+[`execute_batch` collector](include/refql/query/dynamic_batch.hpp)
+uses the same synchronous ADL request and checked projection decoder.
+Its read-only views borrow contiguous rows and a common inverse lookup
+table. An exact reservation hint permits a single value buffer. Stepping
+backends fill blocks without a count query.
+
 **Lazy result sets (M7c).** `stream` shares validation, binding and
 decoding with `execute`. It dispatches `open_select` synchronously, then
 retains a native cursor and a copy of the projection decoder. Runtime

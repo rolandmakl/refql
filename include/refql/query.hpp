@@ -3,6 +3,7 @@
 #include <limits>
 
 #include <refql/operations.hpp>
+#include <refql/query/dynamic_batch.hpp>
 #include <refql/query/dynamic_select.hpp>
 #include <refql/result_set.hpp>
 
@@ -10,7 +11,7 @@ namespace refql {
 
 namespace detail {
 
-enum class retrieval { eager, lazy };
+enum class retrieval { eager, batch, lazy };
 
 // Probe the opening operation without imposing a common backend writer type.
 struct open_request_probe
@@ -108,7 +109,7 @@ auto open_rows(DB& db, Projection&& projection,
     return result<rows>{std::in_place, std::move(*cursor), decoder_for(std::forward<Projection>(projection))};
 }
 
-// Both modes borrow the description and writer only during synchronous dispatch.
+// All modes borrow the description and writer only during synchronous dispatch.
 template<retrieval Mode, class Scope, class Projection, class DB, class Visit>
 auto run_select(DB& db, Projection&& projection, select_description description,
                 std::int64_t limit, std::int64_t offset, Visit visit)
@@ -136,6 +137,8 @@ auto run_select(DB& db, Projection&& projection, select_description description,
         description.projection = projection.fields();
         if constexpr (Mode == retrieval::lazy)
             return open_rows(db, std::forward<Projection>(projection), description, write);
+        else if constexpr (Mode == retrieval::batch)
+            return collect_batch(db, projection, description, write);
         else
             return collect_rows(db, projection, description, write);
     });
@@ -170,6 +173,13 @@ template<class DB, class Query, class Projection>
 [[nodiscard]] auto execute(DB& db, const projected_query<Query, Projection>& query)
 {
     return detail::execute_query<detail::retrieval::eager>(db, query.base, query.projection);
+}
+
+/// Collect a runtime projection in an owning batch. Views borrow from the batch.
+template<class DB, class Query, class T, class Scope>
+[[nodiscard]] auto execute_batch(DB& db, const projected_query<Query, detail::dynamic_projection<T, Scope>>& query)
+{
+    return detail::execute_query<detail::retrieval::batch>(db, query.base, query.projection);
 }
 
 /// Open a single-pass result set. Bound values are consumed during opening. Later reads and close can fail.

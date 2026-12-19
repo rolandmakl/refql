@@ -846,6 +846,31 @@ codecs share one conversion for required and present optional values.
 Custom codecs retain their existing contract, including the NULL check
 before calling their own reader. See the [measurements](SQLITE_MATERIALIZATION.md).
 
+## D044 — Checked projection slots and batch ownership
+
+Accepted for C1a and C1b. Extends D028, D029 and D040.
+
+An owning dynamic row can outlive its projection. Keep field identity
+in the variant index and let a reusable slot carry an expected position
+and identity in the same scope. Check both before direct access. Search
+by identity if the selection changed. Typed slots preserve the reflected
+output type and nullability. Runtime slots expose the variant.
+
+Use explicit `execute_batch` for eager runtime field selections. One
+owner holds the decoded variants and one inverse field map. Read-only
+views borrow both. A view can produce an independent owning copy when
+all alternatives are copyable. Ordinary eager and streamed rows keep
+their independent lifetimes. Sharing payload blocks between independent
+rows could retain large neighboring values unexpectedly.
+
+Use the existing ADL reservation callback to size one buffer when the
+count is available. Otherwise grow the first block gradually and bound
+subsequent blocks by row width. Decode each row directly into its block
+using the same checked readers. Discard all blocks on failure. No row
+view escapes before successful completion. Defer inline storage because
+its cost depends heavily on the largest variant and outer vector growth.
+See the [C1 measurements](DYNAMIC_PROJECTION_PERFORMANCE.md#implemented-apis).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

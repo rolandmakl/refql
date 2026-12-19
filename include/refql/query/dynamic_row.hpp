@@ -16,6 +16,9 @@ namespace detail {
 template<reflected_record T, class Scope>
 class dynamic_projection;
 
+template<class T, class Scope>
+struct dynamic_access;
+
 // Unlike predicate operands, result values retain the member's optionality.
 template<class Scope, std::size_t Index>
 using selected_type = typename scoped_field<Scope, Scope::columns[Index]>::type;
@@ -23,14 +26,117 @@ using selected_type = typename scoped_field<Scope, Scope::columns[Index]>::type;
 template<class Scope, std::size_t... I>
 auto row_types(std::index_sequence<I...>) -> std::variant<projected_type<Scope, selected_type<Scope, I>>...>;
 
+template<class Scope>
+using row_variant = decltype(row_types<Scope>(std::make_index_sequence<Scope::columns.size()>{}));
+
+template<std::size_t Index>
+decltype(auto) selected_value(auto& value)
+{
+    if constexpr (Index == std::variant_npos)
+        return (value);
+    else
+        return std::get<Index>(value);
+}
+
 } // namespace detail
 
+/// A checked output position. Its identity survives projection reordering and query destruction.
+template<class Scope, std::size_t Index = std::variant_npos>
+class projection_slot
+{
+    template<reflected_record, class> friend class detail::dynamic_projection;
+    template<class, class> friend struct detail::dynamic_access;
+    std::size_t index_;
+    std::size_t position_;
+
+    projection_slot(std::size_t index, std::size_t position) : index_(index), position_(position) {}
+
+public:
+    using value_type = std::remove_reference_t<decltype(
+        detail::selected_value<Index>(std::declval<detail::row_variant<Scope>&>()))>;
+
+    [[nodiscard]] std::size_t index() const noexcept { return index_; }
+    [[nodiscard]] std::size_t position() const noexcept { return position_; }
+};
+
+namespace detail {
+
+template<class Scope>
+std::unexpected<error> missing_field(std::size_t index)
+{
+    auto column = Scope::columns[index];
+    auto name = Scope::sources[column.source_index].table.columns[column.field_index].name;
+    return std::unexpected(error{-1, -1, "field was not selected: " + std::string(name), "get"});
+}
+
+// Owning rows and batch views share the same type checks and diagnostics.
+// Only the strategy for finding the selected variant differs.
+template<class T, class Scope>
+struct dynamic_access
+{
+    using entity_type = T;
+    using value_type = row_variant<Scope>;
+
+    template<std::size_t Index>
+    [[nodiscard]] auto get_ref(this auto&& self, projection_slot<Scope, Index> slot)
+        -> result<std::reference_wrapper<const typename projection_slot<Scope, Index>::value_type>>
+        requires std::is_lvalue_reference_v<decltype(self)>
+    {
+        if (auto* value = self.find(slot.index(), slot.position()))
+            return std::cref(selected_value<Index>(*value));
+        return missing_field<Scope>(slot.index());
+    }
+
+    template<std::meta::info Member, class Role = unqualified>
+        requires in_scope<field_expression<Member, Role>, Scope>
+    [[nodiscard]] auto get_ref(this auto&& self, field_expression<Member, Role> = {})
+        requires std::is_lvalue_reference_v<decltype(self)>
+    {
+        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
+        return self.get_ref(projection_slot<Scope, index>(index, std::variant_npos));
+    }
+
+    [[nodiscard]] auto get_ref(this auto&& self, dynamic_field<T, Scope> field)
+        requires std::is_lvalue_reference_v<decltype(self)>
+    {
+        return self.get_ref(projection_slot<Scope>(field.index(), std::variant_npos));
+    }
+
+    template<std::size_t Index>
+        requires std::copy_constructible<typename projection_slot<Scope, Index>::value_type>
+    [[nodiscard]] auto get(this const auto& self, projection_slot<Scope, Index> slot)
+        -> result<typename projection_slot<Scope, Index>::value_type>
+    {
+        if (auto* value = self.find(slot.index(), slot.position()))
+            return selected_value<Index>(*value);
+        return missing_field<Scope>(slot.index());
+    }
+
+    template<std::meta::info Member, class Role = unqualified>
+        requires in_scope<field_expression<Member, Role>, Scope>
+              && std::copy_constructible<projected_type<Scope, field_expression<Member, Role>>>
+    [[nodiscard]] auto get(this const auto& self, field_expression<Member, Role> = {})
+    {
+        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
+        return self.get(projection_slot<Scope, index>(index, std::variant_npos));
+    }
+
+    [[nodiscard]] result<value_type> get(this const auto& self, dynamic_field<T, Scope> field)
+        requires std::copy_constructible<value_type>
+    {
+        return self.get(projection_slot<Scope>(field.index(), std::variant_npos));
+    }
+};
+
+} // namespace detail
+
+template<reflected_record T, class Scope> class dynamic_row_view;
+
 template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
-class dynamic_row
+class dynamic_row : public detail::dynamic_access<T, Scope>
 {
 public:
-    using entity_type = T;
-    using value_type = decltype(detail::row_types<Scope>(std::make_index_sequence<Scope::columns.size()>{}));
+    using value_type = detail::row_variant<Scope>;
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
 
@@ -39,87 +145,50 @@ public:
     [[nodiscard]] std::span<const value_type> values() const & noexcept { return values_; }
     std::span<const value_type> values() const && = delete;
 
-    template<std::meta::info Member, class Role = detail::unqualified>
-        requires detail::in_scope<field_expression<Member, Role>, Scope>
-              && std::copy_constructible<detail::projected_type<Scope, field_expression<Member, Role>>>
-    [[nodiscard]] auto get(field_expression<Member, Role> = {}) const
-        -> result<detail::projected_type<Scope, field_expression<Member, Role>>>
-    {
-        constexpr auto column = Scope::template resolve<Member, Role>();
-        constexpr auto index = Scope::position_of(column);
-        if (auto* value = find(index))
-            return std::get<index>(*value);
-        return missing(index);
-    }
-
-    [[nodiscard]] result<value_type> get(dynamic_field<T, Scope> selected) const
-        requires std::copy_constructible<value_type>
-    {
-        if (auto* value = find(selected.index()))
-            return *value;
-        return missing(selected.index());
-    }
-
-    /// Borrow selected storage from a named row. Moving or destroying the row invalidates the reference.
-    template<std::meta::info Member, class Role = detail::unqualified>
-        requires detail::in_scope<field_expression<Member, Role>, Scope>
-    [[nodiscard]] auto get_ref(this auto&& self, field_expression<Member, Role> = {})
-        -> result<std::reference_wrapper<const detail::projected_type<Scope, field_expression<Member, Role>>>>
-        requires std::is_lvalue_reference_v<decltype(self)>
-    {
-        constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
-        if (auto* value = self.find(index))
-            return std::cref(std::get<index>(*value));
-        return missing(index);
-    }
-
-    [[nodiscard]] auto get_ref(this auto&& self, dynamic_field<T, Scope> selected)
-        -> result<std::reference_wrapper<const value_type>>
-        requires std::is_lvalue_reference_v<decltype(self)>
-    {
-        if (auto* value = self.find(selected.index()))
-            return std::cref(*value);
-        return missing(selected.index());
-    }
-
     /// Move one selected value out of a disposable row.
+    template<std::size_t Index>
+    [[nodiscard]] auto take(projection_slot<Scope, Index> slot) &&
+        -> result<typename projection_slot<Scope, Index>::value_type>
+    {
+        if (auto* value = find(slot.index(), slot.position()))
+            return std::move(detail::selected_value<Index>(*value));
+        return detail::missing_field<Scope>(slot.index());
+    }
+
     template<std::meta::info Member, class Role = detail::unqualified>
         requires detail::in_scope<field_expression<Member, Role>, Scope>
     [[nodiscard]] auto take(field_expression<Member, Role> = {}) &&
         -> result<detail::projected_type<Scope, field_expression<Member, Role>>>
     {
         constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
-        if (auto* value = find(index))
+        if (auto* value = find(index, std::variant_npos))
             return std::move(std::get<index>(*value));
-        return missing(index);
+        return detail::missing_field<Scope>(index);
     }
 
     [[nodiscard]] result<value_type> take(dynamic_field<T, Scope> selected) &&
     {
-        if (auto* value = find(selected.index()))
+        if (auto* value = find(selected.index(), std::variant_npos))
             return std::move(*value);
-        return missing(selected.index());
+        return detail::missing_field<Scope>(selected.index());
     }
 
 private:
     friend class detail::dynamic_projection<T, Scope>;
+    friend class dynamic_row_view<T, Scope>;
+    friend struct detail::dynamic_access<T, Scope>;
     std::vector<value_type> values_;
 
     dynamic_row() = default;
 
-    auto find(this auto& self, std::size_t index) noexcept -> decltype(&self.values_[0])
+    auto find(this auto& self, std::size_t index, std::size_t hint) noexcept -> decltype(&self.values_[0])
     {
+        if (hint < self.values_.size() && self.values_[hint].index() == index)
+            return &self.values_[hint];
         for (auto& value : self.values_)
             if (value.index() == index)
                 return &value;
         return nullptr;
-    }
-
-    static std::unexpected<error> missing(std::size_t index)
-    {
-        auto column = Scope::columns[index];
-        auto name = Scope::sources[column.source_index].table.columns[column.field_index].name;
-        return std::unexpected(error{-1, -1, "field was not selected: " + std::string(name), "get"});
     }
 };
 

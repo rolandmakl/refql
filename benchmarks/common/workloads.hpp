@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application.hpp"
+#include "dynamic_results.hpp"
 
 namespace bench {
 
@@ -157,6 +158,8 @@ inline int run(int argc, char** argv) try
         benchmark::AddCustomContext("storage", storage);
         comparisons(db);
         application(db);
+        dynamic_results(db);
+        lookup_fixture::lookups();
         queries(db);
         construction();
         check(benchmark::RunSpecifiedBenchmarks() > 0);

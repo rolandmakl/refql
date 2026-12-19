@@ -178,6 +178,9 @@ void errors(connection& db)
     CHECK(require(refql::execute(db, keys)).size() == 3);
     auto bad = refql::execute(db, require(ordered().project(key, points)));
     CHECK(!bad && bad.error().message.contains("score"));
+    auto batch = refql::execute_batch(db, require(ordered().project(key, points)));
+    CHECK(!batch && batch.error().message == bad.error().message);
+    CHECK(!refql::execute_batch(db, require(ordered().limit(-1).project(key))));
     CHECK(!refql::execute(db, require(ordered().project(select_column("team")))));
     CHECK(!refql::execute(db, require(ordered().limit(-1).project(key))));
     require(db.execute(R"(INSERT INTO "group" VALUES (NULL,1))"));

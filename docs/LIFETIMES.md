@@ -21,6 +21,8 @@ blocking I/O.
 | Query | Owns stored runtime operands. Builders perform no I/O. |
 | Eager result | Owns a vector of decoded values. References into it follow vector invalidation rules. |
 | Runtime projection | The row owns its selected values. The span from `values()` and reference from `get_ref()` borrow that row. `take()` moves out one selected value. |
+| Projection slot | Owns an offset and field identity. Can outlive the query and be reused with compatible rows. |
+| [Dynamic batch](DYNAMIC_PROJECTIONS.md#batch-execution) | Move-only owner. Iterators, views, spans and references expire on batch move, replacement or destruction. `view.own()` copies an independent row when its values are copyable. |
 | Result set | Move-only. Owns a decoder and a single-pass cursor. The query can die after opening. |
 
 ## Stopping a stream

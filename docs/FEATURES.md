@@ -23,6 +23,7 @@ CMake discovery from versions actually tested.
 | CRUD, mapping and custom codecs | Yes | Yes |
 | Typed and dynamic predicates, ordering, IN and paging | Yes | Yes |
 | Scalar, tuple, named and runtime projections | Yes | Yes |
+| [Runtime projection slots and batches](DYNAMIC_PROJECTIONS.md#reusable-positions) | Yes | Yes |
 | Foreign-key inner and left joins, including self joins | Yes | Yes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | Ordered NULLs | First ascending, last descending | Same via explicit NULL ordering |

@@ -48,6 +48,16 @@ void grouping(auto& db)
     CHECK(!require(cursor.next()));
 
     auto key = require(joined.resolve(parent, "id"));
+    auto child_key = require(joined.resolve(child, "id"));
+    auto selected = require(joined.order_by(boss.ascending(), member.ascending()).dynamic()
+                                 .project(child_key, key));
+    auto member_slot = require(selected.projection.locate(member));
+    auto boss_slot = require(selected.projection.locate(boss));
+    auto batch = require(refql::execute_batch(db, selected));
+    static_assert(std::same_as<decltype(batch[0].get(member_slot)), refql::result<std::optional<int>>>);
+    CHECK(batch.size() == 5 && require(batch[0].get(member_slot)) == 2);
+    CHECK(require(batch[0].get(boss_slot)) == 1 && !require(batch[4].get(member)));
+    CHECK(require(batch[4].get(boss)) == 4 && !require(batch[4].own().get(member_slot)));
     auto runtime = require(joined.dynamic().group_by(key)).order_by(key.ascending())
         .project(refql::group_keys, refql::count(member), refql::sum(member));
     auto summaries = require(refql::execute(db, runtime));

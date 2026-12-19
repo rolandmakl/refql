@@ -100,11 +100,9 @@ S1–S2 and the cost of statement stepping after these changes.
    and row-view reuse.
    A separate candidate for repeated writes is reusing parameter scratch
    space and avoiding the extra terminated SQL copy in one-shot libpq calls.
-2. **Measure dynamic row allocation and repeated lookup.** SQLite memory
-   `query/runtime` moved from 291 to 293 µs, within noise. Borrowing and
-   consuming accessors help callers that read a value repeatedly or transfer
-   it. This benchmark only materializes rows. Measure actual access patterns
-   before adding an index or inline variant storage to every row.
+2. **Dynamic projections.** The [C1 measurements](DYNAMIC_PROJECTION_PERFORMANCE.md#implemented-apis)
+   cover checked positions and optional batch storage for eager reads.
+   Inline variant storage remains deferred.
 3. **Consider batching catalog reads for frequent schema checks.**
    PostgreSQL inspection of four tables took 10.59 ms versus 2.75 ms
    for one. Profile catalog round trips before combining requests.

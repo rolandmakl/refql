@@ -276,7 +276,21 @@ for the cache threshold and the decision to defer P4 (row-view reuse).
 | S1 | Combined NULL and storage checks for the four primitive readers and built-in optional codecs |
 | S2 | Direct lifetime, generation and bounds checks without intermediate statement results |
 
-See the [measurements and S3 reassessment](docs/SQLITE_MATERIALIZATION.md).
+S3 (caching the column count) is deferred based on the
+[stepping measurements](docs/SQLITE_MATERIALIZATION.md#s3-reassessment).
+
+## C1 — Dynamic projection lookup and storage
+
+| Increment | Status and deliverable |
+|---|---|
+| C1a | Complete. Checked, reusable field positions for owning rows and batch views |
+| C1b.1 | Complete. Move-only batch, borrowed row views, constant-time lookup and explicit owning copies |
+| C1b.2 | Complete. `execute_batch` shares SELECT validation, decoding and ADL dispatch on both backends |
+| C1b.3 | Complete. [Lookup and materialization benchmarks](docs/DYNAMIC_PROJECTION_PERFORMANCE.md#implemented-apis) |
+| C1c | Deferred. Inline slots increase row size and relocation costs for narrow projections |
+
+The [runtime projection guide](docs/DYNAMIC_PROJECTIONS.md) describes the
+ownership choices. Runtime grouping keys keep their existing owning rows.
 
 ## Cross-cutting learning track
 
@@ -314,3 +328,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2 — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |
+| C1 — Dynamic projections | C1a and C1b complete. C1c deferred ([measurements](docs/DYNAMIC_PROJECTION_PERFORMANCE.md)) |
