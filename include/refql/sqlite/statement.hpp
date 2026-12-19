@@ -10,6 +10,7 @@
 
 namespace refql::sqlite {
 
+/// Move-only prepared statement. Bind at one-based slots before stepping or after reset.
 class statement
 {
 public:
@@ -34,7 +35,7 @@ public:
         return bind(index, static_cast<std::int64_t>(value));
     }
 
-    // An empty optional means completion. Call reset() before another execution.
+    /// An empty optional means completion. Call reset() before another execution.
     [[nodiscard]] result<std::optional<row_view>> step();
     [[nodiscard]] result<void> execute(); // Only statements without result columns.
     [[nodiscard]] result<void> reset();   // Retains bound values.

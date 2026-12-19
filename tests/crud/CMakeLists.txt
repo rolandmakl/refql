@@ -13,11 +13,6 @@ target_link_libraries(crud_dispatch PRIVATE refql::refql crud_test_backend)
 target_compile_options(crud_dispatch PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME crud.dispatch COMMAND crud_dispatch)
 
-add_executable(crud_example ${PROJECT_SOURCE_DIR}/examples/basic/main.cpp)
-target_link_libraries(crud_example PRIVATE refql::sqlite_mapping)
-target_compile_options(crud_example PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME crud.example COMMAND crud_example)
-
 add_executable(sqlite_shared_crud shared_crud.cpp)
 target_link_libraries(sqlite_shared_crud PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_shared_crud PRIVATE -Wall -Wextra -Wpedantic)

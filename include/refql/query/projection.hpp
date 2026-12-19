@@ -195,6 +195,7 @@ struct assignment
 
 } // namespace detail
 
+/// Assign a selected field or aggregate to a compatible member of the output record.
 template<std::meta::info Output, detail::projection_item Item>
     requires detail::persisted_field<Output>
 [[nodiscard]] constexpr auto into(Item)

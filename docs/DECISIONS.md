@@ -144,7 +144,7 @@ Status vocabulary:
 **Status:** Accepted. Resolves the compiler choice in D009.
 
 Use the Dockerfile's digest-pinned official GCC 16.2.0 image with CMake, Ninja
-and CTest. The [M0 probes](../README.md#verified-toolchain-probes) passed with
+and CTest. The [M0 probes](DEVELOPMENT.md#verified-toolchain-probes) passed with
 `-std=c++26` and target-specific `-freflection`, including annotation extraction.
 This covers our immediate needs without a development compiler or changes to
 the host toolchain. Run the probes again before changing the compiler pin.
@@ -725,6 +725,42 @@ buffers at the cost of potentially blocking early termination. Reusable
 statements and guards can defer destruction work until the stream ends.
 See the [shared contracts](../tests/shared/), [two-driver test](../tests/postgres/both.cpp)
 and [stream lifetime tests](../tests/postgres/streaming.cpp).
+
+## D038 — Reproducible performance measurements
+
+Accepted for M11a. Keep the [benchmark suite](../benchmarks/) optional.
+The dedicated tools image compiles Google Benchmark 1.9.1 in Release
+mode. A development package trial reported a debug framework even with a
+Release workload, so the report generator checks the recorded build type.
+
+Compare native, driver, mapping and high-level operations within one engine
+using the same fixture and transaction boundaries. Separate one-shot calls
+from prepared statement reuse. A comparison that gave only the native path
+a reusable statement would mix preparation and mapping costs. Measure query
+construction separately from database calls. Use separate processes for peak
+memory and prebuild the library for serial consumer compile probes.
+
+Record the environment and raw samples in ignored build trees. Publish
+reviewed [measurements and limitations](BENCHMARKS.md). Three repetitions
+on a shared development machine can show large variation. This evidence
+supports profiling decisions, with no automatic regression gate, cache
+policy or general performance guarantee.
+
+## D039 — Source examples and reference documentation
+
+Accepted for M11b. The [API guide](API.md), [feature matrix](FEATURES.md)
+and [executable examples](../examples/README.md) are the user entry points.
+Keep historical decisions and milestone tracking in their own documents.
+The common example sources compile independently against each backend.
+Driver-specific code illustrates the differences in raw execution and codecs.
+A separate application links both backends and executes the same query.
+
+Examples use CTest for checked output and an explicit rollback boundary
+for shared fixtures. Keep the existing basic and maintenance tests enabled
+in the SQLite suite. Optional Doxygen output supplements the Markdown guides.
+Experimental C++26 constructs may not parse fully in documentation tools.
+The compiled examples verify the interfaces in use. These are source builds.
+Package installation and independent consumer validation remain deferred.
 
 ## Open design questions
 

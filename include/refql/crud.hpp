@@ -74,6 +74,7 @@ auto record_writer(const T& object)
 
 // Each unqualified execute_* call selects a compiled backend overload by ADL.
 // All metadata and callbacks are borrowed only until that call returns.
+/// Insert one entity and return its persisted key. Generated fields are omitted. The argument stays unchanged.
 template<crud_entity T, class DB>
 [[nodiscard]] result<key_type_t<T>> insert(DB& db, const T& object)
 {
@@ -94,6 +95,7 @@ template<crud_entity T, class DB>
     return std::move(*key);
 }
 
+/// Load one owning record by key. An empty optional means no match. A failed result carries an error.
 template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
 [[nodiscard]] result<std::optional<T>> find(DB& db, const K& key)
@@ -113,6 +115,7 @@ template<crud_entity T, class DB, class K>
     return found;
 }
 
+/// Materialize all records in unspecified order. Use an ordered SELECT for stable pagination.
 template<crud_entity T, class DB>
 [[nodiscard]] result<std::vector<T>> list(DB& db)
 {
@@ -130,6 +133,7 @@ template<crud_entity T, class DB>
     return rows;
 }
 
+/// Write all persisted non-key members by primary key and return the affected row count.
 template<crud_entity T, class DB>
     requires (entity_descriptor<T>::columns.size() > 1)
 [[nodiscard]] result<std::int64_t> update(DB& db, const T& object)
@@ -138,6 +142,7 @@ template<crud_entity T, class DB>
     return execute_update(db, {describe_table(db, std::type_identity<T>{}), write});
 }
 
+/// Delete by key and return the affected row count. Zero is a successful miss.
 template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
 [[nodiscard]] result<std::int64_t> erase(DB& db, const K& key)

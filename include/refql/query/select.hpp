@@ -125,12 +125,14 @@ public:
     }
 };
 
+/// Build a typed SELECT without database I/O. The returned query owns its runtime operands.
 template<reflected_record T>
 [[nodiscard]] constexpr auto select()
 {
     return select_query<T>{};
 }
 
+/// Build a typed SELECT without database I/O. The returned query owns its runtime operands.
 template<reflected_record T, class Role>
 [[nodiscard]] constexpr auto select(source_token<T, Role>)
 {

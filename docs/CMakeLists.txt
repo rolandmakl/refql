@@ -1,0 +1,13 @@
+find_package(Doxygen REQUIRED)
+set(DOXYGEN_PROJECT_BRIEF "C++26 reflected database operations and C++23 drivers")
+set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set(DOXYGEN_GENERATE_LATEX NO)
+set(DOXYGEN_EXTRACT_ALL YES)
+set(DOXYGEN_EXCLUDE_SYMBOLS "*::detail" "*::detail::*")
+set(DOXYGEN_EXCLUDE_PATTERNS "*/detail/*")
+set(DOXYGEN_SOURCE_BROWSER YES)
+set(DOXYGEN_QUIET YES)
+set(DOXYGEN_HAVE_DOT NO)
+set(DOXYGEN_PREDEFINED "__cpp_impl_reflection=202603")
+doxygen_add_docs(refql_docs "${PROJECT_SOURCE_DIR}/include/refql"
+    COMMENT "Generate the refql HTML reference")

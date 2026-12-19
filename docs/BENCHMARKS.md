@@ -1,0 +1,189 @@
+# Benchmarks
+
+The M11 baseline measures the cost of each level of refql against native
+database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
+and [complete PostgreSQL results](benchmarks/postgres.md) for all 127
+workloads per storage mode, variation, memory and compilation results.
+
+## Reproduce the baseline
+
+Run the following sequentially on an idle machine. Use the same Docker
+resource limits for each run. Each report needs its runtime and compilation
+inputs. The tools image builds Google Benchmark 1.9.1 in Release mode from
+the source archive supplied by Debian. Ordinary refql builds need none of
+these tools.
+
+```sh
+./dev benchmark
+./dev postgres benchmark
+./dev benchmark-compile
+./dev postgres benchmark-compile
+./dev benchmark-report
+./dev postgres benchmark-report
+```
+
+The first invocation builds the image if necessary. Use `./dev tools-image`
+to rebuild explicitly. The SQLite runtime command measures private memory
+and a fresh temporary file in the container. PostgreSQL uses a disposable
+server with one persistent client connection on isolated loopback. Compilation
+and report generation do not start a database.
+
+Find the results under `build/docker/gcc-16.2/tools/` or
+`build/docker/postgres-gcc-16.2/tools/`.
+
+| File | Contents |
+|---|---|
+| `benchmark/environment.json` | Compiler, build flags, CPU and operating system |
+| `benchmark/{sqlite-memory,sqlite-file,postgres-server}.json` | Google Benchmark samples, aggregates and driver context for the selected backend |
+| `benchmark/*-memory.json` accompanying each run | Per-process peak RSS and elapsed time for fixture, eager, streaming and first-row runs |
+| `benchmark-compile/compilation.json` | Time, memory and sizes for 19 separate consumer probes |
+| `benchmark-compile/environment.json` | Compiler and representative commands for the probes |
+| `report.md` | Generated tables for review before publishing a new baseline |
+
+For a native Release build enable `REFQL_BUILD_BENCHMARKS` and provide
+Google Benchmark 1.9.1. Build the `bench_sqlite` or `bench_postgres` target.
+For example, from a configured build directory run
+
+```sh
+benchmarks/bench_sqlite memory --benchmark_filter='^scan/.*1000/' --benchmark_min_time=0.1s
+```
+
+Use `file` for file-backed SQLite. A direct `bench_postgres server` invocation
+requires `REFQL_BENCH_POSTGRES` pointing to an **empty, disposable** database.
+The workload creates, populates, commits and drops public tables named
+`refql_bench_*`. Interrupted runs can leave tables behind. Prefer the
+Docker helper. The runner and report scripts assume Linux, Ninja, GNU
+time and Python 3 as supplied in the tools image.
+
+## Baseline observations
+
+Measured on 19 December 2026 with GCC 16.2.0, libstdc++, CMake, Ninja,
+Release `-O3 -DNDEBUG`, C++23 drivers and C++26 mapping and query workloads
+with `-freflection`. The client ran on a Core i5-12600K under Linux x86-64
+in WSL2. SQLite 3.46.1 used synchronous setting 2 and memory or delete
+journaling. PostgreSQL and libpq were both 17.12. The two database engines
+have different storage and transport costs. Compare implementations within
+a row.
+
+### Reading 1,000 records
+
+Median wall time in microseconds, including one-shot execution and
+construction of an owning vector of three-field records.
+
+| Environment | Native | Driver | Mapping | Typed SELECT |
+|---|---:|---:|---:|---:|
+| SQLite memory | 197 | 277 | 372 | 378 |
+| SQLite file | 204 | 267 | 399 | 372 |
+| PostgreSQL loopback | 507 | 634 | 588 | 673 |
+
+The SQLite memory run shows a measurable cost for checked decoding and
+name-based mapping. Preparing the typed SELECT added little in this sample
+relative to the full mapped read. The PostgreSQL driver sample had a 16%
+coefficient of variation. These runs cannot establish a reliable ordering
+between closely spaced values.
+
+### Reusing a statement for 10,000 inserts
+
+Median wall time in milliseconds per committed batch of supplied keys.
+Both columns use reflected binding and return one key per row.
+
+| Environment | One-shot mapping | Reused statement |
+|---|---:|---:|
+| SQLite memory | 48.1 | 23.2 |
+| SQLite file | 48.3 | 26.9 |
+| PostgreSQL loopback | 733 | 537 |
+
+Statement reuse reduced elapsed time in each of these runs. Applications
+with a stable bulk write can already prepare once and use `bind_record`.
+High-level CRUD uses the one-shot strategy. These measurements do not
+establish a cache policy or imply a particular gain on other workloads.
+
+### Streaming 100,000 rows
+
+Peak resident memory in MiB for separate client processes. The fixture
+column includes setup, which can determine the peak. PostgreSQL server
+memory is outside these measurements.
+
+| Environment | Fixture | Eager | Stream all | Read first and close |
+|---|---:|---:|---:|---:|
+| SQLite memory | 21.0 | 24.3 | 21.1 | 21.1 |
+| SQLite file | 8.1 | 18.1 | 8.1 | 8.1 |
+| PostgreSQL loopback | 9.0 | 31.6 | 9.2 | 9.2 |
+
+The PostgreSQL stream took 44.0 ms to consume completely and 36.9 ms to
+read one row and close. Closing drains unread results. For an application
+that only wants the first row, use an explicit limit. The high-water
+measurements include allocator behavior and database setup. Subtracting
+independent peaks does not give a precise allocation count.
+
+### Compile-time work
+
+Clean consumer build and link time in seconds, measured once per case.
+The library was prebuilt. The full tables include rebuild times, peak
+memory and binary sizes.
+
+| Query case | SQLite 5 fields | SQLite 100 | PostgreSQL 5 | PostgreSQL 100 |
+|---|---:|---:|---:|---:|
+| Typed filter | 3.67 | 3.52 | 3.63 | 3.60 |
+| Runtime-selected filter | 4.15 | 10.45 | 4.31 | 10.31 |
+| Joined and grouped projection | 2.58 | 2.83 | 2.47 | 3.14 |
+
+The wide dynamic case reached about 802 MiB peak compiler RSS on SQLite
+and 818 MiB on PostgreSQL. Runtime selection instantiates support for
+candidate fields. This is a useful profiling target. The experiment
+measures complete programs and does not isolate a single template.
+
+## What the timer includes
+
+- [Fixtures](../benchmarks/common/dataset.hpp) use 100,000 records, ten
+  foreign-key parents and a fixed owning string. Connections, initial
+  schema creation, fixture loading and initial query construction are
+  outside the execution timer. The `construct` cases time query work
+  separately without database calls. `move_pair` transfers a dynamic query
+  out and back. Other cases include predicate composition, copying,
+  resolving a field, selecting columns and owning a variable-length list.
+- [Comparisons](../benchmarks/common/comparisons.hpp) use direct
+  [SQLite](../benchmarks/sqlite/backend.hpp) or [libpq](../benchmarks/postgres/backend.hpp)
+  calls, checked refql driver calls with manual column positions, reflected
+  mapping and public CRUD or query operations. Native code knows the
+  fixture's physical types. The library checks inputs and conversions.
+  The difference includes validation, allocation and result handling.
+- SQLite `once` prepares and finalizes each statement. PostgreSQL `once`
+  submits parameters with the SQL. `reuse` prepares before the timer and
+  executes repeatedly. SQLite resets the statement. PostgreSQL uses a
+  named statement and binary parameters and results. The native and driver
+  paths use prewritten SQL. The public API also renders its SQL at execution.
+  No run attempts to evict the database or OS page cache.
+- `hit` and `miss` use a fixed primary key. `scan` reads ordered prefixes
+  of 100, 1,000 or 100,000 records. `wide` reads 1,000 ten-column records
+  using repeated text under distinct aliases. It measures wider decoding
+  without changing the table. The suite validates scan contents and lookup
+  outcomes before timing.
+- Supplied-key `insert` batches contain 1, 100, 1,000 or 10,000 rows.
+  Generated-key batches contain 100 rows. Update and erase use one or 100.
+  Each batch includes an explicit transaction and commit except
+  `autocommit`, which performs 20 independent inserts. Each insert uses
+  RETURNING. Fixture reset and verification of stored rows are outside
+  the timer. The mapping tier applies where a complete persisted record is
+  bound or read. Mutations with partial records use the other three tiers.
+- [High-level cases](../benchmarks/common/workloads.hpp) cover typed and
+  dynamic filtering, IN lists, scalar, tuple, named and dynamic projections,
+  foreign-key joins, grouped HAVING, single and multi-table inspection and
+  cursor consumption. They check result counts or reports. Shared integration
+  tests exercise detailed semantics. These cases measure the public operation
+  directly and have no corresponding native timing in the report.
+- Execution uses Google Benchmark real time with three repetitions.
+  Adaptive loops request at least 20 ms per repetition. Writes use fixed
+  iteration counts of 20 for single-row batches, three for 100 rows and one
+  otherwise. Results are medians. CV is sample standard deviation divided
+  by the mean. System load, planner state, storage and Docker scheduling
+  all contribute to variation. No regression thresholds are applied.
+- [Compilation probes](../benchmarks/compile/probe.cpp) build the C++23
+  driver case and six C++26 cases with 5, 20 and 100 fields. The metadata
+  case requests table creation. Other cases instantiate mapped reads and
+  writes, CRUD, typed and dynamic filters or a joined grouped projection.
+  Each clean measurement builds two translation units serially and links.
+  Rebuilding only the workload translation unit includes relinking.
+  Probes never execute SQL. GNU time reports maximum resident memory.
+  Object sizes cover the workload translation unit. Executable sizes
+  include linked code and use unstripped Release artifacts.

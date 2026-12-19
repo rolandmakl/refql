@@ -19,6 +19,7 @@ namespace detail { struct connection_state; struct arguments; }
 
 [[nodiscard]] int client_version() noexcept;
 
+/// Borrows a row from its result buffer. Column numbers start at zero.
 class row_view
 {
     std::weak_ptr<pg_result> owner_;
@@ -36,6 +37,7 @@ public:
     [[nodiscard]] result<std::string_view> value(int index, unsigned type) const;
 };
 
+/// Owns a complete binary result independently of the connection. Moving transfers ownership.
 class result_buffer
 {
     std::shared_ptr<pg_result> data_;
@@ -54,6 +56,7 @@ public:
     [[nodiscard]] result<std::int64_t> affected_rows() const;
 };
 
+/// An owning sequence of typed binary parameters. Bind consecutive slots starting at one.
 class parameter_list
 {
     friend struct detail::arguments;
@@ -75,6 +78,7 @@ public:
     [[nodiscard]] result<void> bind(int slot, unsigned type, std::optional<std::string> bytes);
 };
 
+/// Transaction guard. Roll back an aborted transaction before attempting further work.
 class transaction
 {
     std::shared_ptr<detail::connection_state> state_;
@@ -93,6 +97,7 @@ public:
     [[nodiscard]] result<void> rollback() { return finish(false); }
 };
 
+/// A move-only named statement retaining its session. Parameter OIDs must match the prepared types.
 class prepared_statement
 {
     std::shared_ptr<detail::connection_state> state_;
@@ -112,6 +117,7 @@ public:
     [[nodiscard]] result<void> close();
 };
 
+/// Move-only blocking PostgreSQL connection. An active stream reserves the session until it closes.
 class connection
 {
     friend class cursor;
@@ -122,9 +128,11 @@ public:
     REFQL_COPY_PROTECTOR(connection);
     REFQL_MOVE_DEFAULT(connection);
 
+    /// Connect with libpq options and set UTF-8 client encoding.
     [[nodiscard]] static result<connection> open(std::string_view conninfo);
     [[nodiscard]] result<void> close();
     [[nodiscard]] pg_conn* handle() const noexcept;
+    /// Execute one parameterized statement and buffer all results. COPY is unsupported.
     [[nodiscard]] result<result_buffer> execute(std::string_view sql, const parameter_list& parameters = {});
     [[nodiscard]] result<prepared_statement> prepare(std::string_view sql);
     [[nodiscard]] result<transaction> begin_transaction();

@@ -23,6 +23,7 @@ enum class storage_class
     blob,
 };
 
+/// Borrows the current row until step, reset or finalization. Columns start at zero.
 class row_view
 {
 public:

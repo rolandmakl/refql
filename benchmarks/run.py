@@ -1,0 +1,76 @@
+"""Run in the tools container. All generated data stays below the CMake binary directory."""
+import json
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+
+def command(*args):
+    subprocess.run(args, check=True)
+
+
+def report(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    print(path, flush=True)
+
+
+def measured(tree, *args):
+    result = tree / "time.txt"
+    command("/usr/bin/time", "-o", result, "-f", "%e %M", *args)
+    seconds, rss = result.read_text().split()
+    return {"seconds": float(seconds), "peak_kib": int(rss)}
+
+
+def compilation(tree, backend):
+    command("cmake", "--build", tree, "--parallel", "3", "--target", f"refql_{backend}_mapping")
+    results = []
+    for case in ("driver", "metadata", "mapping", "crud", "typed", "dynamic", "grouped"):
+        for width in ([0] if case == "driver" else [5, 20, 100]):
+            name = f"probe_{backend}_{case}_{width}"
+            out = tree / "benchmarks"
+            objects = out / "CMakeFiles" / (name + ".dir") / "compile"
+            build = ["cmake", "--build", tree, "--parallel", "1", "--target", name]
+            # Invalidate just this probe, preserving the prebuilt library.
+            probe = objects / "probe.cpp.o"
+            probe.unlink(missing_ok=True)
+            (objects / "main.cpp.o").unlink(missing_ok=True)
+            clean = measured(tree, *build)
+            probe.unlink()
+            incremental = measured(tree, *build)
+            results.append(dict(case=case, fields=width, clean=clean, incremental=incremental,
+                                object_bytes=probe.stat().st_size, executable_bytes=(out / name).stat().st_size))
+    report(tree / "compilation.json", results)
+
+
+def runtime(tree, backend):
+    command("cmake", "--build", tree, "--parallel", "3", "--target", f"bench_{backend}")
+    exe = tree / "benchmarks" / f"bench_{backend}"
+    for storage in (["memory", "file"] if backend == "sqlite" else ["server"]):
+        prefix = f"{backend}-{storage}"
+        command(exe, storage, "--benchmark_min_time=0.02s", "--benchmark_repetitions=3",
+                "--benchmark_out_format=json", f"--benchmark_out={tree / prefix}.json")
+        sizes = {mode: measured(tree, exe, storage, mode)
+                 for mode in ("fixture", "eager", "stream", "first")}
+        report(tree / (prefix + "-memory.json"), sizes)
+
+
+if __name__ == "__main__":
+    tree = Path(sys.argv[1]).resolve()
+    backend, action = sys.argv[2:]
+    cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                if line.startswith("model name")), "unknown")
+    commands = json.loads((tree / "compile_commands.json").read_text())
+    flags = {}
+    for entry in commands:
+        source = Path(entry["file"]).relative_to(Path.cwd())
+        line = entry["command"]
+        if "probe_" in line and f"probe_{backend}_typed_5." not in line:
+            continue
+        flags[str(source)] = line.split(" -o ")[0].replace(str(Path.cwd()), "<src>")
+    report(tree / "environment.json", dict(backend=backend, cpu=cpu, system=platform.platform(),
+           compiler=subprocess.check_output(["c++", "--version"], text=True).splitlines()[0], flags=flags))
+    if action == "benchmark-compile":
+        compilation(tree, backend)
+    else:
+        runtime(tree, backend)

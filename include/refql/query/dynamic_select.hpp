@@ -108,12 +108,14 @@ public:
     }
 };
 
+/// Build a mutable query without I/O. Resolve runtime field names in its current source scope.
 template<reflected_record T>
 [[nodiscard]] auto dynamic_select()
 {
     return dynamic_select_query<T>{};
 }
 
+/// Build a mutable query without I/O. Resolve runtime field names in its current source scope.
 template<reflected_record T, class Role>
 [[nodiscard]] auto dynamic_select(source_token<T, Role>)
 {

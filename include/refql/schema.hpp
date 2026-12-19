@@ -60,12 +60,14 @@ struct schema_validation_report
 };
 
 // The backend supplies physical type information alongside the shared metadata.
+/// Execute table and index creation. Start an explicit transaction for atomic multi-statement creation.
 template<reflected_record T, class DB>
 [[nodiscard]] result<void> create_table(DB& db)
 {
     return execute_create_table(db, describe_table(db, std::type_identity<T>{}));
 }
 
+/// Inspect the live schema. Drift is reported as issues in a successful result.
 template<reflected_record T, class DB>
 [[nodiscard]] result<schema_report> validate_table(DB& db, validation_mode mode = validation_mode::exact)
 {
@@ -74,6 +76,7 @@ template<reflected_record T, class DB>
 
 // Inspect exactly the requested tables in order. Drift is a finding, so
 // continue collecting reports. An inspection error stops the operation.
+/// Check the requested tables in order. An inspection error stops the operation.
 template<reflected_record... Entities, class DB>
     requires (sizeof...(Entities) > 0)
 [[nodiscard]] result<schema_validation_report> validate_schema(DB& db, validation_mode mode = validation_mode::exact)

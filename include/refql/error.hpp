@@ -5,6 +5,7 @@
 
 namespace refql {
 
+/// An owning diagnostic. Native codes and SQLSTATE depend on the backend and failure site.
 struct error
 {
     int code;
@@ -14,6 +15,7 @@ struct error
     std::string sqlstate{};
 };
 
+/// Checked success value or an owning error. Inspect the result before dereferencing.
 template<class T>
 using result = std::expected<T, error>;
 

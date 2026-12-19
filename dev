@@ -11,20 +11,33 @@ if [ "${1:-}" = postgres ]; then
     image=refql-postgres-dev:16.2
     prefix=docker/postgres-gcc-16.2
 fi
-build_image() {
-    docker build --build-arg "REFQL_POSTGRES=$postgres" -t "$image" .
-}
 action=${1:-help}
+case "$action" in
+    benchmark|benchmark-compile|benchmark-report|tools-image|docs)
+        image=refql-tools:16.2-benchmark-1.9.1
+        prefix="$prefix/tools"
+        tools=ON
+        ;;
+    *) tools=OFF ;;
+esac
+
+build_image() {
+    with_postgres=$postgres
+    if [ "$tools" = ON ]; then with_postgres=ON; fi
+    docker build --build-arg "REFQL_POSTGRES=$with_postgres" --build-arg "REFQL_TOOLS=$tools" -t "$image" .
+}
 preset=${2:-debug}
 
 usage() {
-    echo 'Usage: ./dev [postgres] image | shell | {configure|build|test|clean} [debug|release]'
+    echo 'Usage: ./dev [postgres] image | shell | {configure|build|test|clean|examples} [debug|release]'
+    echo '       ./dev [postgres] benchmark | benchmark-compile | benchmark-report | docs | tools-image'
 }
 
 case "$action" in
     help|-h|--help) usage; exit 0 ;;
-    image) build_image; exit ;;
-    shell|configure|build|test|clean) ;;
+    image|tools-image) build_image; exit ;;
+    benchmark|benchmark-compile|benchmark-report|docs) preset=release ;;
+    shell|configure|build|test|clean|examples) ;;
     *) usage >&2; exit 2 ;;
 esac
 case "$preset" in
@@ -41,7 +54,7 @@ fi
 output="$PWD/build/$prefix"
 mkdir -p "$output"
 set -- docker run --rm
-if [ "$postgres" = ON ] && [ "$action" = test ]; then
+if [ "$postgres" = ON ] && { [ "$action" = test ] || [ "$action" = examples ] || [ "$action" = benchmark ]; }; then
     # The server and test runner share only an isolated loopback interface.
     server_image=postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
     server=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
@@ -54,8 +67,9 @@ if [ "$postgres" = ON ] && [ "$action" = test ]; then
         if [ "$attempts" -ge 60 ]; then docker logs "$server"; exit 1; fi
         sleep 1
     done
-    set -- "$@" --network "container:$server" \
-        -e "REFQL_TEST_POSTGRES=host=127.0.0.1 user=postgres dbname=refql_test connect_timeout=5"
+    conninfo="host=127.0.0.1 user=postgres dbname=refql_test connect_timeout=5"
+    set -- "$@" --network "container:$server" -e "REFQL_TEST_POSTGRES=$conninfo" \
+        -e "REFQL_BENCH_POSTGRES=$conninfo" -e "REFQL_EXAMPLE_POSTGRES=$conninfo"
 fi
 if [ "$action" = shell ]; then
     set -- "$@" -it
@@ -67,6 +81,34 @@ set -- "$@" --user "$(id -u):$(id -g)" -w "$PWD" \
 if [ "$action" = shell ]; then
     exec "$@" bash
 fi
+
+case "$action" in
+    benchmark-report)
+        "$@" python3 benchmarks/report.py "$output"
+        exit 0 ;;
+    benchmark|benchmark-compile|docs)
+        tree="$output/$action"
+        if [ "$action" = docs ]; then
+            "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF
+            "$@" cmake --build "$tree" --target refql_docs
+        else
+            backend=sqlite
+            sqlite=ON
+            if [ "$postgres" = ON ]; then backend=postgres; sqlite=OFF; fi
+            "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=OFF -DREFQL_BUILD_BENCHMARKS=ON \
+                -Ubenchmark_DIR -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
+            "$@" python3 benchmarks/run.py "$tree" "$backend" "$action"
+        fi
+        exit 0 ;;
+    examples)
+        tree="$output/examples-$preset"
+        "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE="$preset" \
+            -DREFQL_BUILD_POSTGRES="$postgres" -DREFQL_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON
+        "$@" cmake --build "$tree" --target refql_examples --parallel 3
+        "$@" ctest --test-dir "$tree" -L examples --output-on-failure
+        exit 0 ;;
+esac
 
 # Give WSL IntelliSense the matching C++ headers without installing GCC.
 if [ ! -d "$output/headers/target" ]; then

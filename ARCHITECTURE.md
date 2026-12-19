@@ -405,7 +405,7 @@ backend. A PostgreSQL stream owns the session's active result exchange until
 drained. SQLite can interleave independent statements on one connection.
 The [shared tests](tests/shared/) exercise both through ADL.
 
-## 10. Repository shape (proposed)
+## 10. Repository shape
 
 ```text
 .
@@ -438,6 +438,13 @@ Create directories as their implementations arrive. No need for empty modules, a
 
 ## 11. Performance and observability
 
-Prefer prepared statements, predictable ownership, explicit transactions for batches, and typed decoding over repeated intermediate JSON or dynamic field maps. Avoid claiming zero overhead or universal allocation-free execution. Compare reflected mapping with equivalent hand-written SQLite C API operations under the same schema and transaction conditions in later benchmarks. Include cold vs warm preparation costs and meaningful workload sizes.
+The optional [benchmark suite](benchmarks/) compares typed reads and
+writes against SQLite C and libpq calls on matching fixtures. It separates
+statement reuse from per-call preparation or parameter submission.
+The [measurement guide](docs/BENCHMARKS.md) records transaction boundaries,
+runtime samples, client memory and consumer compilation costs. The two
+engines share workload definitions and keep their native command paths
+separate. Benchmark, example and documentation dependencies stay outside
+the public target interfaces.
 
 Make failure context useful without logging parameter values or sensitive application data by default.

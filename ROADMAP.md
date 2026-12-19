@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M10 are complete. M11 remains proposed. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M11b are complete. M11c and M11d are deferred. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -223,13 +223,28 @@ failure modes and native behavior. SQLite remains the default. See the
 
 ## M11 — Benchmarks, documentation and packaging
 
-**Goal:** credible, consumable library with measured behavior.
+**Goal** — Make refql measurable and usable through verified examples,
+reference documentation and, later, an independently consumable package.
 
-- Compare generated mapping with equivalent native prepared statements under matching conditions, including batch sizes and transaction boundaries.
-- Record compiler, build flags, SQLite version, workload and limitations. Distinguish runtime and compile-time costs.
-- Finalize public examples, build/install/export instructions, supported feature matrix, and license once selected by the owner.
+| Increment | Status and deliverable |
+|---|---|
+| M11a.1 | Complete. Optional Google Benchmark infrastructure and deterministic datasets |
+| M11a.2 | Complete. Native, driver, mapping and high-level runtime measurements across both backends |
+| M11a.3 | Complete. Query construction and process memory comparisons |
+| M11a.4 | Complete. Clean and incremental consumer builds, compiler memory, object and executable sizes |
+| M11a.5 | Complete. Reproducible commands, JSON data and reviewed [baseline reports](docs/BENCHMARKS.md) |
+| M11b.1 | Complete. Short README, [getting started](docs/GETTING_STARTED.md), [development workflow](docs/DEVELOPMENT.md) and [query tour](docs/QUERY_TOUR.md) |
+| M11b.2 | Complete. [Capabilities and type matrix](docs/FEATURES.md), [errors](docs/ERRORS.md) and [lifetimes](docs/LIFETIMES.md) |
+| M11b.3 | Complete. [Executable examples](examples/README.md) with CTest coverage on SQLite, PostgreSQL and both in one program |
+| M11b.4 | Complete. [Public API guide](docs/API.md), header comments and optional HTML reference |
+| M11c.1–5 | Deferred. Binary layout experiment, install and export rules, CMake package components, packaging options, versioning and owner-selected license |
+| M11d | Deferred. Independent installed consumer and relocation testing |
 
-**Acceptance:** reproducible benchmark commands and results; clean consumer build; documented supported features, error/lifetime contracts and known limitations. No unsupported performance or portability claims.
+**Acceptance for M11a and M11b** — Published results distinguish runtime,
+compile time and peak resident memory. Reports state the environment,
+transaction boundaries, statement reuse and limitations. The example
+applications build and run from source. Installation and distribution
+remain separate acceptance work.
 
 ## Cross-cutting learning track
 
@@ -239,7 +254,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 
 | Milestone | Status |
 |---|---|
-| M0 — Toolchain | Complete ([verified probes](README.md#building-and-testing)) |
+| M0 — Toolchain | Complete ([verified probes](docs/DEVELOPMENT.md#verified-toolchain-probes)) |
 | M1 — RAII | Complete ([driver](docs/SQLITE.md), [tests](tests/sqlite/)) |
 | M2 — Codecs | Complete ([contract](docs/CODECS.md), [tests](tests/sqlite/codec.cpp)) |
 | M3 — Reflection mapping | Complete ([contract](docs/MAPPING.md), [tests](tests/mapping/)) |
@@ -260,4 +275,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M8b.3 — Runtime grouping and combined queries | Complete ([contract](docs/DYNAMIC_GROUPING.md), [tests](tests/query/dynamic_grouping.cpp)) |
 | M9 — Schema inspection and maintenance utilities | Complete ([contract](docs/MAINTENANCE.md), [schema tests](tests/schema/), [driver tests](tests/sqlite/), [example](examples/maintenance/)) |
 | M10 — Optional PostgreSQL backend | Complete ([guide](docs/POSTGRES.md), [tests](tests/postgres/)) |
-| M11 — Benchmarks and packaging | Pending |
+| M11a — Benchmarks | Complete ([methodology](docs/BENCHMARKS.md), [sources](benchmarks/)) |
+| M11b — Documentation and examples | Complete ([API](docs/API.md), [examples](examples/README.md)) |
+| M11c — Packaging | Deferred |
+| M11d — Installed consumer verification | Deferred |

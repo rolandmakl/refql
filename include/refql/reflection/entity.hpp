@@ -174,6 +174,7 @@ consteval column_metadata describe_column()
 } // namespace detail
 
 // Relational view of a record. The raw record_descriptor still sees every field.
+/// Compile-time persisted member and constraint metadata. Transient members are excluded.
 template<reflected_record T>
 struct entity_descriptor
 {

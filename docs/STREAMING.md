@@ -109,7 +109,7 @@ A row holding SQL NULL has an engaged outer optional and an empty inner one.
 - Errors during iteration appear once as a failed element. Exhaustion and
   errors release the cursor automatically. A step or decode error takes
   precedence if cleanup also fails. Once terminal, further reads report end.
-- `close()` releases the cursor immediately, reports cleanup errors and is
+- `close()` releases the cursor, reports cleanup errors and is
   idempotent. Destruction and move assignment release the old cursor by
   RAII without reporting cleanup errors. Moving transfers the remaining
   unread rows and ends the source. It never replays a row already fetched.
@@ -118,6 +118,8 @@ A row holding SQL NULL has an engaged outer optional and an empty inner one.
   is safe. Explicit connection close reports `SQLITE_BUSY` while a cursor
   remains open. Follow the [SQLite thread and transaction rules](SQLITE.md).
   Streaming opens no transaction of its own.
+- A [PostgreSQL stream](POSTGRES.md#queries-and-streams) reserves its session.
+  Closing drains remaining results and may block or report a later error.
 
 The client retains one current range element and the projection metadata.
 Total client row storage is independent of the number of rows unless the

@@ -1,0 +1,73 @@
+# API guide
+
+Choose the driver and mapping targets in the [feature matrix](FEATURES.md).
+Include the backend header and the common headers below. The concrete
+connection selects the implementation by [argument-dependent lookup](BACKENDS.md).
+All I/O is explicit and synchronous.
+
+## Records and tables
+
+| Header or call | Contract |
+|---|---|
+| `<refql/reflection/record.hpp>` | `record_descriptor<T>` and `visit_fields` include all supported public fields |
+| `<refql/reflection/entity.hpp>` | `entity_descriptor<T>` and `visit_columns` describe persisted fields in declaration order |
+| `bind_record(writer, object)` | Bind persisted members to an SQLite statement or PostgreSQL parameter list |
+| `read_record<T>(row)` | Decode the complete persisted column set by exact name, independent of order |
+| `refql::create_table<T>(db)` | Create the table and annotated indexes. The caller chooses transaction boundaries |
+| `refql::validate_table<T>(db, mode)` | Return a checked schema report. The default mode is exact |
+| `refql::validate_schema<A, B>(db, mode)` | Inspect only the listed tables and collect drift in order |
+
+Use `[[=refql::table{"books"}]]` on a type and `[[=refql::column{"title"}]]`
+on a member to override names. Member policies include `primary_key`,
+`indexed`, `unique`, `not_null`, `foreign_key` and `transient`.
+Use `std::optional<T>` for nullable members. Schema operations come from
+`<refql/schema.hpp>`. Driver-specific operations are found through the
+backend header. See [mapping](MAPPING.md), [schema](SCHEMA.md),
+[validation](VALIDATION.md) and [maintenance](MAINTENANCE.md).
+
+## CRUD
+
+Include `<refql/crud.hpp>`. For a record `T` with a single primary key,
+`refql::key_type_t<T>` is the declared C++ key type. The table shows
+success values inside [refql::result](ERRORS.md).
+
+| Operation | Success value |
+|---|---|
+| `refql::insert(db, object)` | Returned key. Generated key members are omitted and the argument stays unchanged |
+| `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
+| `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
+| `refql::update(db, object)` | Affected count after writing all non-key persisted members |
+| `refql::erase<T>(db, key)` | Affected count, including zero |
+
+See the [CRUD guide](CRUD.md) and [complete example](../examples/crud/main.cpp).
+
+## Queries
+
+Include `<refql/query.hpp>`. Constructing or transforming a query performs
+no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
+
+| Task | Main entry points | Guide |
+|---|---|---|
+| Filter, order and page | `select<T>()`, `field<^^T::member>`, `where`, `order_by`, `limit`, `offset` | [Typed expressions](QUERY.md) |
+| Compose at runtime | `dynamic_select<T>()`, `dynamic()`, `resolve`, `in` | [Dynamic fields](DYNAMIC.md) |
+| Select output | `project`, `project<R>`, `into` | [Typed](PROJECTIONS.md) and [runtime](DYNAMIC_PROJECTIONS.md) projections |
+| Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |
+| Combine tables | `inner_join`, `left_join`, `relationship` | [Joins](JOINS.md) and [joined output](JOINED_QUERIES.md) |
+| Compute totals | `count`, `sum`, `avg`, `min`, `max` | [Aggregates](AGGREGATES.md) |
+| Group and filter results | `group_by`, `having`, `group_keys` | [Typed](GROUPING.md) and [runtime](DYNAMIC_GROUPING.md) groups |
+| Read results | `execute(db, query)`, `stream(db, query)` | [Streaming](STREAMING.md) and [lifetimes](LIFETIMES.md) |
+
+Joined and grouped queries require explicit projections. Runtime field
+resolution uses persisted names and checks scope. A left join makes fields
+from the right side nullable. A failed operation carries a diagnostic even
+when earlier streamed rows were valid.
+
+## Native APIs and generated reference
+
+For binding, raw queries, transactions, native handles and driver-specific
+constraints see [SQLite](SQLITE.md), [SQLite codecs](CODECS.md) and
+[PostgreSQL](POSTGRES.md). Use `./dev docs` for a searchable Doxygen reference
+under `build/docker/gcc-16.2/tools/docs/docs/html/index.html`. Native builds
+can enable `REFQL_BUILD_DOCS` and build `refql_docs`. Doxygen can omit or
+misread experimental reflection syntax. Use the linked headers and compiled
+examples to verify signatures.

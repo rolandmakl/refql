@@ -14,6 +14,7 @@ namespace refql {
 
 // The backend cursor owns its resources through RAII. Explicit close and
 // normal exhaustion also report cleanup errors through close_cursor().
+/// Move-only single-pass cursor. Iteration and next() share the same position.
 template<class Row, class Cursor, class Decoder>
 class result_set
 {
@@ -49,12 +50,14 @@ public:
         return *this;
     }
 
+    /// Release the cursor and invalidate iterators. PostgreSQL may block while draining unread results.
     [[nodiscard]] result<void> close()
     {
         invalidate();
         return finish();
     }
 
+    /// Advance to an owning row. Exhaustion returns an empty optional. Errors close the cursor.
     [[nodiscard]] result<std::optional<Row>> next()
     {
         invalidate();

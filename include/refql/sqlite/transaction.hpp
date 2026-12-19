@@ -16,6 +16,7 @@ enum class transaction_mode
     exclusive,
 };
 
+/// An unfinished transaction attempts rollback on destruction. Explicit rollback reports failures.
 class transaction
 {
 public:

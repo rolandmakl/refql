@@ -144,6 +144,7 @@ concept entity_query = (Query::scope_type::size == 1) && std::derived_from<Query
 
 } // namespace detail
 
+/// Run a SELECT synchronously and return a vector of owning results. Decoding failures discard partial output.
 template<class DB, detail::entity_query Query>
 [[nodiscard]] auto execute(DB& db, const Query& query)
 {
@@ -151,12 +152,14 @@ template<class DB, detail::entity_query Query>
         db, query, detail::record_projection<typename Query::entity_type>{});
 }
 
+/// Run a SELECT synchronously and return a vector of owning results. Decoding failures discard partial output.
 template<class DB, class Query, class Projection>
 [[nodiscard]] auto execute(DB& db, const projected_query<Query, Projection>& query)
 {
     return detail::execute_query<detail::retrieval::eager>(db, query.base, query.projection);
 }
 
+/// Open a single-pass result set. Bound values are consumed during opening. Later reads and close can fail.
 template<detail::cursor_backend DB, detail::entity_query Query>
 [[nodiscard]] auto stream(DB& db, const Query& query)
 {
@@ -164,6 +167,7 @@ template<detail::cursor_backend DB, detail::entity_query Query>
         db, query, detail::record_projection<typename Query::entity_type>{});
 }
 
+/// Open a single-pass result set. Bound values are consumed during opening. Later reads and close can fail.
 template<detail::cursor_backend DB, class Query, class Projection>
 [[nodiscard]] auto stream(DB& db, const projected_query<Query, Projection>& query)
 {

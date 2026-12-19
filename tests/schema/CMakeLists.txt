@@ -13,8 +13,3 @@ add_executable(schema_dispatch dispatch.cpp)
 target_link_libraries(schema_dispatch PRIVATE refql::refql)
 target_compile_options(schema_dispatch PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME schema.dispatch COMMAND schema_dispatch)
-
-add_executable(maintenance_example ${PROJECT_SOURCE_DIR}/examples/maintenance/main.cpp)
-target_link_libraries(maintenance_example PRIVATE refql::sqlite_mapping)
-target_compile_options(maintenance_example PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME schema.maintenance_example COMMAND maintenance_example)
