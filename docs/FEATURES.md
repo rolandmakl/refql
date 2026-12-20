@@ -28,6 +28,7 @@ CMake discovery from versions actually tested.
 | Foreign-key inner and left joins, including self joins | Yes | Yes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | Ordered NULLs | First ascending, last descending | Same via explicit NULL ordering |
+| [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered or single-row execution |
 | Streaming | Statement stepping | Single-row mode, early close drains results |
 | Multiple open streams per connection | Yes, serialize calls | One active stream |
 | Transaction guard | Deferred, immediate or exclusive | Explicit BEGIN, failed transaction requires rollback |

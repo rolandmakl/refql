@@ -43,6 +43,17 @@ void grouping(auto& db)
     auto rows = require(refql::execute(db, grouped));
     CHECK(rows.size() == 1);
     CHECK((rows[0] == std::tuple{"Bob", 1, 4, 4.0, 4, 4}));
+    auto prepared = require(refql::prepare_select(db, grouped));
+    CHECK(require(prepared.execute(grouped)) == rows);
+    auto next = joined.where(boss > 0).group_by(boss, label)
+        .having(refql::count(member) >= 1 && refql::sum(member) > 4)
+        .order_by(refql::count(member).descending()).limit(2).offset(0)
+        .project(label, refql::count(), refql::sum(member), refql::avg(member),
+                 refql::min(member), refql::max(member));
+    CHECK(require(prepared.execute(next)) == require(refql::execute(db, next)));
+    auto stream = require(prepared.stream(grouped));
+    CHECK(require(stream.next()) == rows[0]);
+    require(stream.close());
     auto cursor = require(refql::stream(db, grouped));
     CHECK(require(cursor.next()) == rows[0]);
     CHECK(!require(cursor.next()));
@@ -53,6 +64,11 @@ void grouping(auto& db)
                                  .project(child_key, key));
     auto member_slot = require(selected.projection.locate(member));
     auto boss_slot = require(selected.projection.locate(boss));
+    auto grouped_columns = require(refql::prepare_select(db, selected));
+    auto prepared_batch = require(grouped_columns.execute_batch(selected));
+    CHECK(!require(prepared_batch[4].get(member_slot)));
+    CHECK(!grouped_columns.execute_batch(require(joined.order_by(boss.ascending(), member.ascending())
+                                                    .dynamic().project(key, child_key))));
     auto batch = require(refql::execute_batch(db, selected));
     static_assert(std::same_as<decltype(batch[0].get(member_slot)), refql::result<std::optional<int>>>);
     CHECK(batch.size() == 5 && require(batch[0].get(member_slot)) == 2);

@@ -119,6 +119,7 @@ class prepared_statement
     std::string name_;
     std::vector<unsigned> types_;
     friend class connection;
+    friend class cursor;
     prepared_statement(std::shared_ptr<detail::connection_state> state, std::string name)
         : state_(std::move(state)), name_(std::move(name)) {}
 
@@ -128,6 +129,7 @@ public:
     prepared_statement& operator=(prepared_statement&&) = delete;
     ~prepared_statement() noexcept;
 
+    [[nodiscard]] std::size_t parameter_count() const noexcept { return types_.size(); }
     [[nodiscard]] result<result_buffer> execute(const parameter_list& parameters = {}) const;
     [[nodiscard]] result<void> close();
 };

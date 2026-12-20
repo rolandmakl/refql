@@ -101,3 +101,8 @@ add_executable(sqlite_shared_grouping shared_grouping.cpp)
 target_link_libraries(sqlite_shared_grouping PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_shared_grouping PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.shared_grouping COMMAND sqlite_shared_grouping)
+
+add_executable(sqlite_prepared prepared.cpp)
+target_link_libraries(sqlite_prepared PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_prepared PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.prepared COMMAND sqlite_prepared)

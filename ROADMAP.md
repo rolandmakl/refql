@@ -309,6 +309,19 @@ Complete. [Raw decoding](docs/MAPPING.md#reusing-a-raw-record-decoder)
 retains one checked column layout and automatically resolves it again on a
 new SQLite execution or PostgreSQL result. See the [B1 and C2 benchmarks](docs/BULK_AND_DECODING.md).
 
+## C4 — Prepared SELECT queries
+
+| Increment | Status and deliverable |
+|---|---|
+| C4a | Complete. Move-only operation with ADL preparation and eager execution on both backends |
+| C4b | Complete. Checked runtime clauses, projection order, IN lengths and paging |
+| C4c | Complete. Joined, grouped, named and runtime projections, including C1 batches |
+| C4d | Complete. [Recovery and compatibility tests](tests/shared/prepared_select.hpp), [non-SQL dispatch](tests/query/dispatch.cpp) and [benchmarks](docs/PREPARED_SELECT_PERFORMANCE.md) |
+| C4e | Complete. Prepared streams with independent cursor lifetime and cleanup |
+
+Use an ordinary query with new values for each execution. See the
+[API and dispatch diagram](docs/PREPARED_SELECT.md).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -348,3 +361,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C1 — Dynamic projections | C1a and C1b complete. C1c deferred ([measurements](docs/DYNAMIC_PROJECTION_PERFORMANCE.md)) |
 | B1 — Bulk inserts | Complete ([measurements](docs/BULK_AND_DECODING.md)) |
 | C2 — Raw record decoder | Complete ([tests](tests/shared/decoder.hpp)) |
+| C4 — Prepared SELECTs | Complete ([measurements](docs/PREPARED_SELECT_PERFORMANCE.md)) |

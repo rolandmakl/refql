@@ -25,6 +25,7 @@ blocking I/O.
 | Runtime projection | The row owns its selected values. The span from `values()` and reference from `get_ref()` borrow that row. `take()` moves out one selected value. |
 | Projection slot | Owns an offset and field identity. Can outlive the query and be reused with compatible rows. |
 | [Dynamic batch](DYNAMIC_PROJECTIONS.md#batch-execution) | Move-only owner. Iterators, views, spans and references expire on batch move, replacement or destruction. `view.own()` copies an independent row when its values are copyable. |
+| [Prepared SELECT](PREPARED_SELECT.md) | Move-constructible. Owns the handle and runtime shape. Each call borrows its query. A live stream can outlive the wrapper and blocks reuse until closed. |
 | Result set | Move-only. Owns a decoder and a single-pass cursor. The query can die after opening. |
 
 ## Stopping a stream

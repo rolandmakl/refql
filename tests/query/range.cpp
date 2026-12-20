@@ -83,4 +83,16 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
     return {};
 }
 
+refql::result<prepared_range> prepare_select_handle(connection& db, refql::select_description query)
+{
+    if (!query.has_limit || query.predicate.size() != 3)
+        return std::unexpected(refql::error{1, 1, "unsupported range", "prepare"});
+    return prepared_range{db};
+}
+
+refql::result<void> execute_select(prepared_range& plan, refql::select_request<writer, reader> request)
+{
+    return execute_select(plan.snapshot, request);
+}
+
 } // namespace numbers

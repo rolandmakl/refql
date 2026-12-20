@@ -73,9 +73,60 @@ result<void> execute_select(connection& db, select_request<parameter_list, row_v
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
-bool cursor::available(const connection& db) noexcept
+result<prepared_statement> prepare_select_handle(connection& db, select_description query)
 {
-    return db.handle() && !db.state_->busy;
+    parameter_list params;
+    auto sql = detail::select_statement(query, params);
+    if (!sql)
+        return std::unexpected(std::move(sql.error()));
+    return db.prepare(*sql);
+}
+
+result<void> execute_select(prepared_statement& stmt, select_request<parameter_list, row_view> request)
+{
+    parameter_list params;
+    params.reserve(stmt.parameter_count());
+    if (auto bound = request.write(params); !bound)
+        return bound;
+    auto rows = stmt.execute(params);
+    if (!rows)
+        return std::unexpected(std::move(rows.error()));
+    return detail::read_all(*rows, request.read, request.reserve);
+}
+
+result<cursor> cursor::start(auto& target, const parameter_list& params, const char* sql)
+{
+    const auto& state = target.state_;
+    if (!state || !state->db || state->busy)
+        return detail::failure("stream", "connection unavailable");
+    auto* db = state->db.get();
+    detail::arguments args(params);
+    int sent;
+    if constexpr (std::same_as<decltype(target), prepared_statement&>) {
+        if (target.types_ != args.types)
+            return detail::failure("stream", "parameter count or binary types differ from prepared statement");
+        sent = PQsendQueryPrepared(db, target.name_.c_str(), args.count(), args.values.data(),
+                                   args.lengths.data(), args.formats.data(), 1);
+    } else {
+        sent = PQsendQueryParams(db, sql, args.count(), args.types.data(), args.values.data(),
+                                 args.lengths.data(), args.formats.data(), 1);
+    }
+    if (!sent)
+        return detail::native_error(db, nullptr, "stream");
+    cursor stream(state);
+    state->busy = true;
+    if (!PQsetSingleRowMode(db))
+        return detail::failure("stream", "cannot enable single-row mode");
+    return stream;
+}
+
+result<cursor> open_select(prepared_statement& stmt, open_select_request<parameter_list> request)
+{
+    parameter_list params;
+    params.reserve(stmt.parameter_count());
+    if (auto bound = request.write(params); !bound)
+        return std::unexpected(std::move(bound.error()));
+    return cursor::start(stmt, params);
 }
 
 result<cursor> open_select(connection& db, open_select_request<parameter_list> request)
@@ -86,18 +137,7 @@ result<cursor> open_select(connection& db, open_select_request<parameter_list> r
         return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
         return std::unexpected(std::move(bound.error()));
-
-    if (!cursor::available(db))
-        return detail::failure("stream", "connection unavailable");
-    cursor stream(db);
-    detail::arguments args(params);
-    if (!PQsendQueryParams(db.handle(), sql->c_str(), args.count(), args.types.data(),
-                           args.values.data(), args.lengths.data(), args.formats.data(), 1))
-        return detail::native_error(db.handle(), nullptr, "stream");
-    stream.state_->busy = true;
-    if (!PQsetSingleRowMode(db.handle()))
-        return detail::failure("stream", "cannot enable single-row mode");
-    return stream;
+    return cursor::start(db, params, sql->c_str());
 }
 
 // PQgetResult must reach the final null even after early termination or

@@ -12,10 +12,13 @@ struct connection
     std::vector<std::int64_t> data;
     bool projected = false;
 };
+struct prepared_range { connection snapshot; };
 struct writer { std::vector<std::int64_t> values; };
 struct reader { std::int64_t value; };
 
 refql::result<void> bind_value(writer&, int, std::int64_t);
+refql::result<prepared_range> prepare_select_handle(connection&, refql::select_description);
+refql::result<void> execute_select(prepared_range&, refql::select_request<writer, reader>);
 refql::result<void> execute_select(connection&, refql::select_request<writer, reader>);
 
 } // namespace numbers

@@ -73,6 +73,7 @@ struct expression_node
     std::size_t operand_count = 0;
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    constexpr bool operator==(const expression_node&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
 
@@ -84,6 +85,7 @@ struct sort_term
     sort_direction direction;
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    constexpr bool operator==(const sort_term&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
 

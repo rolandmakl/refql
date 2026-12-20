@@ -159,7 +159,13 @@ void failures(connection& db)
     require(refql::create_table<reading>(db));
     auto invalid = all.where(field<^^reading::value> == std::numeric_limits<double>::infinity());
     CHECK(!refql::execute(db, invalid)); // Binding failed.
+    // Preparation never binds the prototype. Both failed binds must release
+    // the statement before a fresh execution.
+    auto prepared = require(refql::prepare_select(db, invalid));
+    CHECK(!prepared.stream(invalid) && !prepared.execute(invalid));
     require(db.execute("INSERT INTO reading VALUES(1.0), ('bad')"));
+    auto valid = all.where(field<^^reading::value> == 1.0);
+    CHECK(require(prepared.execute(valid)).size() == 1);
     auto result = refql::execute(db, all);
     CHECK(!result && result.error().code == SQLITE_MISMATCH);
 }

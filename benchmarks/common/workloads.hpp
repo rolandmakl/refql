@@ -2,6 +2,7 @@
 
 #include "application.hpp"
 #include "dynamic_results.hpp"
+#include "prepared.hpp"
 
 namespace bench {
 
@@ -145,6 +146,10 @@ inline int run(int argc, char** argv) try
     database fixture(storage);
     auto& db = fixture.db;
     setup(db);
+    // Give filtered PostgreSQL runs the same planner statistics as a long
+    // suite, without depending on when the background worker reaches entry.
+    if (storage == "server")
+        take(db.execute("ANALYZE " + table("entry")));
     if (memory) {
         std::string_view mode = argv[1];
         auto query = refql::select<entry>().order_by(id.ascending());
@@ -161,6 +166,7 @@ inline int run(int argc, char** argv) try
         dynamic_results(db);
         lookup_fixture::lookups();
         queries(db);
+        prepared_queries(db);
         construction();
         check(benchmark::RunSpecifiedBenchmarks() > 0);
         benchmark::Shutdown();

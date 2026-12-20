@@ -908,6 +908,34 @@ including streams where individual PostgreSQL rows have distinct owners.
 Backends without a raw source identity use their standalone row mapper.
 Rebuild the SQLite driver and mapping consumers together.
 
+## D047 — Explicit prepared SELECTs and cursor ownership
+
+Accepted for C4a–C4e. See the [API and dispatch diagram](PREPARED_SELECT.md).
+A query factory can express changing values using the existing operand
+checks, paging rules and ownership model. Preparation consumes the shape
+only. A move-only operation takes a fresh query of the original type on
+every call. Keep one-shot execution available for changing structures
+and infrequent calls. Omit a separate explicit parameter syntax.
+
+Typed sources and joins are part of the query type. Store only runtime
+clauses and output fields that can vary within a type, alongside the
+source descriptors and native handle. Compare them exactly before binding.
+This covers repeated field types, reordered outputs, changed IN arity
+and grouping. A mismatch fails without replacing the statement.
+
+Both ADL calls are in the common layer. Preparation selects an overload
+using the connection, and execution selects an overload using its handle.
+The existing binding visitor and eager, batch and streaming decoders
+are shared with one-shot queries. Each execution gets fresh mapped
+column resolution, consistent with D040 and D046.
+
+SQLite cursors share the statement state exclusively with the prepared
+owner until reset and binding cleanup. PostgreSQL uses single-row mode
+on a named statement and the existing session drain and deferred close
+mechanism. This lets a stream outlive its operation while preventing
+overlapping use. Explicit close reports cleanup errors. Rebuild consumers
+and both drivers together to link the new overloads.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

@@ -1,0 +1,149 @@
+#pragma once
+
+#include <refql/query/execution.hpp>
+
+namespace refql {
+
+namespace detail {
+
+template<class DB>
+concept preparable_backend = requires(DB& db, select_description description) {
+    prepare_select_handle(db, description);
+};
+
+// Source roles and join edges are fixed by the query type. Grouped builders
+// can own runtime ordering and HAVING nodes even when their keys are static.
+struct runtime_clauses
+{
+    std::vector<expression_node> predicate;
+    std::vector<sort_term> ordering;
+    std::vector<column_ref> grouping;
+    std::vector<expression_node> having;
+    bool limit;
+    bool offset;
+
+    explicit runtime_clauses(select_description d)
+        : predicate(std::from_range, d.predicate), ordering(std::from_range, d.ordering),
+          grouping(std::from_range, d.grouping), having(std::from_range, d.having),
+          limit(d.has_limit), offset(d.has_offset) {}
+
+    bool matches(select_description d) const
+    {
+        return limit == d.has_limit && offset == d.has_offset
+            && std::ranges::equal(predicate, d.predicate) && std::ranges::equal(ordering, d.ordering)
+            && std::ranges::equal(grouping, d.grouping) && std::ranges::equal(having, d.having);
+    }
+};
+
+struct runtime_selection
+{
+    std::vector<projection_term> fields;
+    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection) {}
+    bool matches(select_description d) const { return std::ranges::equal(fields, d.projection); }
+};
+
+struct static_clauses
+{
+    explicit static_clauses(select_description) {}
+    static constexpr bool matches(select_description) { return true; }
+};
+
+template<class Projection>
+inline constexpr bool batch_projection = false;
+
+template<class T, class Scope>
+inline constexpr bool batch_projection<dynamic_projection<T, Scope>> = true;
+
+template<class Query, class Base, class Projection, class Handle>
+class prepared_select
+{
+    using clauses = std::conditional_t<requires { Base::description.has_limit; }, static_clauses, runtime_clauses>;
+    using selection = std::conditional_t<requires { Projection::fields(); }, static_clauses, runtime_selection>;
+    using sources = std::array<source_description, Base::scope_type::size>;
+
+    Handle handle_;
+    sources sources_;
+    [[no_unique_address]] clauses clauses_;
+    [[no_unique_address]] selection selection_;
+
+    template<retrieval Mode>
+    auto run(const Base& base, auto&& projection)
+    {
+        return with_description(base, projection, sources_, [&](select_description d) {
+            auto dispatch = [&] {
+                return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d);
+            };
+            if (!clauses_.matches(d) || !selection_.matches(d))
+                return decltype(dispatch())(std::unexpected(error{-1, -1,
+                    "query shape differs from prepared SELECT", "select"}));
+            return dispatch();
+        });
+    }
+
+    template<retrieval Mode>
+    auto invoke(auto&& query)
+    {
+        if constexpr (std::same_as<Query, Base>)
+            return run<Mode>(query, Projection{});
+        else
+            return run<Mode>(query.base, std::forward<decltype(query)>(query).projection);
+    }
+
+public:
+    using query_type = Query;
+    using row_type = typename Projection::row_type;
+
+    prepared_select(Handle&& handle, const sources& tables, select_description d)
+        : handle_(std::move(handle)), sources_(tables), clauses_(d), selection_(d) {}
+
+    REFQL_COPY_PROTECTOR(prepared_select);
+    prepared_select(prepared_select&&) = default;
+    prepared_select& operator=(prepared_select&&) = delete;
+
+    [[nodiscard]] auto execute(const Query& query) { return invoke<retrieval::eager>(query); }
+
+    [[nodiscard]] auto execute_batch(const Query& query)
+        requires batch_projection<Projection>
+    {
+        return invoke<retrieval::batch>(query);
+    }
+
+    [[nodiscard]] auto stream(const Query& query) requires cursor_backend<Handle>
+    {
+        return invoke<retrieval::lazy>(query);
+    }
+
+    [[nodiscard]] auto stream(Query&& query) requires cursor_backend<Handle>
+    {
+        return invoke<retrieval::lazy>(std::move(query));
+    }
+};
+
+template<class Query, class DB, class Base, class Projection>
+auto prepare_query(DB& db, const Base& base, const Projection& projection)
+{
+    const auto sources = Base::scope_type::describe_sources(db);
+    return with_description(base, projection, sources, [&](select_description description) {
+        return prepare_select_handle(db, description).transform([&](auto&& handle) {
+            using operation = prepared_select<Query, Base, Projection, std::remove_cvref_t<decltype(handle)>>;
+            return operation(std::move(handle), sources, description);
+        });
+    });
+}
+
+} // namespace detail
+
+/// Prepare immediately. Each execution takes a query of the same type and shape with fresh operands.
+template<detail::preparable_backend DB, detail::entity_query Query>
+[[nodiscard]] auto prepare_select(DB& db, const Query& query)
+{
+    return detail::prepare_query<Query>(db, query, detail::record_projection<typename Query::entity_type>{});
+}
+
+template<detail::preparable_backend DB, class Query, class Projection>
+[[nodiscard]] auto prepare_select(DB& db, const projected_query<Query, Projection>& query)
+{
+    return detail::prepare_query<projected_query<Query, Projection>>(db, query.base, query.projection);
+}
+
+} // namespace refql

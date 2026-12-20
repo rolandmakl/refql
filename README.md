@@ -51,6 +51,7 @@ Start with [your first database](docs/GETTING_STARTED.md), the
 
 ## Documentation
 
+- [Prepared SELECTs](docs/PREPARED_SELECT.md) for repeated queries with changing values
 - [API guide](docs/API.md) and [query tour](docs/QUERY_TOUR.md)
 - [Feature and type matrix](docs/FEATURES.md), [errors](docs/ERRORS.md) and [lifetimes](docs/LIFETIMES.md)
 - [Runtime and compilation benchmarks](docs/BENCHMARKS.md) and [optimization results](docs/OPTIMIZATIONS.md)

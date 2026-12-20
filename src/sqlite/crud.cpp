@@ -2,7 +2,7 @@
 
 #include "identifier.hpp"
 #include "select.hpp"
-#include "state.hpp"
+#include "reset.hpp"
 
 namespace refql::sqlite {
 
@@ -127,24 +127,6 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 }
 
 } // namespace
-
-namespace detail {
-
-// The execution already reports step errors. Reset without constructing a
-// second diagnostic (or allocating in a destructor) even on partial binds.
-struct reset_guard
-{
-    statement& stmt;
-    ~reset_guard() noexcept
-    {
-        if (stmt.handle()) {
-            (void)stmt.state_->reset();
-            sqlite3_clear_bindings(stmt.handle());
-        }
-    }
-};
-
-} // namespace detail
 
 std::size_t bulk_insert_limit(connection& db, table_metadata table)
 {

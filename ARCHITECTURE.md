@@ -389,8 +389,14 @@ flowchart TD
     R --> V[Entity, scalar, tuple, named record or dynamic row]
 ```
 
-Both builders keep values independent of connections. SQLite prepares a
-fresh statement per execution. If SQL or statements are cached later, key them by actual statement shape and connection/backend context; changing a bound value should not invalidate shape-based caches, whereas changing an identifier or placeholder count may. Do not introduce unbounded implicit caches.
+Both builders keep values independent of connections. One-shot execution
+prepares a fresh SQLite statement or sends one PostgreSQL parameterized
+query. [C4 prepared SELECTs](docs/PREPARED_SELECT.md#dispatch) let the caller
+retain a move-only operation. The common template uses ADL first on the
+connection for preparation and then on the handle for execution or opening
+a cursor. The backend implements each overload. The common layer checks
+the query type and runtime structure before reusing the statement. There
+is no implicit cache or automatic retry.
 
 Acceptance criteria: static runtime operands, dynamic optional predicates, runtime column selection, safe parameter ownership and equivalent hand-written SQL results; grouped projections and runtime-varying key types must have explicit tested semantics before advertising their support.
 

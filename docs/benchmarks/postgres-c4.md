@@ -1,0 +1,213 @@
+# PostgreSQL measurements
+
+c++ (GCC) 16.2.0 on 12th Gen Intel(R) Core(TM) i5-12600K, Linux-5.15.90.1-microsoft-standard-WSL2-x86_64-with-glibc2.41.
+
+See [methodology and limitations](../BENCHMARKS.md) for what each operation includes.
+
+## Server
+
+Server 170012, libpq 170012. Google Benchmark v1.9.1, 2026-12-20T08:33:48+00:00.
+
+| Separate client process | Peak KiB |
+| --- | --- |
+| fixture | 8968 |
+| eager | 31456 |
+| stream | 9244 |
+| first | 9312 |
+
+Wall time per operation or complete batch. CV is the coefficient of variation across three runs.
+
+| Workload | Median µs | CV |
+| --- | --- | --- |
+| scan/native/once/100 | 203.71845 | 15.4% |
+| scan/native/once/1000 | 498.39324 | 4.1% |
+| scan/native/once/100000 | 40,705.369 | 2.5% |
+| wide/native/once | 1,669.91747 | 1.7% |
+| miss/native/once | 98.61581 | 4.1% |
+| hit/native/once | 101.92064 | 4.8% |
+| insert/native/once/1 | 1,685.19965 | 0.3% |
+| insert/native/once/100 | 12,746.81767 | 5.7% |
+| insert/native/once/1000 | 89,748.04 | 3.4% |
+| insert/native/once/10000 | 968,657.065 | 8.3% |
+| autocommit/native/once/20 | 27,803.363 | 9.2% |
+| generated/native/once/100 | 10,646.04167 | 4.2% |
+| update/native/once/1 | 1,702.41435 | 7.3% |
+| erase/native/once/1 | 1,526.02205 | 3.3% |
+| update/native/once/100 | 10,832.733 | 6.6% |
+| erase/native/once/100 | 10,137.72967 | 2.5% |
+| scan/driver/once/100 | 144.01692 | 1.8% |
+| scan/driver/once/1000 | 516.9067 | 2.4% |
+| scan/driver/once/100000 | 44,083.587 | 3.5% |
+| wide/driver/once | 1,771.41641 | 1.4% |
+| miss/driver/once | 94.39903 | 6.9% |
+| hit/driver/once | 103.26547 | 9.9% |
+| insert/driver/once/1 | 1,566.558 | 0.7% |
+| insert/driver/once/100 | 11,154.48467 | 4.5% |
+| insert/driver/once/1000 | 90,341.959 | 7.6% |
+| insert/driver/once/10000 | 822,333.036 | 8.0% |
+| autocommit/driver/once/20 | 26,000.63 | 6.9% |
+| generated/driver/once/100 | 10,134.79267 | 3.1% |
+| update/driver/once/1 | 1,956.71685 | 8.8% |
+| erase/driver/once/1 | 1,360.0191 | 4.2% |
+| update/driver/once/100 | 10,373.60667 | 2.6% |
+| erase/driver/once/100 | 9,501.35267 | 5.4% |
+| scan/mapping/once/100 | 165.82861 | 8.5% |
+| scan/mapping/once/1000 | 582.6262 | 15.0% |
+| scan/mapping/once/100000 | 45,191.416 | 0.3% |
+| wide/mapping/once | 1,787.04913 | 1.1% |
+| miss/mapping/once | 76.96947 | 7.7% |
+| hit/mapping/once | 84.12366 | 9.6% |
+| insert/mapping/once/1 | 1,599.29125 | 2.0% |
+| insert/mapping/once/100 | 8,819.06033 | 2.5% |
+| insert/mapping/once/1000 | 75,719.161 | 4.8% |
+| insert/mapping/once/10000 | 954,888.396 | 8.6% |
+| autocommit/mapping/once/20 | 30,747.526 | 13.2% |
+| scan/native/reuse/100 | 126.12829 | 33.0% |
+| scan/native/reuse/1000 | 444.38506 | 0.8% |
+| scan/native/reuse/100000 | 39,907.28 | 0.8% |
+| wide/native/reuse | 1,660.45275 | 1.0% |
+| miss/native/reuse | 83.04114 | 9.3% |
+| hit/native/reuse | 85.11433 | 11.5% |
+| insert/native/reuse/1 | 1,737.67805 | 22.4% |
+| insert/native/reuse/100 | 6,887.298 | 3.3% |
+| insert/native/reuse/1000 | 55,777.81 | 7.2% |
+| insert/native/reuse/10000 | 542,950.988 | 2.1% |
+| autocommit/native/reuse/20 | 24,736.839 | 4.4% |
+| generated/native/reuse/100 | 6,824.82267 | 9.3% |
+| update/native/reuse/1 | 1,789.94865 | 6.8% |
+| erase/native/reuse/1 | 2,026.26095 | 9.5% |
+| update/native/reuse/100 | 8,863.72267 | 15.7% |
+| erase/native/reuse/100 | 6,717.22 | 15.1% |
+| scan/driver/reuse/100 | 126.25322 | 7.2% |
+| scan/driver/reuse/1000 | 474.22579 | 3.8% |
+| scan/driver/reuse/100000 | 45,352.13 | 7.1% |
+| wide/driver/reuse | 1,694.52576 | 3.3% |
+| miss/driver/reuse | 74.91334 | 18.9% |
+| hit/driver/reuse | 58.88524 | 19.3% |
+| insert/driver/reuse/1 | 1,460.25815 | 1.6% |
+| insert/driver/reuse/100 | 8,021.34567 | 3.1% |
+| insert/driver/reuse/1000 | 68,769.503 | 4.9% |
+| insert/driver/reuse/10000 | 656,379.935 | 13.7% |
+| autocommit/driver/reuse/20 | 24,351.96 | 4.0% |
+| generated/driver/reuse/100 | 7,180.99267 | 5.3% |
+| update/driver/reuse/1 | 1,426.75135 | 3.8% |
+| erase/driver/reuse/1 | 1,440.33225 | 7.9% |
+| update/driver/reuse/100 | 7,358.64967 | 4.4% |
+| erase/driver/reuse/100 | 7,264.98933 | 17.2% |
+| scan/mapping/reuse/100 | 124.16317 | 4.1% |
+| scan/mapping/reuse/1000 | 492.49828 | 1.4% |
+| scan/mapping/reuse/100000 | 44,775.301 | 5.2% |
+| wide/mapping/reuse | 2,108.43 | 21.2% |
+| miss/mapping/reuse | 98.8341 | 9.3% |
+| hit/mapping/reuse | 96.09457 | 6.9% |
+| insert/mapping/reuse/1 | 1,777.68905 | 11.0% |
+| insert/mapping/reuse/100 | 6,967.132 | 9.6% |
+| insert/mapping/reuse/1000 | 58,010.75 | 10.7% |
+| insert/mapping/reuse/10000 | 551,914.705 | 2.8% |
+| autocommit/mapping/reuse/20 | 26,556.155 | 7.4% |
+| scan/api/once/100 | 143.00007 | 2.4% |
+| scan/api/once/1000 | 592.46095 | 15.8% |
+| scan/api/once/100000 | 45,669.643 | 6.2% |
+| miss/api/once | 87.63028 | 3.5% |
+| hit/api/once | 88.00082 | 5.4% |
+| insert/api/once/1 | 1,423.84765 | 4.2% |
+| insert/api/once/100 | 9,023.97667 | 7.3% |
+| insert/api/once/1000 | 75,885.001 | 1.5% |
+| insert/api/once/10000 | 873,147.002 | 9.1% |
+| autocommit/api/once/20 | 29,715.657 | 20.2% |
+| generated/api/once/100 | 9,935.946 | 11.1% |
+| update/api/once/1 | 1,516.6608 | 4.6% |
+| erase/api/once/1 | 1,461.59 | 1.9% |
+| update/api/once/100 | 10,802.31333 | 15.2% |
+| erase/api/once/100 | 9,176.505 | 1.1% |
+| miss/api/reuse | 53.18809 | 1.8% |
+| hit/api/reuse | 57.89949 | 3.7% |
+| insert/api/reuse/1 | 1,444.9837 | 8.2% |
+| insert/api/reuse/100 | 7,258.20333 | 1.5% |
+| insert/api/reuse/1000 | 94,213.399 | 19.7% |
+| insert/api/reuse/10000 | 568,606.678 | 7.1% |
+| autocommit/api/reuse/20 | 28,609.399 | 4.8% |
+| generated/api/reuse/100 | 9,294.689 | 2.0% |
+| update/api/reuse/1 | 1,535.00495 | 6.3% |
+| erase/api/reuse/1 | 1,794.2582 | 14.7% |
+| update/api/reuse/100 | 10,957.399 | 5.0% |
+| erase/api/reuse/100 | 6,385.38533 | 9.1% |
+| bulk/once/100 | 2,248.40833 | 3.7% |
+| bulk/reuse/100 | 1,752.76567 | 1.8% |
+| bulk/once/1000 | 5,812.544 | 33.2% |
+| bulk/reuse/1000 | 4,132.707 | 6.8% |
+| bulk/once/10000 | 32,299.831 | 24.6% |
+| bulk/reuse/10000 | 30,678.259 | 2.7% |
+| scan/decoder/reuse/100 | 124.18585 | 5.7% |
+| scan/decoder/reuse/1000 | 469.40948 | 4.7% |
+| scan/decoder/reuse/100000 | 42,397.118 | 1.6% |
+| wide/decoder/reuse | 1,711.23294 | 2.4% |
+| application/native/1 | 193.58037 | 3.6% |
+| application/api/1 | 212.05574 | 1.6% |
+| application/native/1000 | 980.54596 | 2.1% |
+| application/api/1000 | 1,033.91889 | 5.1% |
+| application/native/100000 | 84,616.856 | 1.0% |
+| application/api/100000 | 98,217.607 | 6.7% |
+| projection/owning/integers/1 | 122.81721 | 6.4% |
+| projection/batch/integers/1 | 124.31175 | 10.0% |
+| projection/owning/text/1 | 121.72102 | 16.1% |
+| projection/batch/text/1 | 112.56897 | 10.8% |
+| projection/owning/integers/1000 | 392.95051 | 2.4% |
+| projection/batch/integers/1000 | 373.78205 | 1.2% |
+| projection/owning/text/1000 | 476.3287 | 1.2% |
+| projection/batch/text/1000 | 465.36908 | 3.6% |
+| projection/owning/integers/100000 | 33,480.952 | 1.7% |
+| projection/batch/integers/100000 | 28,104.054 | 1.6% |
+| projection/owning/text/100000 | 46,262.346 | 5.0% |
+| projection/batch/text/100000 | 40,878.979 | 3.0% |
+| projection/fields/2 | 7.09479 | 2.7% |
+| projection/slots/2 | 6.9526 | 1.6% |
+| projection/fields/8 | 37.435 | 8.1% |
+| projection/slots/8 | 33.89757 | 4.1% |
+| projection/fields/16 | 90.19511 | 6.3% |
+| projection/slots/16 | 54.17838 | 2.0% |
+| projection/fields/32 | 299.47978 | 1.6% |
+| projection/slots/32 | 111.86013 | 11.3% |
+| query/typed | 556.69106 | 3.4% |
+| query/dynamic | 552.11998 | 1.2% |
+| query/scalar | 335.0208 | 8.8% |
+| query/tuple | 496.1288 | 5.1% |
+| query/named | 480.77479 | 11.6% |
+| query/runtime | 488.8194 | 5.6% |
+| query/inner | 566.59396 | 0.9% |
+| query/left | 570.19874 | 12.2% |
+| query/grouped | 10,175.64567 | 8.5% |
+| query/in/1 | 83.65936 | 9.4% |
+| query/in/16 | 107.63781 | 5.0% |
+| query/in/256 | 366.72562 | 14.8% |
+| stream/all | 27,455.666 | 4.5% |
+| stream/first | 31,476.185 | 4.0% |
+| schema/single | 2,931.5989 | 16.1% |
+| schema/multiple | 11,203.947 | 3.7% |
+| select/typed/once/1 | 100.93096 | 3.9% |
+| select/typed/reuse/1 | 84.47912 | 0.8% |
+| select/dynamic/once/1 | 105.57919 | 8.0% |
+| select/dynamic/reuse/1 | 82.24359 | 4.1% |
+| select/typed/once/20 | 132.85218 | 6.4% |
+| select/typed/reuse/20 | 112.88621 | 3.6% |
+| select/dynamic/once/20 | 134.56314 | 1.9% |
+| select/dynamic/reuse/20 | 111.97233 | 4.5% |
+| select/typed/once/1000 | 1,350.01629 | 0.9% |
+| select/typed/reuse/1000 | 1,310.66505 | 3.3% |
+| select/dynamic/once/1000 | 1,451.17443 | 12.1% |
+| select/dynamic/reuse/1000 | 1,693.7138 | 5.1% |
+| select/batch/once/20 | 212.05598 | 2.0% |
+| select/batch/reuse/20 | 146.23467 | 5.3% |
+| select/stream/once/20 | 159.32392 | 8.4% |
+| select/stream/reuse/20 | 151.51785 | 11.9% |
+| select/prepare_close | 161.55892 | 8.2% |
+| construct/typed | 0.01365 | 0.6% |
+| construct/dynamic | 0.07264 | 1.1% |
+| construct/resolve | 0.0016 | 2.0% |
+| construct/projection | 0.01866 | 6.0% |
+| construct/owned | 0.01667 | 13.5% |
+| construct/in/1 | 0.03287 | 13.7% |
+| construct/in/16 | 0.03765 | 2.1% |
+| construct/in/256 | 0.2317 | 8.0% |
+| construct/copy | 0.03944 | 1.2% |
+| construct/move_pair | 0.00958 | 0.7% |

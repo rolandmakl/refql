@@ -51,6 +51,7 @@ private:
     static result<void> integer_overflow();
 
     friend class connection;
+    friend class prepared_cursor;
     friend struct detail::reset_guard;
 
     explicit statement(std::shared_ptr<detail::statement_state> state)

@@ -38,11 +38,22 @@ struct [[=refql::table{"link"}]] sample_link
 
 struct summary { std::int64_t number; };
 
+template<class P, class Q>
+concept has_stream = requires(P& p, Q q) { p.stream(q); };
+
 int main()
 {
     auto value = refql::field<^^sample::value>;
     auto query = refql::select<sample>().where(value >= 3 && value < 7).limit(2);
     numbers::connection db{{1, 7, 4, 3, 5}};
+    auto prepared = refql::prepare_select(db, query).value();
+    static_assert(!has_stream<decltype(prepared), decltype(query)>);
+    auto other = refql::select<sample>().where(value >= 1 && value < 5).limit(3);
+    auto rebound = prepared.execute(other).value();
+    if (rebound.size() != 3 || rebound[0].value != 1 || rebound[2].value != 3)
+        return 2;
+    if (refql::prepare_select(db, refql::select<sample>()))
+        return 3;
     auto rows = refql::execute(db, query).value();
     if (rows.size() != 2 || rows[0].value != 4 || rows[1].value != 3)
         return 1;

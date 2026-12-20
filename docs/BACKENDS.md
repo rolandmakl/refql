@@ -1,4 +1,4 @@
-# Backend operations and ADL (M5 through M10)
+# Backend operations and ADL
 
 The application includes `<refql/crud.hpp>` and the backend header it uses,
 such as `<refql/sqlite.hpp>`. The common [CRUD functions](CRUD.md) know the
@@ -11,10 +11,10 @@ flowchart TD
         api["insert · find · update · list · erase · select"]
         meta["entity_descriptor&lt;T&gt; · key_type_t&lt;T&gt;"]
         req["table_metadata + operation callbacks"]
-        api --> meta --> req
+        adl{"ADL at compile time"}
+        api --> meta --> req --> adl
     end
     app --> api
-    req --> adl{"ADL at compile time"}
     subgraph sqlite["librefql-sqlite · compiled C++23"]
         op["sqlite::execute_insert and peers"]
         stmt["sqlite::connection · statement · row_view"]
@@ -78,6 +78,16 @@ layout can implement `read_mapped_record<T>(row, layout)` to initialize
 and reuse an execution-local column map. Other readers continue to use
 `read_record<T>(row)`. Rebuild compiled backends and consumers together
 after the request and row-view layout changes.
+
+### Prepared SELECTs
+
+The [dispatch diagram](PREPARED_SELECT.md#dispatch) places both unqualified
+calls in common templates. First, `prepare_select_handle(connection,
+description)` returns a backend handle. For subsequent calls, ADL on
+that handle selects `execute_select(handle, request)` for eager and batch
+results, or `open_select(handle, request)` for a stream. The ordinary
+request types and callback lifetimes apply. A backend can implement
+preparation without implementing streaming.
 
 ### Bulk inserts and raw decoding
 

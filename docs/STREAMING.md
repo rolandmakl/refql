@@ -89,6 +89,10 @@ for (;;) {
 For a nullable scalar projection, the outer optional reports row presence.
 A row holding SQL NULL has an engaged outer optional and an empty inner one.
 
+A [prepared SELECT](PREPARED_SELECT.md) also offers `prepared->stream(query)`.
+The result owns its decoder and retains the resources it needs until
+close. Finish one stream before executing the same operation again.
+
 ## Range and lifetime rules
 
 - A result set is a synchronous, single-pass C++20 input range. Each

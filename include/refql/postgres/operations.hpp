@@ -23,17 +23,20 @@ namespace refql::postgres {
 [[nodiscard]] result<std::int64_t> execute_update(connection&, update_request<parameter_list>);
 [[nodiscard]] result<std::int64_t> execute_erase(connection&, erase_request<parameter_list>);
 
+[[nodiscard]] result<prepared_statement> prepare_select_handle(connection&, select_description);
+[[nodiscard]] result<void> execute_select(prepared_statement&, select_request<parameter_list, row_view>);
 [[nodiscard]] result<void> execute_select(connection&, select_request<parameter_list, row_view>);
 
 class cursor
 {
     std::shared_ptr<detail::connection_state> state_;
     std::optional<result_buffer> current_;
-    explicit cursor(connection& db) : state_(db.state_) {}
-    static bool available(const connection&) noexcept;
+    explicit cursor(const std::shared_ptr<detail::connection_state>& state) : state_(state) {}
+    static result<cursor> start(auto& target, const parameter_list&, const char* sql = nullptr);
     pg_result* drain() noexcept;
     void accept(pg_result* data) { current_ = result_buffer(data); }
 
+    friend result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>);
     friend result<cursor> open_select(connection&, open_select_request<parameter_list>);
     friend result<std::optional<row_view>> next_row(cursor&);
     friend result<void> close_cursor(cursor&);
@@ -45,6 +48,7 @@ public:
     ~cursor() noexcept;
 };
 
+[[nodiscard]] result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>);
 [[nodiscard]] result<cursor> open_select(connection&, open_select_request<parameter_list>);
 [[nodiscard]] result<std::optional<row_view>> next_row(cursor&);
 [[nodiscard]] result<void> close_cursor(cursor&);

@@ -144,7 +144,9 @@ if the caller wrote `offset` first.
 [interprets the postfix sequence](../src/sqlite/query.cpp) at runtime,
 quotes column names, groups each operation and binds through the existing
 codecs. Calling `leaderboard` again with different values yields the same
-SQL shape. Statements are prepared afresh each time.
+SQL shape. One-shot execution prepares a fresh statement each time.
+For repeated queries use [prepared SELECTs](PREPARED_SELECT.md) to
+retain one operation and pass a fresh query to each execution.
 
 See the [SQLite comparison and lifetime tests](../tests/query/execution.cpp),
 [compile-time checks](../tests/query/expressions.cpp) and
