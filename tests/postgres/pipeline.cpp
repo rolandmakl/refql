@@ -23,12 +23,26 @@ struct only_key
 
 struct supplied_key { [[=refql::primary_key{}]] int id; };
 
-template<class T>
-concept can_pipeline = requires(connection& db, std::vector<T>& rows) {
-    refql::insert_many(db, rows, pipelined{});
-    refql::prepare_insert_many<T>(db, 1, pipelined{});
+struct unsupported { using policy_category = unsupported; };
+
+template<class T, class Policy = pipelined>
+concept can_pipeline = requires(connection& db, std::vector<T>& rows, Policy options) {
+    refql::insert_many(db, rows, options);
+    refql::prepare_insert_many<T>(db, 1, options);
 };
 static_assert(can_pipeline<event_row> && !can_pipeline<supplied_key>);
+
+using pipeline_options = refql::policy_set<pipelined>;
+static_assert(can_pipeline<event_row, pipeline_options>);
+static_assert(!can_pipeline<supplied_key, pipeline_options>);
+static_assert(!can_pipeline<event_row, decltype(pipelined{} | unsupported{})>);
+static_assert(!can_pipeline<event_row, decltype(unsupported{} | pipelined{})>);
+
+template<class Policy>
+concept count_policy = requires(connection& db, std::vector<event_row>& rows, Policy options) {
+    refql::insert_many_without_keys(db, rows, options);
+};
+static_assert(!count_policy<pipelined> && !count_policy<pipeline_options>);
 
 void restored(connection& db, PGTransactionStatusType status)
 {
@@ -90,21 +104,25 @@ void windows(connection& db)
     auto invalid = refql::insert_many(db, events(1), pipelined{0});
     CHECK(!invalid && invalid.error().sqlstate.empty() && invalid.error().message.contains("window"));
     CHECK(!refql::prepare_insert_many<event_row>(db, 1, pipelined{.window = 0}));
+    const auto zero = refql::policy_set{pipelined{0}};
+    CHECK(!refql::prepare_insert_many<event_row>(db, 1, zero));
+    CHECK(!refql::insert_many(db, events(1), zero));
+    CHECK(require(refql::insert_many(db, events(0), zero)).empty());
     restored(db, PQTRANS_INTRANS);
     require(refql::create_table<event_row>(db));
 
     auto rows = events(8);
     rows[5].label = std::string("a\0b", 3);
-    for (std::size_t width : std::array<std::size_t, 5>{1, 2, 3, 8, std::numeric_limits<std::size_t>::max()}) {
+    auto exercise = [&](std::size_t width, auto options) {
         require(db.execute("SAVEPOINT window_test"));
-        auto policy = pipelined{.window = width};
+        auto policy = options(width);
         auto plan = require(refql::prepare_insert_many<event_row>(db, rows.size(), policy));
-        policy.window = 64; // The plan must retain its own copy.
+        policy = options(64); // The plan must retain its own copy.
         auto failed = plan.execute(rows);
         CHECK(!failed && failed.error().message.contains("input 5:"));
         CHECK(require(refql::list<event_row>(db)).size() == 5 / width * width);
         require(db.execute("ROLLBACK TO window_test"));
-        CHECK(!refql::insert_many(db, rows, pipelined{width}));
+        CHECK(!refql::insert_many(db, rows, options(width)));
         CHECK(require(refql::list<event_row>(db)).size() == 5 / width * width);
         require(db.execute("ROLLBACK TO window_test"));
         auto keys = require(plan.execute(events(8)));
@@ -113,6 +131,10 @@ void windows(connection& db)
             CHECK(require(refql::find<event_row>(db, keys[i]))->position == i);
         require(db.execute("ROLLBACK TO window_test"));
         require(db.execute("RELEASE window_test"));
+    };
+    for (std::size_t width : std::array<std::size_t, 5>{1, 2, 3, 8, std::numeric_limits<std::size_t>::max()}) {
+        exercise(width, [](std::size_t n) { return pipelined{.window = n}; });
+        exercise(width, [](std::size_t n) { return refql::policy_set{pipelined{n}}; });
     }
     require(tx.rollback());
 }

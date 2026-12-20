@@ -116,6 +116,12 @@ input index with a fresh binding sequence starting at slot one. Return one
 key per input, in input order, or report failure. Only the PostgreSQL
 backend needs to know about libpq pipeline mode.
 
+[Composable policies](POLICIES.md#extending-a-backend) use the same
+two calls. Accept only the complete sets supported by the operation.
+Resolve options by type in the backend header and pass a concrete
+configuration to the driver. The existing individual-policy overload
+continues to work independently.
+
 A raw [record decoder](MAPPING.md#reusing-a-raw-record-decoder) can span
 executions. Backends opt into layout reuse by providing both
 `read_mapped_record` and `change_record_source(row, source)`. The latter

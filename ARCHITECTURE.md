@@ -171,7 +171,10 @@ ADL supplies the backend limit, statement preparation and execution.
 For [pipelined generated keys](docs/PIPELINED_INSERTS.md), ADL on the
 connection and policy selects preparation. ADL on the resulting handle
 selects execution. The common indexed writer and typed reader keep
-entity types out of the compiled driver. PostgreSQL owns the protocol
+entity types out of the compiled driver. A [policy set](docs/POLICIES.md)
+owns one value per category. Backend overloads constrain the entire set
+and extract the execution settings during preparation. Both ADL calls
+remain in the common templates. PostgreSQL owns the protocol
 and requires an active caller transaction for non-empty batches.
 
 The [raw record decoder](include/refql/record_decoder.hpp) tracks one

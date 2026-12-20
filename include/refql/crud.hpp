@@ -11,6 +11,7 @@
 
 #include <refql/detail/mapping.hpp>
 #include <refql/operations.hpp>
+#include <refql/policy.hpp>
 #include <refql/schema.hpp>
 
 namespace refql {
@@ -278,7 +279,7 @@ public:
 };
 
 template<crud_entity T>
-auto prepare_ordered(auto& db, std::size_t count, auto policy, ordered_use use)
+auto prepare_ordered(auto& db, std::size_t count, auto& policy, ordered_use use)
 {
     table_metadata table = describe_table(db, std::type_identity<T>{});
     using handle = typename decltype(prepare_ordered_insert(db, table, policy, use))::value_type;

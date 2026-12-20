@@ -23,8 +23,9 @@ mode. The [B2 comparison](BULK_COUNTS.md) adds nine workloads for bulk
 inserts with generated and supplied keys, bringing the total to 201.
 The [B3 comparison](PIPELINE_PERFORMANCE.md) adds 23 PostgreSQL cases,
 including native controls and a [window-size sweep](PIPELINE_PERFORMANCE.md#window-size)
-through the public policy. The current suite
-has 224 PostgreSQL cases and 201 cases per SQLite storage mode.
+through the public policy. The [C5 comparison](POLICY_PERFORMANCE.md)
+adds six cases for policy sets on prepared and one-shot inserts. The
+current suite has 230 PostgreSQL cases and 201 per SQLite storage mode.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

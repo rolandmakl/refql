@@ -125,6 +125,8 @@ Generated members stay unchanged in the input.
 
 On PostgreSQL, [`refql::postgres::pipelined{}`](PIPELINED_INSERTS.md)
 allows up to 64 outstanding generated-key executions by default.
+Both entry points also accept a [policy set](POLICIES.md) containing
+this option.
 It requires a caller-owned transaction for non-empty batches. A local
 failure can be detected after later commands in the same window ran.
 

@@ -1,0 +1,107 @@
+# Composable execution policies
+
+A policy is a value passed to an operation. Its type tells the compiler
+which setting it supplies. Its fields can come from runtime configuration.
+Constructing or combining policies performs no database I/O.
+
+## Using PostgreSQL
+
+The [pipelined insert](PIPELINED_INSERTS.md) accepts either a single
+`refql::postgres::pipelined` or a set containing that policy. Both use the
+same PostgreSQL driver and preserve input order. This example assumes a
+caller-owned transaction, events with generated keys and a runtime
+`std::size_t width`.
+
+```cpp
+auto options = refql::policy_set{refql::postgres::pipelined{width}};
+auto keys = refql::insert_many(db, events, options);
+```
+
+For repeated batches, pass the same options to
+`refql::prepare_insert_many<event>(db, events.size(), options)`.
+The plan copies the window size. The options can go out of scope before
+execution. The default window is 64. Preparation and non-empty one-shot
+calls reject zero before database I/O. Empty one-shot calls still return
+an empty key vector.
+
+C5 ships one production policy. For a single setting the shorter
+`refql::postgres::pipelined{width}` is sufficient. SQLite, count-only
+inserts and supplied-key inserts do not accept this policy. The examples
+below use a separate in-memory test backend to exercise multiple settings.
+
+## Combining values
+
+The [test backend](../tests/crud/dispatch.cpp) accepts an ordered write
+and an optional maximum text length. This example uses its types.
+
+```cpp
+auto options = memory::ordered{} | memory::max_length{length};
+static_assert(decltype(options)::contains<memory::ordered>);
+auto maximum = options.get<memory::max_length>().value;
+
+auto keys = refql::insert_many(notes, messages, options);
+```
+
+The [common header](../include/refql/policy.hpp) implements `refql::policy`,
+`refql::policy_set` and `operator|`. The operator accepts two policies, a
+policy and a set in either order, or two sets. The result is a single
+non-empty set. Operand order affects the concrete template argument order.
+Backend adapters should look up options by type so either order has the
+same effect.
+
+A set stores its policy objects by value in a tuple. Composition copies
+lvalues and moves rvalues. Pass a move-only policy or set with `std::move`.
+A read from an lvalue returns a const reference valid for the lifetime
+of that set. A read from a mutable temporary returns the selected value
+by move. The set adds no heap allocation of its own. A policy type is
+responsible for any resources it stores.
+
+## Extending a backend
+
+Declare a nested `policy_category` type and make the common operator
+visible in the policy's namespace. The compiler uses argument-dependent
+lookup (ADL) to find the operator when both operands belong to that
+namespace.
+
+```cpp
+#include <refql/policy.hpp>
+#include <cstddef>
+
+namespace example {
+using refql::operator|;
+
+struct strategy {};
+struct ordered { using policy_category = strategy; };
+struct unordered { using policy_category = strategy; };
+struct max_length
+{
+    using policy_category = max_length;
+    std::size_t value;
+};
+}
+
+constexpr auto settings = example::ordered{} | example::max_length{80};
+static_assert(settings.get<example::max_length>().value == 80);
+```
+
+Use a shared category for alternatives and the policy's own type for a
+unique setting. Both direct set construction and composition reject
+duplicate categories, including two copies with different runtime values.
+For example, `example::ordered{} | example::unordered{}` is ill-formed.
+
+The rules apply at three points.
+
+1. The common set checks category uniqueness at compile time. Construction
+   requires no connection or knowledge of backend types.
+2. The common operation checks the entity and looks for a matching ADL
+   overload on the connection and the complete policy argument. In the
+   backend header, constrain every supported combination. The test adapter
+   requires exactly two policies and checks membership of both. Checking
+   only for one required member could silently accept an unknown modifier.
+3. The backend checks runtime values and session state. Copy the settings
+   needed later into the concrete operation. ADL on that handle selects
+   execution in the common layer. No policy tuple crosses the compiled
+   driver boundary.
+
+See [backend dispatch](BACKENDS.md), the [PostgreSQL adapter](../include/refql/postgres/operations.hpp),
+[composition tests](../tests/cpp/policy.cpp) and [regression measurements](POLICY_PERFORMANCE.md).

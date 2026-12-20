@@ -118,11 +118,16 @@ inline void pipelines(db_type& db)
             });
         };
         prepared("api/pipelined", refql::postgres::pipelined{});
-        add("api/once", [](auto& state, auto& db, int n) {
-            measure_inserts(state, db, n, [&](const auto& data) {
-                return take(refql::insert_many(db, data, refql::postgres::pipelined{}));
+        prepared("api/prepared_set", refql::policy_set{refql::postgres::pipelined{}});
+        auto once = [&](std::string name, auto policy) {
+            add(name, [policy](auto& state, auto& db, int n) {
+                measure_inserts(state, db, n, [&](const auto& data) {
+                    return take(refql::insert_many(db, data, policy));
+                });
             });
-        });
+        };
+        once("api/once", refql::postgres::pipelined{});
+        once("api/once_set", refql::policy_set{refql::postgres::pipelined{}});
         add("api/count", [](auto& state, auto& db, int n) {
             measure_inserts(state, db, n, [&](const auto& data) {
                 check(take(refql::insert_many_without_keys(db, data)) == n);

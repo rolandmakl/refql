@@ -3,6 +3,8 @@
 #include <refql/record_decoder.hpp>
 #include "memory.hpp"
 
+#include <optional>
+
 namespace memory {
 
 template<class T>
@@ -89,13 +91,38 @@ refql::result<std::int64_t> execute_bulk_insert_without_keys(bulk&, refql::bulk_
     return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
 }
 
-struct ordered {};
-struct prepared_notes { connection& db; };
+using refql::operator|;
+
+struct ordered { using policy_category = ordered; };
+struct max_length
+{
+    using policy_category = max_length;
+    std::size_t value;
+};
+
+struct prepared_notes
+{
+    connection& db;
+    std::optional<std::size_t> limit = std::nullopt;
+};
 
 refql::result<prepared_notes> prepare_ordered_insert(connection& db, refql::table_metadata,
                                                      ordered, refql::ordered_use)
 {
     return prepared_notes{db};
+}
+
+// Both operand orders resolve to one concrete operation. Reject extra options.
+template<class... P>
+    requires (sizeof...(P) == 2) && refql::policy_set<P...>::template contains<ordered>
+          && refql::policy_set<P...>::template contains<max_length>
+refql::result<prepared_notes> prepare_ordered_insert(connection& db, refql::table_metadata,
+                                                     const refql::policy_set<P...>& options, refql::ordered_use)
+{
+    auto limit = options.template get<max_length>().value;
+    if (!limit)
+        return std::unexpected(refql::error{1, 1, "invalid length", "prepare"});
+    return prepared_notes{db, limit};
 }
 
 refql::result<void> execute_ordered_insert(prepared_notes& plan, refql::ordered_insert_request<writer, reader> request)
@@ -105,6 +132,8 @@ refql::result<void> execute_ordered_insert(prepared_notes& plan, refql::ordered_
         refql::indexed_input<writer> slot{i, out};
         if (auto written = request.write(slot); !written)
             return written;
+        if (plan.limit && out.text.size() > *plan.limit)
+            return std::unexpected(refql::error{1, 1, "text too long", "insert"});
         plan.db.values.push_back(std::move(out.text));
         if (auto read = request.read_key({std::int64_t(plan.db.values.size()), plan.db.values.back()}); !read)
             return read;
@@ -125,8 +154,44 @@ struct supplied
     [[=refql::primary_key{}]] std::int64_t key;
 };
 
+struct unrelated { using policy_category = unrelated; };
+
+template<class Options>
+concept accepts_options = requires(memory::connection& db, const std::vector<note>& rows, Options options) {
+    refql::insert_many(db, rows, options);
+    refql::prepare_insert_many<note>(db, rows.size(), options);
+};
+
+using options = decltype(memory::ordered{} | memory::max_length{3});
+static_assert(accepts_options<options>);
+static_assert(!accepts_options<memory::max_length>);
+static_assert(!accepts_options<decltype(memory::ordered{} | memory::max_length{3} | unrelated{})>);
+
+bool composed_policies()
+{
+    memory::connection db;
+    const note messages[] = {{0, "one"}, {0, "two"}};
+    auto limit = memory::max_length{messages[0].text.size()};
+    auto settings = memory::ordered{} | limit;
+    limit.value = 2;
+    auto plan = refql::prepare_insert_many<note>(db, 2, settings).value();
+    settings = memory::ordered{} | limit;
+    if (refql::insert_many(db, messages, settings) || !db.values.empty())
+        return false;
+    if (plan.execute(messages).value() != std::vector<std::int64_t>{1, 2})
+        return false;
+    auto reversed = memory::max_length{3} | memory::ordered{};
+    if (refql::insert_many(db, messages, reversed).value() != std::vector<std::int64_t>{3, 4})
+        return false;
+    auto invalid = memory::ordered{} | memory::max_length{0};
+    return !refql::prepare_insert_many<note>(db, 2, invalid)
+        && !refql::insert_many(db, messages, invalid) && db.values.size() == 4;
+}
+
 int main()
 {
+    if (!composed_policies())
+        return 7;
     memory::connection notes;
     const note messages[] = {{0, "one"}, {0, "two"}};
     auto keys = refql::insert_many(notes, messages, memory::ordered{});

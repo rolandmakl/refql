@@ -990,6 +990,23 @@ while flushing writes and consume available input after each wakeup.
 The public API stays synchronous. The disconnect test terminates its own
 disposable PostgreSQL session during an insert.
 
+## D051 — Typed, composable execution policies
+
+Accepted for C5. Keep single-policy ADL overloads and allow a backend
+to accept a [set of policies](POLICIES.md) through the same operation.
+Each policy names a category. Repeating a category is ill-formed even
+when the runtime values agree. This lets independent backends introduce
+mutually exclusive alternatives without a central registry.
+
+The set owns values and uses type-based lookup. Option types determine
+compatibility at compile time while numeric settings remain runtime
+data. Operand order can produce different set types. Constrained header
+adapters accept the supported permutations, reject unknown settings
+and pass a concrete configuration to compiled code. The resulting plan
+owns the settings needed after the call. PostgreSQL accepts the existing
+pipeline policy directly or in a singleton set. The non-SQL test backend
+exercises multiple policies without introducing new production strategies.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

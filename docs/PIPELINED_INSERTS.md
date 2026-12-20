@@ -60,6 +60,9 @@ Use `pipelined{32}` for 32, or `pipelined{.window = width}` for a runtime
 `std::size_t`. Code using the original bare `refql::postgres::pipelined`
 value needs the braces now.
 
+A [policy set](POLICIES.md) containing just this policy works with
+both entry points. Other options fail overload resolution.
+
 A window limits outstanding work independently of the batch size. A batch
 of 70 with a window of 32 runs in groups of 32, 32 and 6. Scratch space
 is sized for at most the batch count even if the window is larger.

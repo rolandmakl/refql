@@ -2,14 +2,9 @@
 
 #include <refql/operations.hpp>
 #include <refql/postgres/connection.hpp>
+#include <refql/postgres/policy.hpp>
 
 namespace refql::postgres {
-
-/// Maximum generated-key inserts submitted together. Execution requires an explicit transaction.
-struct pipelined
-{
-    std::size_t window = 64;
-};
 
 class pipelined_insert
 {
@@ -28,6 +23,13 @@ public:
 
 [[nodiscard]] result<pipelined_insert> prepare_ordered_insert(connection&, table_metadata, pipelined, ordered_use);
 [[nodiscard]] result<void> execute_ordered_insert(pipelined_insert&, ordered_insert_request<parameter_list, row_view>);
+
+// Accept exactly the supported set. Never discard unknown modifiers.
+[[nodiscard]] inline result<pipelined_insert> prepare_ordered_insert(
+    connection& db, table_metadata table, const policy_set<pipelined>& options, ordered_use use)
+{
+    return prepare_ordered_insert(db, table, options.get<pipelined>(), use);
+}
 
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<prepared_statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);

@@ -347,6 +347,20 @@ The policy is opt-in. Use `refql::postgres::pipelined{}` for 64 commands
 per window or `refql::postgres::pipelined{32}` to limit it to 32. B1 and
 B2 keep their existing execution and transaction semantics.
 
+## C5 — Composable execution policies
+
+| Increment | Status and deliverable |
+|---|---|
+| C5a | Complete. [Policy concept, categories and owning sets](include/refql/policy.hpp) |
+| C5b | Complete. [Flat composition and type-based access](tests/cpp/policy.cpp) with compile-time category checks |
+| C5c | Complete. [PostgreSQL pipeline adapter](include/refql/postgres/operations.hpp) and [two-policy non-SQL backend](tests/crud/dispatch.cpp) |
+| C5d | Complete. [Negative compilation](tests/cpp/invalid_policy.cpp), [backend compatibility](tests/postgres/both.cpp) and [runtime settings](tests/postgres/pipeline.cpp) |
+| C5e | Complete. [Usage and extension guide](docs/POLICIES.md) and [regression measurements](docs/POLICY_PERFORMANCE.md) |
+
+The PostgreSQL pipeline accepts its original option or a singleton policy
+set. The test backend demonstrates two settings in either order. The
+existing SQLite and count-only operations retain their original contracts.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -389,3 +403,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C4 — Prepared SELECTs | Complete ([measurements](docs/PREPARED_SELECT_PERFORMANCE.md)) |
 | B2 — Count-only bulk inserts | Complete ([measurements](docs/BULK_COUNTS.md)) |
 | B3 — Pipelined PostgreSQL inserts | Complete ([measurements](docs/PIPELINE_PERFORMANCE.md)) |
+| C5 — Composable execution policies | Complete ([guide](docs/POLICIES.md), [measurements](docs/POLICY_PERFORMANCE.md)) |
