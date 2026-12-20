@@ -34,12 +34,13 @@ concept accepts = requires(connection& db, std::vector<T>& rows, Policy options)
 };
 template<class Policy>
 concept count_policy = requires(connection& db, std::vector<event>& rows, Policy options) {
-    refql::insert_many_without_keys(db, rows, options);
+    refql::insert_many(db, rows, refql::without_keys | options);
 };
 using settings = refql::policy_set<rowid_keys>;
 static_assert(accepts<event, rowid_keys> && accepts<event, settings>);
 static_assert(!accepts<supplied, rowid_keys> && !accepts<supplied, settings>);
 static_assert(!accepts<event, decltype(rowid_keys{} | unknown{})>);
+static_assert(!accepts<event, decltype(rowid_keys{} | refql::batch_size{})>);
 static_assert(!count_policy<rowid_keys> && !count_policy<settings>);
 
 std::int64_t count(connection& db)

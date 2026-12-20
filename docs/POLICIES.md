@@ -4,6 +4,26 @@ A policy is a value passed to an operation. Its type tells the compiler
 which setting it supplies. Its fields can come from runtime configuration.
 Constructing or combining policies performs no database I/O.
 
+## Grouping inserts on either backend
+
+```cpp
+auto options = refql::without_keys | refql::batch_size{256};
+auto count = refql::insert_many(db, events, options);
+static_assert(std::same_as<decltype(count), refql::result<std::int64_t>>);
+```
+
+The policy types choose the result at compile time. The maximum row count
+can come from runtime configuration. Reversing the operands gives the
+same result type and behavior. [Group sizing](CRUD.md#choosing-a-group-size)
+also works for prepared inserts. Omit `without_keys` to return a vector
+of keys, in which case sizing requires matchable supplied keys.
+
+`without_keys` and `sqlite::rowid_keys{}` both use the common
+`refql::key_retrieval` category, so combining them fails at composition.
+Different categories can still be incompatible. For example, a pipeline
+window counts outstanding single-row statements. Combining `pipelined{}`
+with `batch_size{}` or `without_keys` fails at operation selection.
+
 ## Using PostgreSQL
 
 The [pipelined insert](PIPELINED_INSERTS.md) accepts either a single
@@ -28,10 +48,8 @@ an empty key vector.
 
 [`refql::sqlite::rowid_keys{}`](ROWID_KEYS.md) uses the same overloads
 and accepts a singleton set. It selects a different key retrieval method
-for generated-key batches in explicit transactions. Each production
-backend accepts only its own policy. Count-only and supplied-key inserts
-accept neither. The following in-memory test backend exercises multiple
-settings.
+for generated-key batches in explicit transactions. The SQLite and PostgreSQL generated-key
+policies each require their respective backend.
 
 ## Combining values
 
@@ -97,9 +115,10 @@ The rules apply at three points.
 
 1. The common set checks category uniqueness at compile time. Construction
    requires no connection or knowledge of backend types.
-2. The common operation checks the entity and looks for a matching ADL
-   overload on the connection and the complete policy argument. In the
-   backend header, constrain every supported combination. The test adapter
+2. The common operation checks the entity and handles the complete set of
+   common grouping options. For backend-specific strategies it looks for
+   a matching ADL overload on the connection and the complete policy
+   argument. In the backend header, constrain every supported combination. The test adapter
    requires exactly two policies and checks membership of both. Checking
    only for one required member could silently accept an unknown modifier.
 3. The backend checks runtime values and session state. Copy the settings

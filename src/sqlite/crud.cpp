@@ -130,6 +130,11 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 
 } // namespace
 
+std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output)
+{
+    return 128;
+}
+
 std::size_t bulk_insert_limit(connection& db, table_metadata table)
 {
     return bulk_insert_limit(db, table, bulk_output::keys);

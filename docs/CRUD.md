@@ -49,7 +49,7 @@ There is no AUTOINCREMENT or guarantee of contiguous values.
 
 ## Operations
 
-The one-shot functions in `refql` borrow the connection for one synchronous
+Single-record functions in `refql` borrow the connection for one synchronous
 execution. SQLite prepares one statement per call. PostgreSQL sends the
 SQL with its bound parameters. Each
 `result<T>` carries either an owning value or an error. For example, after
@@ -110,8 +110,8 @@ refql::result<std::vector<int>> store_parts(auto& db, std::span<const part> part
 }
 ```
 
-With supplied, equality-comparable and swappable keys, each statement
-inserts up to 128 rows subject to the backend parameter limit. The writer
+With supplied, equality-comparable and swappable keys, the default is
+up to 128 rows per statement subject to the backend parameter limit. The writer
 binds persisted values in input order. The library decodes all returned
 keys and matches them to the input by value within each group. A missing,
 extra or unexpected key fails the call. Equality must compare persisted
@@ -139,7 +139,7 @@ For repeated batches of a fixed size, prepare once with
 `refql::prepare_insert_many<part>(db, count)`, check the result, then call
 `prepared->execute(parts)`. The positive count is the total number of
 entities per call. A size mismatch fails before binding. The move-only
-default operation retains the session and owns one full-group statement plus a
+grouped operation retains the session and owns one full-group statement plus a
 second statement when the last group is shorter. It retains no input
 references after execution.
 
@@ -154,30 +154,84 @@ See the [shared tests](../tests/shared/bulk.hpp) and [measurements](BULK_AND_DEC
 
 ### When only the count matters
 
-`refql::insert_many_without_keys(db, objects)` returns
+`refql::insert_many(db, objects, refql::without_keys)` returns
 `refql::result<std::int64_t>`. It takes the same sized contiguous ranges
 of single-key entities as `insert_many`. Supplied keys are still bound,
 generated keys are omitted and the input stays unchanged. An empty range
 returns zero without touching the connection.
 
 ```cpp
-auto inserted = refql::insert_many_without_keys(db, parts);
+auto inserted = refql::insert_many(db, parts, refql::without_keys);
 if (!inserted)
     return std::unexpected(std::move(inserted.error()));
 // *inserted is the sum of the database's affected row counts.
 ```
 
 Both backends omit `RETURNING`. No keys are decoded or matched to inputs.
-This allows even generated-key inserts to run in groups of up to 128
-rows, subject to the backend parameter limit. The limit counts only bound
+Even generated-key inserts can group up to 128 rows by default,
+subject to the backend parameter limit. The limit counts only bound
 columns. A table containing just a generated key uses one `DEFAULT VALUES`
 execution per object. Repeated full groups reuse a statement within the call.
 
 The count can be smaller than the input size if a trigger skips rows.
-Choose `insert_many` when you need the persisted keys or their association
+Omit `without_keys` when you need the persisted keys or their association
 with individual inputs. A failure stops the call and returns an error
 without a partial count. Use an explicit transaction, as above, when all
 groups must commit together. See the [B2 measurements](BULK_COUNTS.md).
+
+B5 removed the separate `insert_many_without_keys(db, rows)` function.
+Pass `refql::without_keys` as the third argument to `insert_many`.
+The return type, default grouping and transaction behavior stay the same.
+The policy also works with `prepare_insert_many<T>`.
+
+### Choosing a group size
+
+`refql::batch_size` controls the maximum rows in **one statement**.
+The input range or prepared count still determines the total work.
+Pass a positive runtime maximum or use `batch_size{}` for automatic
+sizing. Omitting the policy preserves the original statement boundaries.
+
+| Request | Maximum rows before backend limits |
+|---|---|
+| Omit `batch_size` | 128 |
+| `batch_size{}` on SQLite | 128 |
+| `batch_size{}` on PostgreSQL | 512, reduced to fit 4,096 bound values, with a minimum of one row |
+| `batch_size{n}` | The requested maximum, even when larger than the automatic preference |
+
+Each backend also enforces its parameter limit. Returning supplied keys
+requires equality and swap support for grouping and caps groups at 512
+to bound the cost of matching out-of-order results. Generated or
+unmatchable keys still use one statement per object when returning keys.
+The compiler rejects `batch_size` in those cases. Add `without_keys`
+to group these inputs when at least one column is bound. A record with
+only a generated key accepts `without_keys` alone. Neither sizing nor
+counting combines with SQLite rowid retrieval or PostgreSQL pipelining.
+
+```cpp
+// Supplied, comparable keys. The result holds a vector in input order.
+auto keys = refql::insert_many(db, parts, refql::batch_size{});
+
+// Count only, including for records with generated keys.
+auto options = refql::without_keys | refql::batch_size{256};
+auto plan = refql::prepare_insert_many<note>(db, 1000, options);
+if (!plan)
+    return std::unexpected(std::move(plan.error()));
+return plan->execute(notes);  // exactly 1,000 inputs
+```
+
+Either policy order works. The prepared operation resolves the width
+once, owns the full and optional shorter statement, and rebinds the
+provided inputs each time. With room for 256 rows per statement, the
+example executes three groups of 256 and one of 232. Zero is an error
+at preparation or on a non-empty call. Empty one-shot calls still return
+an empty vector or zero without accessing the database.
+
+Changing the width can change observable behavior. Suppose the 201st
+of 300 inputs duplicates the first key. With ordinary constraint handling
+and autocommit, width 128 leaves 128 rows committed, width 64 leaves 192
+and width 256 leaves none. PostgreSQL statement triggers also see
+different numbers of statements inside a transaction. Use a caller-owned
+transaction for atomicity and [measure sizing on your workload](GROUP_PERFORMANCE.md).
 
 ## Existing data and transactions
 

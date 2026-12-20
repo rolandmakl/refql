@@ -7,7 +7,7 @@ This fixed cost matters for small batches. See the [measurements](ROWID_PERFORMA
 
 Use the default `insert_many` for autocommit or when the policy's schema
 requirements do not fit. If only a count is needed,
-[`insert_many_without_keys`](CRUD.md#when-only-the-count-matters) can
+[`insert_many(db, rows, refql::without_keys)`](CRUD.md#when-only-the-count-matters) can
 group inputs into fewer statements.
 
 ## One-shot execution

@@ -243,34 +243,41 @@ inline void mutate(benchmark::State& state, db_type& db, strategy mode, change o
     state.SetItemsProcessed(state.iterations() * size);
 }
 
-enum class bulk_mode { keys, reuse, count };
+// A generated key and 32 bound columns exercise the automatic parameter budget.
+struct refql_bench_wide
+{
+    [[=refql::primary_key{.generated = true}]] std::int64_t id;
+    std::string label;
+    int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p;
+    int q, r, s, t, u, v, w, x, y, z, aa, ab, ac, ad, ae;
+};
 
 template<class T>
-void bulk(benchmark::State& state, db_type& db, int size, bulk_mode mode)
+void bulk(benchmark::State& state, db_type& db, int size, bool reuse, const std::string& text, auto... options)
 {
-    auto handle = prepare_if(mode == bulk_mode::reuse, [&] { return refql::prepare_insert_many<T>(db, size); });
-    std::vector<T> data;
-    data.reserve(size);
-    for (int i = 1; i <= size; ++i) {
-        if constexpr (std::same_as<T, given>)
-            data.push_back({payload, i});
-        else
-            data.push_back({-1, payload});
+    auto handle = prepare_if(reuse, [&] { return refql::prepare_insert_many<T>(db, size, options...); });
+    std::vector<T> data(size);
+    for (int i = 0; i < size; ++i) {
+        data[i].label = text;
+        data[i].id = std::same_as<T, given> ? i + 1 : -1;
+        if constexpr (std::same_as<T, refql_bench_wide>)
+            data[i].ae = 42;
     }
-
+    const auto target = table(std::same_as<T, given> ? "write" :
+                              std::same_as<T, generated> ? "generated" : "wide");
     for (auto _ : state) {
         {
             auto tx = take(db.begin_transaction());
-            if (mode == bulk_mode::count) {
-                check(take(refql::insert_many_without_keys(db, data)) == size);
+            auto result = take(handle ? handle->execute(data) : refql::insert_many(db, data, options...));
+            if constexpr (std::same_as<decltype(result), std::int64_t>) {
+                check(result == size);
             } else {
-                auto keys = take(handle ? handle->execute(data) : refql::insert_many(db, data));
-                check(int(keys.size()) == size);
+                check(int(result.size()) == size);
                 for (int i = 0; i < size; ++i) {
                     if constexpr (std::same_as<T, given>)
-                        check(keys[i] == data[i].id);
+                        check(result[i] == data[i].id);
                     else
-                        check(keys[i] > 0);
+                        check(result[i] > 0);
                 }
             }
             take(tx.commit());
@@ -279,11 +286,13 @@ void bulk(benchmark::State& state, db_type& db, int size, bulk_mode mode)
         auto rows = take(refql::list<T>(db));
         check(int(rows.size()) == size);
         for (const auto& row : rows) {
-            check(row.id > 0 && row.label == payload);
+            check(row.id > 0 && row.label == text);
             if constexpr (std::same_as<T, given>)
                 check(row.id <= size);
+            if constexpr (std::same_as<T, refql_bench_wide>)
+                check(row.a == 0 && row.ae == 42);
         }
-        take(db.execute("DELETE FROM " + table(std::same_as<T, given> ? "write" : "generated")));
+        take(db.execute("DELETE FROM " + target));
         state.ResumeTiming();
     }
     state.SetItemsProcessed(state.iterations() * size);
@@ -329,15 +338,16 @@ inline void comparisons(db_type& db)
     add({layer::api, false, "api/once"});
     add({layer::api, true, "api/reuse"});
     for (int n : {100, 1000, 10000}) {
-        auto add_bulk = [&](std::string prefix, auto measure, bulk_mode mode) {
-            RegisterBenchmark(prefix + std::to_string(n), measure, std::ref(db), n, mode)
-                ->UseRealTime()->Iterations(n == 100 ? 3 : 1);
+        auto add_bulk = [&]<class T>(std::string prefix, bool reuse, auto... options) {
+            RegisterBenchmark(prefix + std::to_string(n), [&db, n, reuse, options...](benchmark::State& state) {
+                bulk<T>(state, db, n, reuse, payload, options...);
+            })->UseRealTime()->Iterations(n == 100 ? 3 : 1);
         };
-        add_bulk("bulk/once/", bulk<given>, bulk_mode::keys);
-        add_bulk("bulk/reuse/", bulk<given>, bulk_mode::reuse);
-        add_bulk("bulk/count/", bulk<given>, bulk_mode::count);
-        add_bulk("bulk/generated/once/", bulk<generated>, bulk_mode::keys);
-        add_bulk("bulk/generated/count/", bulk<generated>, bulk_mode::count);
+        add_bulk.operator()<given>("bulk/once/", false);
+        add_bulk.operator()<given>("bulk/reuse/", true);
+        add_bulk.operator()<given>("bulk/count/", false, refql::without_keys);
+        add_bulk.operator()<generated>("bulk/generated/once/", false);
+        add_bulk.operator()<generated>("bulk/generated/count/", false, refql::without_keys);
     }
     strategy mapped{layer::mapping, true, "decoder/reuse"};
     for (int n : {100, 1000, cardinality})

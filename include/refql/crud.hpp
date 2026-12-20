@@ -104,20 +104,70 @@ template<crud_entity T>
 constexpr bool match_keys = !entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated
     && std::equality_comparable<key_type_t<T>> && std::swappable<key_type_t<T>>;
 
-inline constexpr std::size_t bulk_group_limit = 128;
-
-template<crud_entity T>
-std::size_t group_size(auto& db, table_metadata table, std::size_t count)
-{
-    // One result per statement is the only unambiguous correlation for
-    // generated keys or keys whose values cannot be compared.
-    constexpr std::size_t maximum = match_keys<T> ? bulk_group_limit : 1;
-    return std::min({count, maximum, bulk_insert_limit(db, table)});
-}
-
 inline auto bulk_error(const char* message)
 {
     return std::unexpected(error{-1, -1, message, "insert_many"});
+}
+
+struct default_bulk {};
+
+template<class... P>
+struct bulk_options
+{
+    static constexpr bool supported = ((std::same_as<P, without_keys_t> || std::same_as<P, batch_size>) && ...);
+    static constexpr bool sized = (std::same_as<P, batch_size> || ...);
+    static constexpr bulk_output output = (std::same_as<P, without_keys_t> || ...)
+        ? bulk_output::count : bulk_output::keys;
+};
+
+template<class... P>
+struct bulk_options<policy_set<P...>> : bulk_options<P...> {};
+
+template<>
+struct bulk_options<default_bulk> : bulk_options<> {};
+
+template<class T, class Policy>
+concept grouped_insert = crud_entity<T> && bulk_options<Policy>::supported
+    && (!bulk_options<Policy>::sized || match_keys<T>
+        || (bulk_options<Policy>::output == bulk_output::count
+            && entity_descriptor<T>::columns.size() >
+               entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated));
+
+template<crud_entity T, bulk_output Output>
+using bulk_value = std::conditional_t<Output == bulk_output::count, std::int64_t, inserted_keys<T>>;
+
+template<crud_entity T, class Policy>
+result<std::size_t> group_size(auto& db, table_metadata table, std::size_t count, const Policy& options)
+{
+    if (!count)
+        return bulk_error("expected a positive input count");
+    constexpr auto output = bulk_options<Policy>::output;
+    std::size_t width = 128;
+    if constexpr (bulk_options<Policy>::sized) {
+        const auto requested = [&] {
+            if constexpr (std::same_as<Policy, batch_size>)
+                return options.rows;
+            else
+                return options.template get<batch_size>().rows;
+        }();
+        if (requested) {
+            if (!*requested)
+                return bulk_error("batch size must be positive");
+            width = *requested;
+        } else if constexpr (requires { preferred_bulk_insert_size(db, table, output); }) {
+            width = preferred_bulk_insert_size(db, table, output);
+        }
+    }
+    if constexpr (output == bulk_output::count) {
+        width = std::min(width, bulk_insert_limit(db, table, output));
+    } else {
+        // Bound worst-case key matching. Unmatchable keys need one statement each.
+        constexpr std::size_t correlation_limit = match_keys<T> ? 512 : 1;
+        width = std::min({width, correlation_limit, bulk_insert_limit(db, table)});
+    }
+    if (!width)
+        return bulk_error("no row fits the backend parameter limit");
+    return std::min(count, width);
 }
 
 template<crud_entity T>
@@ -172,7 +222,21 @@ result<void> insert_group(auto& target, table_metadata table, std::span<const T>
     return {};
 }
 
-template<crud_entity T, class Handle>
+template<crud_entity T>
+result<void> insert_group(auto& target, table_metadata table, std::span<const T> input,
+                          std::int64_t& total)
+{
+    auto write = group_writer(input);
+    auto count = execute_bulk_insert_without_keys(target, {table, input.size(), write});
+    if (!count)
+        return std::unexpected(std::move(count.error()));
+    if (*count < 0 || *count > std::numeric_limits<std::int64_t>::max() - total)
+        return bulk_error("invalid affected row count");
+    total += *count;
+    return {};
+}
+
+template<crud_entity T, bulk_output Output, class Handle>
 class prepared_bulk
 {
     Handle full_;
@@ -191,45 +255,52 @@ public:
     prepared_bulk(prepared_bulk&&) = default;
     prepared_bulk& operator=(prepared_bulk&&) = delete;
 
-    [[nodiscard]] result<inserted_keys<T>> execute(std::span<const T> input)
+    [[nodiscard]] result<bulk_value<T, Output>> execute(std::span<const T> input)
     {
         if (input.size() != count_)
             return bulk_error("input size differs from prepared count");
-        inserted_keys<T> keys;
-        keys.reserve(count_);
+        bulk_value<T, Output> value{};
+        if constexpr (Output == bulk_output::keys)
+            value.reserve(count_);
         while (!input.empty()) {
             auto group = input.first(std::min(width_, input.size()));
             auto& handle = group.size() == width_ ? full_ : *tail_;
-            if (auto status = insert_group<T>(handle, table_, group, keys); !status)
+            if (auto status = insert_group<T>(handle, table_, group, value); !status)
                 return std::unexpected(std::move(status.error()));
             input = input.subspan(group.size());
         }
-        return keys;
+        return value;
     }
 };
 
-template<crud_entity T>
-auto prepare_groups(auto& db, table_metadata table, std::size_t count, std::size_t width)
+template<crud_entity T, bulk_output Output>
+auto prepare_groups(auto& db, table_metadata table, std::size_t count, result<std::size_t> width)
 {
-    using handle = typename decltype(prepare_bulk_insert(db, table, width))::value_type;
-    using output = result<prepared_bulk<T, handle>>;
+    auto prepare = [&](std::size_t rows) {
+        if constexpr (Output == bulk_output::count)
+            return prepare_bulk_insert(db, table, rows, Output);
+        else
+            return prepare_bulk_insert(db, table, rows);
+    };
+    using handle = typename decltype(prepare(count))::value_type;
+    using output = result<prepared_bulk<T, Output, handle>>;
     if (!width)
-        return output(bulk_error("expected a positive count within the backend parameter limit"));
-    auto full = prepare_bulk_insert(db, table, width);
+        return output(std::unexpected(std::move(width.error())));
+    auto full = prepare(*width);
     if (!full)
         return output(std::unexpected(std::move(full.error())));
     std::optional<handle> tail;
-    if (auto remaining = count % width) {
-        auto stmt = prepare_bulk_insert(db, table, remaining);
+    if (auto remaining = count % *width) {
+        auto stmt = prepare(remaining);
         if (!stmt)
             return output(std::unexpected(std::move(stmt.error())));
         tail.emplace(std::move(*stmt));
     }
-    return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
+    return output(std::in_place, std::move(*full), std::move(tail), table, count, *width);
 }
 
 template<class DB, class T, class Policy>
-concept ordered_insert_policy = crud_entity<T>
+concept ordered_insert_policy = crud_entity<T> && !bulk_options<Policy>::supported
     && entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated
     && requires(DB& db, table_metadata table, Policy policy) {
         prepare_ordered_insert(db, table, policy, ordered_use::prepared);
@@ -403,37 +474,51 @@ template<crud_entity T, class DB>
     return detail::insert_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
 }
 
-/// Insert a contiguous range and return persisted keys in input order.
+/// Return persisted keys in input order, or the affected count with without_keys.
 /// No implicit transaction. Earlier groups may have succeeded on failure.
-template<class DB, std::ranges::contiguous_range R>
-    requires std::ranges::sized_range<R> && crud_entity<std::ranges::range_value_t<R>>
-[[nodiscard]] auto insert_many(DB& db, R&& objects)
-    -> result<detail::inserted_keys<std::ranges::range_value_t<R>>>
+template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
+    requires std::ranges::sized_range<R> && detail::grouped_insert<std::ranges::range_value_t<R>, Policy>
+[[nodiscard]] auto insert_many(DB& db, R&& objects, Policy options = {})
+    -> result<detail::bulk_value<std::ranges::range_value_t<R>, detail::bulk_options<Policy>::output>>
 {
     using T = std::ranges::range_value_t<R>;
+    constexpr auto output = detail::bulk_options<Policy>::output;
     std::span<const T> input(objects);
-    detail::inserted_keys<T> keys;
+    detail::bulk_value<T, output> value{};
     if (input.empty())
-        return keys;
+        return value;
     table_metadata table = describe_table(db, std::type_identity<T>{});
-    const auto width = detail::group_size<T>(db, table, input.size());
-    if (!width)
-        return detail::bulk_error("no row fits the backend parameter limit");
+    auto size = detail::group_size<T>(db, table, input.size(), options);
+    if (!size)
+        return std::unexpected(std::move(size.error()));
+    const auto width = *size;
     if (input.size() / width >= 2) {
-        auto prepared = detail::prepare_groups<T>(db, table, input.size(), width);
-        if (!prepared)
-            return std::unexpected(std::move(prepared.error()));
-        return prepared->execute(input);
+        if constexpr (output == bulk_output::keys) {
+            auto prepared = detail::prepare_groups<T, output>(db, table, input.size(), width);
+            if (!prepared)
+                return std::unexpected(std::move(prepared.error()));
+            return prepared->execute(input);
+        } else {
+            // Reuse the full statement and submit a short count-only tail directly.
+            auto full = prepare_bulk_insert(db, table, width, output);
+            if (!full)
+                return std::unexpected(std::move(full.error()));
+            while (input.size() >= width) {
+                if (auto status = detail::insert_group<T>(*full, table, input.first(width), value); !status)
+                    return std::unexpected(std::move(status.error()));
+                input = input.subspan(width);
+            }
+        }
     }
-    // Avoid server-side preparation when each statement runs only once.
-    keys.reserve(input.size());
+    if constexpr (output == bulk_output::keys)
+        value.reserve(input.size());
     while (!input.empty()) {
         auto group = input.first(std::min(width, input.size()));
-        if (auto status = detail::insert_group<T>(db, table, group, keys); !status)
+        if (auto status = detail::insert_group<T>(db, table, group, value); !status)
             return std::unexpected(std::move(status.error()));
         input = input.subspan(group.size());
     }
-    return keys;
+    return value;
 }
 
 /// Opt into a backend policy that returns generated keys in input order.
@@ -461,56 +546,14 @@ template<crud_entity T, class DB, class Policy>
     return detail::prepare_ordered<T>(db, count, policy, ordered_use::prepared);
 }
 
-/// Insert a contiguous range and return the affected row count. No keys are read.
-/// The caller controls transactions. A later error can follow successful groups.
-template<class DB, std::ranges::contiguous_range R>
-    requires std::ranges::sized_range<R> && crud_entity<std::ranges::range_value_t<R>>
-[[nodiscard]] result<std::int64_t> insert_many_without_keys(DB& db, R&& objects)
-{
-    using T = std::ranges::range_value_t<R>;
-    std::span<const T> input(objects);
-    if (input.empty())
-        return 0;
-    table_metadata table = describe_table(db, std::type_identity<T>{});
-    const auto width = std::min({input.size(), detail::bulk_group_limit,
-                                 bulk_insert_limit(db, table, bulk_output::count)});
-    if (!width)
-        return std::unexpected(error{-1, -1, "no row fits the backend parameter limit", "insert_many_without_keys"});
-
-    std::int64_t total = 0;
-    auto insert = [&](auto& target, std::size_t size) -> result<void> {
-        auto write = detail::group_writer(input.first(size));
-        auto count = execute_bulk_insert_without_keys(target, {table, size, write});
-        if (!count)
-            return std::unexpected(std::move(count.error()));
-        if (*count < 0 || *count > std::numeric_limits<std::int64_t>::max() - total)
-            return std::unexpected(error{-1, -1, "invalid affected row count", "insert_many_without_keys"});
-        total += *count;
-        input = input.subspan(size);
-        return {};
-    };
-
-    // Prepare only a repeated full group. A short tail always runs once.
-    if (input.size() / width >= 2) {
-        auto full = prepare_bulk_insert(db, table, width, bulk_output::count);
-        if (!full)
-            return std::unexpected(std::move(full.error()));
-        while (input.size() >= width)
-            if (auto status = insert(*full, width); !status)
-                return std::unexpected(std::move(status.error()));
-    }
-    while (!input.empty())
-        if (auto status = insert(db, std::min(width, input.size())); !status)
-            return std::unexpected(std::move(status.error()));
-    return total;
-}
-
-/// Prepare for repeated executions with exactly count entities.
-template<crud_entity T, class DB>
-[[nodiscard]] auto prepare_insert_many(DB& db, std::size_t count)
+/// Resolve the group width once for repeated executions with exactly count entities.
+template<crud_entity T, class DB, class Policy = detail::default_bulk>
+    requires detail::grouped_insert<T, Policy>
+[[nodiscard]] auto prepare_insert_many(DB& db, std::size_t count, Policy options = {})
 {
     table_metadata table = describe_table(db, std::type_identity<T>{});
-    return detail::prepare_groups<T>(db, table, count, detail::group_size<T>(db, table, count));
+    return detail::prepare_groups<T, detail::bulk_options<Policy>::output>(
+        db, table, count, detail::group_size<T>(db, table, count, options));
 }
 
 /// Load one owning record by key. An empty optional means no match. A failed result carries an error.

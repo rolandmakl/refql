@@ -1,19 +1,21 @@
 # B2 — Count-only bulk insert measurements
 
-Use [`insert_many_without_keys`](CRUD.md#when-only-the-count-matters) when
-an affected row count is enough. Use `insert_many` when you need the
+Use [`insert_many(db, rows, refql::without_keys)`](CRUD.md#when-only-the-count-matters) when
+an affected row count is enough. Omit the policy when you need the
 persisted key for each input. Both accept the same records.
+
+These measurements use the original 128-row cap. See [B5](GROUP_PERFORMANCE.md) for sizing and prepared counts.
 
 ## What changes
 
-For a generated key, `insert_many` executes one statement per object to
+For a generated key, the default `insert_many` executes once per object to
 keep the key associated with the right input. The count-only call can
 group up to 128 inputs. With the single bound text column in this fixture,
 10,000 inputs need 79 executions, including a final group of 16. The
 generated key is never bound. The exception is a table with just a
-generated key, where both APIs still execute once per input.
+generated key, where both modes still execute once per input.
 
-The supplied integer keys already allow the same grouping with either API.
+The supplied integer keys already allow the same grouping in either mode.
 The count path saves the work of returning, decoding, storing and matching
 the keys. Both backends still check every bound value.
 

@@ -98,6 +98,15 @@ Each synchronous `bulk_insert_request` describes one group. Call its
 writer once, then its key reader once for every returned row. The common
 layer checks the count and restores input order for supplied keys.
 
+The common templates interpret [grouping policies](CRUD.md#choosing-a-group-size).
+`bulk_insert_limit` remains the hard capacity in rows. For `batch_size{}`
+only, ADL can also supply `preferred_bulk_insert_size(db, table, output)`,
+returning a positive `std::size_t` in rows. The third argument is
+`bulk_output::keys` or `bulk_output::count`. Without this hook the preference
+is 128. A caller-specified maximum bypasses the preference. The common
+layer applies the hard limit and any key correlation limit in all modes.
+Reusable plans keep the resolved width and prepare each distinct shape once.
+
 For [count-only inserts](CRUD.md#when-only-the-count-matters), ADL selects
 the overloads of `bulk_insert_limit` and `prepare_bulk_insert` that accept
 `bulk_output::count`. The common layer calls `execute_bulk_insert_without_keys`
@@ -119,7 +128,7 @@ key per input, in input order, or report failure. PostgreSQL uses a
 `rowid_result` with a single signed 64-bit value at column zero. The
 common reader uses the existing `read_value` customization for both.
 
-[Composable policies](POLICIES.md#extending-a-backend) use the same
+Backend-specific [policy sets](POLICIES.md#extending-a-backend) use the same
 two calls. Accept only the complete sets supported by the operation.
 Resolve options by type in the backend header and pass a concrete
 configuration to the driver. The existing individual-policy overload

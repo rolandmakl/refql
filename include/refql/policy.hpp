@@ -1,11 +1,31 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 namespace refql {
+
+/// How an insert reports its result.
+struct key_retrieval {};
+
+struct without_keys_t
+{
+    using policy_category = key_retrieval;
+};
+
+/// Return the affected row count instead of retrieving keys.
+inline constexpr without_keys_t without_keys{};
+
+/// Maximum rows per statement. An empty value requests the backend preference.
+struct batch_size
+{
+    using policy_category = batch_size;
+    std::optional<std::size_t> rows = std::nullopt;
+};
 
 /// A category identifies one setting. Different policies can select the same setting.
 template<class T>

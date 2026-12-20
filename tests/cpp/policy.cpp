@@ -26,6 +26,10 @@ namespace {
 
 using namespace fixture;
 
+static_assert(!composable<refql::batch_size, refql::batch_size>);
+static_assert(!composable<refql::without_keys_t, refql::without_keys_t>);
+static_assert((refql::without_keys | refql::batch_size{256}).get<refql::batch_size>().rows == 256);
+
 constexpr auto method_options = ordered{} | width{32};
 constexpr auto bounds = offset{4} | limit{9};
 constexpr auto all = method_options | bounds;

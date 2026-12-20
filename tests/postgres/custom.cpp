@@ -33,6 +33,12 @@ struct custom_key
     [[=refql::primary_key{}]] token key;
 };
 
+template<class T>
+concept sized_keys = requires(refql::postgres::connection& db, std::vector<T>& rows) {
+    refql::insert_many(db, rows, refql::batch_size{});
+};
+static_assert(!sized_keys<custom_key>);
+
 struct duplicate
 {
     int id;
@@ -74,7 +80,7 @@ int main()
     item data[] = {{3, {"ok"}}, {4, {std::string("a\0b", 3)}}};
     auto failed = batch.execute(data);
     CHECK(!failed && failed.error().message.contains("code"));
-    auto counted = refql::insert_many_without_keys(db, data);
+    auto counted = refql::insert_many(db, data, refql::without_keys);
     CHECK(!counted && counted.error().message.contains("code"));
     CHECK(!require(refql::find<item>(db, 3)));
     data[1].code.text = "valid";
@@ -91,5 +97,5 @@ int main()
     // The failed decode happened after a successful insert. Undo it before reusing the key.
     require(db.execute("ROLLBACK TO before_decode"));
     keys[1].key.text = "c";
-    CHECK(require(refql::insert_many_without_keys(db, keys)) == 2);
+    CHECK(require(refql::insert_many(db, keys, refql::without_keys | refql::batch_size{2})) == 2);
 }

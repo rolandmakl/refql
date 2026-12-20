@@ -167,7 +167,12 @@ through completion. Transaction boundaries remain explicit.
 writer with a starting parameter index. The common layer splits the input
 into bounded groups. It either matches returned keys to input order or
 accumulates affected counts for [count-only inserts](docs/CRUD.md#when-only-the-count-matters).
-ADL supplies the backend limit, statement preparation and execution.
+The `without_keys` policy selects the count result at compile time.
+[Group sizing](docs/CRUD.md#choosing-a-group-size) is resolved at runtime,
+once per call or preparation. ADL supplies the backend parameter limit,
+optional automatic preference, statement preparation and execution.
+Keeping automatic sizing opt-in preserves autocommit failure boundaries
+and statement trigger frequency for existing calls.
 For [SQLite rowid keys](docs/ROWID_KEYS.md) and [PostgreSQL pipelining](docs/PIPELINED_INSERTS.md),
 ADL on the connection and policy selects preparation. ADL on the
 resulting handle selects execution. The common indexed writer and typed reader keep

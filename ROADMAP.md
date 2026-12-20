@@ -324,7 +324,7 @@ Use an ordinary query with new values for each execution. See the
 
 ## B2 — Count-only bulk inserts
 
-Complete on SQLite and PostgreSQL. [`insert_many_without_keys`](docs/CRUD.md#when-only-the-count-matters)
+Complete on SQLite and PostgreSQL. [`insert_many(db, rows, refql::without_keys)`](docs/CRUD.md#when-only-the-count-matters)
 returns the affected row count. Generated and supplied keys both support
 multi-row groups when there are columns to bind. B1 retains its ordered
 key contract. See the [shared tests](tests/shared/bulk.hpp) and
@@ -358,8 +358,8 @@ B2 keep their existing execution and transaction semantics.
 | C5e | Complete. [Usage and extension guide](docs/POLICIES.md) and [regression measurements](docs/POLICY_PERFORMANCE.md) |
 
 The PostgreSQL pipeline accepts its original option or a singleton policy
-set. The test backend demonstrates two settings in either order. The
-existing SQLite and count-only operations retain their original contracts.
+set. The test backend demonstrates two settings in either order. B5 extends
+composition to common bulk operations.
 
 ## B4 — SQLite generated keys through rowids
 
@@ -374,6 +374,22 @@ existing SQLite and count-only operations retain their original contracts.
 
 Use `refql::sqlite::rowid_keys{}` for generated-key batches in an explicit
 transaction. Default inserts retain `RETURNING` and autocommit support.
+
+## B5 — Bulk result policies and backend group sizing
+
+| Increment | Status and deliverable |
+|---|---|
+| B5a | Complete. Common [key retrieval category, `without_keys` and `batch_size`](include/refql/policy.hpp) |
+| B5b | Complete. [Unified insert API](docs/CRUD.md#when-only-the-count-matters) with compile-time result types and compatible policy sets |
+| B5c | Complete. [ADL preferences and hard limits](docs/BACKENDS.md#bulk-inserts-and-raw-decoding) for SQLite and PostgreSQL |
+| B5d | Complete. [Reusable grouped inserts](include/refql/crud.hpp) for keys and counts with fixed statement shapes |
+| B5e | Complete. [Failure boundaries and reuse](tests/shared/bulk.hpp), [ADL sizing](tests/crud/dispatch.cpp), [SQLite limits](tests/crud/bulk.cpp) and [PostgreSQL statement triggers](tests/postgres/bulk.cpp) |
+| B5f | Complete. [Group size guide](docs/CRUD.md#choosing-a-group-size), [benchmark sweep](benchmarks/common/group_sizes.hpp) and [results](docs/GROUP_PERFORMANCE.md) |
+
+Use `insert_many(db, rows, refql::without_keys)` for the former count-only
+operation. Omit sizing to keep the 128-row cap. Opt in to the backend
+preference with `refql::batch_size{}` or pass a positive maximum.
+Changing statement boundaries can affect triggers and autocommit failures.
 
 ## Cross-cutting learning track
 
@@ -419,3 +435,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B3 — Pipelined PostgreSQL inserts | Complete ([measurements](docs/PIPELINE_PERFORMANCE.md)) |
 | C5 — Composable execution policies | Complete ([guide](docs/POLICIES.md), [measurements](docs/POLICY_PERFORMANCE.md)) |
 | B4 — SQLite generated keys through rowids | Complete ([guide](docs/ROWID_KEYS.md), [measurements](docs/ROWID_PERFORMANCE.md)) |
+| B5 — Bulk result policies and group sizing | Complete ([guide](docs/CRUD.md#choosing-a-group-size), [measurements](docs/GROUP_PERFORMANCE.md)) |

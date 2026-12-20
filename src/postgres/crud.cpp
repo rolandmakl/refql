@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "select.hpp"
 #include "state.hpp"
 
@@ -158,6 +160,13 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 
 } // namespace
 
+std::size_t preferred_bulk_insert_size(connection&, table_metadata table, bulk_output)
+{
+    // Bound the parse and bind work on wide rows independently of the protocol limit.
+    const auto columns = table.columns.size() - table.columns[table.key_index].generated;
+    return columns ? std::clamp<std::size_t>(4096 / columns, 1, 512) : 1;
+}
+
 std::size_t bulk_insert_limit(connection& db, table_metadata table)
 {
     return bulk_insert_limit(db, table, bulk_output::keys);
@@ -187,7 +196,7 @@ result<prepared_statement> prepare_bulk_insert(connection& db, table_metadata ta
 result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count_request<parameter_list> request)
 {
     if (!request.count || request.count > bulk_insert_limit(db, request.table, bulk_output::count))
-        return detail::failure("insert_many_without_keys", "invalid row count or parameter limit");
+        return detail::failure("insert_many", "invalid row count or parameter limit");
     return submit_bulk(request, [&](const parameter_list& params) {
         return db.execute(insert_sql(request.table, request.count, bulk_output::count), params);
     }).and_then(&result_buffer::affected_rows);

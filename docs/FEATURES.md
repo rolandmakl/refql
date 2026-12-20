@@ -21,6 +21,7 @@ CMake discovery from versions actually tested.
 | Schema validation | Metadata and PRAGMAs, compatible affinity rules | Catalogs, matching physical types in both modes |
 | Stored foreign-key scan | `sqlite::check_foreign_keys` | No refql scan |
 | [Bulk inserts](CRUD.md#bulk-inserts) and [raw record decoder](MAPPING.md#reusing-a-raw-record-decoder) | Yes | Yes |
+| [Automatic group sizing](CRUD.md#choosing-a-group-size) | Up to 128 rows | Up to 512 rows with a 4,096-parameter target |
 | [Count-only bulk inserts](CRUD.md#when-only-the-count-matters) | Direct changes from `sqlite3_changes64` | Affected rows from the command result |
 | [Pipelined generated keys](PIPELINED_INSERTS.md) | Unsupported | Explicit transaction, configurable window, one-shot or prepared |
 | CRUD, mapping and custom codecs | Yes | Yes |

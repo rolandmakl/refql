@@ -28,7 +28,7 @@ void prepared_supplied(connection& db)
 
 void count_only(connection& db)
 {
-    refql::insert_many_without_keys(db, std::vector<generated>{}, rowid_keys{});
+    refql::insert_many(db, std::vector<generated>{}, refql::without_keys | rowid_keys{});
 }
 
 void unsupported_modifier(connection& db)

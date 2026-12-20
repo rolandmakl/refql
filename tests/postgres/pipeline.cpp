@@ -40,8 +40,9 @@ static_assert(!can_pipeline<event_row, decltype(unsupported{} | pipelined{})>);
 
 template<class Policy>
 concept count_policy = requires(connection& db, std::vector<event_row>& rows, Policy options) {
-    refql::insert_many_without_keys(db, rows, options);
+    refql::insert_many(db, rows, refql::without_keys | options);
 };
+static_assert(!can_pipeline<event_row, decltype(pipelined{} | refql::batch_size{})>);
 static_assert(!count_policy<pipelined> && !count_policy<pipeline_options>);
 
 void restored(connection& db, PGTransactionStatusType status)

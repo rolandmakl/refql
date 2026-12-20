@@ -3,6 +3,7 @@
 #include "application.hpp"
 #include "dynamic_results.hpp"
 #include "prepared.hpp"
+#include "group_sizes.hpp"
 #ifdef REFQL_BENCH_PIPELINE
 #include "../postgres/pipeline.hpp"
 #elif defined(REFQL_BENCH_ROWID)
@@ -18,6 +19,7 @@ inline void setup(db_type& db)
     take(refql::create_table<entry>(db));
     take(refql::create_table<given>(db));
     take(refql::create_table<generated>(db));
+    take(refql::create_table<refql_bench_wide>(db));
     take(db.execute("INSERT INTO " + table("team") + " VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10)"));
     // The string literal is fixed fixture data. All measured operands are bound.
     take(db.execute("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i < "
@@ -28,7 +30,7 @@ inline void setup(db_type& db)
 
 inline void cleanup(db_type& db)
 {
-    for (auto name : {"entry", "team", "write", "generated"})
+    for (auto name : {"entry", "team", "write", "generated", "wide"})
         take(db.execute("DROP TABLE " + table(name)));
 }
 
@@ -167,6 +169,7 @@ inline int run(int argc, char** argv) try
     } else {
         benchmark::AddCustomContext("storage", storage);
         comparisons(db);
+        group_sizes(db);
         application(db);
         dynamic_results(db);
         lookup_fixture::lookups();

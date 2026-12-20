@@ -91,6 +91,30 @@ refql::result<std::int64_t> execute_bulk_insert_without_keys(bulk&, refql::bulk_
     return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
 }
 
+// Only this backend supplies an automatic preference. Observe the actual
+// statement shapes selected by the common layer without executing SQL.
+struct sized_bulk : bulk
+{
+    std::vector<std::size_t> shapes;
+    int preferences = 0;
+};
+
+std::size_t preferred_bulk_insert_size(sized_bulk& db, refql::table_metadata, refql::bulk_output output)
+{
+    ++db.preferences;
+    return output == refql::bulk_output::keys ? 2 : 4;
+}
+
+std::size_t bulk_insert_limit(sized_bulk&, refql::table_metadata) { return 1000; }
+std::size_t bulk_insert_limit(sized_bulk&, refql::table_metadata, refql::bulk_output) { return 1000; }
+
+refql::result<bulk> prepare_bulk_insert(sized_bulk& db, refql::table_metadata, std::size_t n,
+                                        refql::bulk_output = refql::bulk_output::keys)
+{
+    db.shapes.push_back(n);
+    return bulk{};
+}
+
 using refql::operator|;
 
 struct ordered { using policy_category = ordered; };
@@ -188,8 +212,26 @@ bool composed_policies()
         && !refql::insert_many(db, messages, invalid) && db.values.size() == 4;
 }
 
+bool group_shapes()
+{
+    using refql::batch_size;
+    using refql::without_keys;
+    memory::sized_bulk db;
+    auto verify = [&](std::size_t width, auto... policy) {
+        db.shapes.clear();
+        auto plan = refql::prepare_insert_many<supplied>(db, 1025, policy...);
+        return plan && db.shapes == std::vector<std::size_t>{width, 1025 % width};
+    };
+    return verify(128) && verify(128, without_keys)
+        && verify(512, batch_size{1024}) && verify(1000, without_keys | batch_size{1024})
+        && db.preferences == 0 && verify(2, batch_size{}) && verify(4, batch_size{} | without_keys)
+        && db.preferences == 2;
+}
+
 int main()
 {
+    if (!group_shapes())
+        return 8;
     if (!composed_policies())
         return 7;
     memory::connection notes;
@@ -201,8 +243,13 @@ int main()
     const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
     if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
         return 2;
-    if (refql::insert_many_without_keys(backend, inputs).value() != 4)
+    if (refql::insert_many(backend, inputs, refql::without_keys).value() != 4)
         return 5;
+    if (refql::insert_many(backend, inputs, refql::batch_size{}).value()
+        != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
+        return 9;
+    if (refql::insert_many(backend, inputs, refql::without_keys | refql::batch_size{}).value() != 4)
+        return 10;
     for (auto mode : {memory::bulk::wrong, memory::bulk::extra, memory::bulk::missing}) {
         backend.mode = mode;
         if (refql::insert_many(backend, inputs))

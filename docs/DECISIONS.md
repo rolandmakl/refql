@@ -880,8 +880,8 @@ vector is the only result storage proportional to input size.
 
 A multi-row RETURNING result may arrive in a different order. For keys
 with value equality and swap support, check each input against the next
-returned key and search the remaining group on a mismatch. A group has
-at most 128 rows, further limited by backend parameter capacity. The
+returned key and search the remaining group on a mismatch. By default a group has
+at most 128 rows, further limited by backend parameter capacity (see D053). The
 bounded search avoids a hash or ordering requirement for domain keys.
 Missing or mismatched keys fail the call.
 
@@ -938,8 +938,8 @@ and both drivers together to link the new overloads.
 
 ## D048 — Count-only bulk inserts
 
-Accepted for B2. Applications that only need a count can use
-[`insert_many_without_keys`](CRUD.md#when-only-the-count-matters).
+Accepted for B2, with the public spelling updated in D053. Applications that only need a count can use
+[`insert_many(db, rows, refql::without_keys)`](CRUD.md#when-only-the-count-matters).
 Keeping the result type explicit leaves D045's key association and
 error checks intact. Both paths use the same reflected input writer.
 Only bound fields advance the parameter index between rows.
@@ -949,11 +949,11 @@ by the backend. A trigger can skip an input. An empty range returns zero.
 An error stops processing and discards the accumulated count. Transactions
 remain caller-controlled.
 
-The common layer caps groups at 128 rows and respects the backend's
+By default the common layer caps groups at 128 rows and respects the backend's
 parameter limit. Without key correlation, generated keys no longer force
 single-row groups. A generated key alone still requires one `DEFAULT VALUES`
-execution per row. Prepare repeated full groups within the call and execute
-a short tail directly. No statement survives the call. See the
+execution per row. A one-shot call prepares repeated full groups and
+executes a short tail directly. No statement survives that call. See the
 [measurements](BULK_COUNTS.md).
 
 ## D049 — Opt-in pipelining for generated keys
@@ -1025,6 +1025,32 @@ on every execution. A deferred transaction can fail to upgrade to a writer.
 Propagate contention and leave recovery to the caller. This adds a fixed
 cost to small batches and excludes autocommit. The policy reuses the
 ordered writer and reader contract without changing the common layer.
+
+## D053 — Bulk output and group sizing as common policies
+
+Accepted for B5. Extend D045, D048 and D051. Remove the separate
+count-only function and select its result with `refql::without_keys`
+on both `insert_many` and `prepare_insert_many<T>`. The return type is
+known at compile time. The common `key_retrieval` category makes counting
+and SQLite rowid retrieval mutually exclusive. Grouped inserts accept
+only complete sets of common options. The existing ADL path for ordered
+generated keys still accepts backend-specific options.
+
+Preserve the 128-row cap when sizing is omitted. A wider statement
+can change which rows commit before an error and how often statement
+triggers fire. Opt in with `batch_size{}` for a backend preference or
+`batch_size{n}` for a positive runtime maximum. ADL keeps the optional
+preference separate from the hard parameter limit. SQLite prefers 128.
+PostgreSQL targets at most 512 rows and 4,096 bound values to limit
+parsing and binding costs on wide records. Resolve the width once per
+call or preparation. A reusable plan owns one or two statement shapes.
+
+Cap supplied-key matching at 512 rows because reversed results can
+require quadratic work per group. Reject sizing for generated or
+unmatchable returned keys and for count-only records with no bound
+columns. Those operations still execute one statement per object.
+No new transaction, retry or partial result is introduced. See the
+[grouping contract](CRUD.md#choosing-a-group-size) and [measurements](GROUP_PERFORMANCE.md).
 
 ## Open design questions
 

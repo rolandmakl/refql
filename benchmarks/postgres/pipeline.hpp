@@ -99,7 +99,7 @@ inline void pipelines(db_type& db)
         once("api/once_set", refql::policy_set{refql::postgres::pipelined{}});
         add("api/count", [](auto& state, auto& db, int n) {
             measure_inserts(state, db, n, [&](const auto& data) {
-                check(take(refql::insert_many_without_keys(db, data)) == n);
+                check(take(refql::insert_many(db, data, refql::without_keys)) == n);
                 return ids{};
             }, true);
         });

@@ -28,6 +28,8 @@ adds six cases for policy sets on prepared and one-shot inserts. The
 C5 suite has 230 PostgreSQL cases and 201 per SQLite storage mode.
 The [B4 comparison](ROWID_PERFORMANCE.md) adds 22 SQLite workloads,
 including plan preparation and rowid verification, for 223 per storage mode.
+The [B5 group size sweep](GROUP_PERFORMANCE.md) adds 49 workloads to
+each suite, for 272 per SQLite storage mode and 279 on PostgreSQL.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
