@@ -46,6 +46,25 @@ struct insert_request
     operation_callback<const Reader> read_key;
 };
 
+// A separate writer starting at slot one for each input. A successful
+// execution delivers exactly one key per input in the original order.
+enum class ordered_use { immediate, prepared };
+
+template<class Writer>
+struct indexed_input
+{
+    std::size_t index;
+    Writer& writer;
+};
+
+template<class Writer, class Reader>
+struct ordered_insert_request
+{
+    std::size_t count;
+    operation_callback<indexed_input<Writer>> write;
+    operation_callback<const Reader> read_key;
+};
+
 enum class bulk_output { keys, count };
 
 // Count-only inserts have no result reader. The backend reports affected rows.

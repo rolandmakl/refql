@@ -163,6 +163,13 @@ read the command's affected count instead. Sequence values can have
 gaps. Explicitly inserting an identity value in raw SQL can leave its
 sequence behind. Update and erase return affected row counts.
 
+For repeated generated-key inserts in an explicit transaction,
+[`refql::postgres::pipelined{}`](PIPELINED_INSERTS.md) allows up to 64
+outstanding commands by default. Pass `refql::postgres::pipelined{32}` to
+limit each window to 32. The driver temporarily reserves the session
+and uses libpq 17's `PQsocketPoll` for socket waits. The public call is
+synchronous. See the [measurements](PIPELINE_PERFORMANCE.md).
+
 The [inspector](../src/postgres/validation.cpp) reads the PostgreSQL catalogs
 using bound table names. It compares ordinary tables, persisted columns,
 exact physical types, nullability, identity mode, primary and unique keys,

@@ -106,6 +106,16 @@ The request borrows only a writer. Return the affected row count for that
 group, even when it differs from the number of inputs. The original
 key-returning overloads remain available independently.
 
+For [ordered generated-key insertion](PIPELINED_INSERTS.md), the common
+overloads call `prepare_ordered_insert(db, table, policy, use)` via ADL.
+`ordered_use` distinguishes immediate execution from reusable preparation.
+ADL on the returned handle selects `execute_ordered_insert(handle, request)`.
+The synchronous `ordered_insert_request` provides the total input count,
+an indexed writer and a key reader. Each `indexed_input` pairs a zero-based
+input index with a fresh binding sequence starting at slot one. Return one
+key per input, in input order, or report failure. Only the PostgreSQL
+backend needs to know about libpq pipeline mode.
+
 A raw [record decoder](MAPPING.md#reusing-a-raw-record-decoder) can span
 executions. Backends opt into layout reuse by providing both
 `read_mapped_record` and `change_record_source(row, source)`. The latter

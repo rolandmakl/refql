@@ -168,6 +168,11 @@ writer with a starting parameter index. The common layer splits the input
 into bounded groups. It either matches returned keys to input order or
 accumulates affected counts for [count-only inserts](docs/CRUD.md#when-only-the-count-matters).
 ADL supplies the backend limit, statement preparation and execution.
+For [pipelined generated keys](docs/PIPELINED_INSERTS.md), ADL on the
+connection and policy selects preparation. ADL on the resulting handle
+selects execution. The common indexed writer and typed reader keep
+entity types out of the compiled driver. PostgreSQL owns the protocol
+and requires an active caller transaction for non-empty batches.
 
 The [raw record decoder](include/refql/record_decoder.hpp) tracks one
 source through a weak owner and execution number. It reuses checked column

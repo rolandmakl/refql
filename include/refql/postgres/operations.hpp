@@ -5,6 +5,30 @@
 
 namespace refql::postgres {
 
+/// Maximum generated-key inserts submitted together. Execution requires an explicit transaction.
+struct pipelined
+{
+    std::size_t window = 64;
+};
+
+class pipelined_insert
+{
+    prepared_statement stmt_;
+    std::size_t window_;
+    pipelined_insert(prepared_statement&& stmt, std::size_t window)
+        : stmt_(std::move(stmt)), window_(window) {}
+    friend result<pipelined_insert> prepare_ordered_insert(connection&, table_metadata, pipelined, ordered_use);
+    friend result<void> execute_ordered_insert(pipelined_insert&, ordered_insert_request<parameter_list, row_view>);
+
+public:
+    REFQL_COPY_PROTECTOR(pipelined_insert);
+    pipelined_insert(pipelined_insert&&) noexcept = default;
+    pipelined_insert& operator=(pipelined_insert&&) = delete;
+};
+
+[[nodiscard]] result<pipelined_insert> prepare_ordered_insert(connection&, table_metadata, pipelined, ordered_use);
+[[nodiscard]] result<void> execute_ordered_insert(pipelined_insert&, ordered_insert_request<parameter_list, row_view>);
+
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<prepared_statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata, bulk_output);

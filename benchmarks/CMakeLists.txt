@@ -6,6 +6,7 @@ function(refql_benchmarks backend)
     target_link_libraries(bench_${backend} PRIVATE refql::${backend}_mapping benchmark::benchmark)
     target_compile_options(bench_${backend} PRIVATE -Wall -Wextra -Wpedantic)
     if(backend STREQUAL postgres)
+        target_compile_definitions(bench_postgres PRIVATE REFQL_BENCH_PIPELINE)
         target_link_libraries(bench_postgres PRIVATE PostgreSQL::PostgreSQL)
     endif()
 

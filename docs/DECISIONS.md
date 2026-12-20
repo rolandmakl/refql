@@ -956,6 +956,40 @@ execution per row. Prepare repeated full groups within the call and execute
 a short tail directly. No statement survives the call. See the
 [measurements](BULK_COUNTS.md).
 
+## D049 — Opt-in pipelining for generated keys
+
+Accepted for B3. Preserve D045's key association by sending one prepared
+execution per object and decoding results in submission order. A trigger
+can suppress an insert without raising a server error. Other commands in
+the same window may already have executed when the client detects the
+missing key. Consequently, require explicit opt-in and a healthy,
+caller-owned transaction at execution time. Leave recovery, savepoints
+and commit to the caller. B1 and B2 remain available without this policy.
+
+The common templates constrain the entity and use ADL for preparation
+and execution. The PostgreSQL driver owns the nonblocking exchange,
+checks the entire window before submission, drains through sync and
+preserves the first input failure. Discard a session that cannot be
+restored. No retry is implicit. The [window measurements](PIPELINE_PERFORMANCE.md)
+support a 64-command compromise between throughput, memory and the
+number of outstanding writes. See the [failure contract](PIPELINED_INSERTS.md#failures-and-recovery).
+
+## D050 — Runtime pipeline windows and socket waits through libpq
+
+Accepted for B3f–B3h. The PostgreSQL policy is now an aggregate with a
+positive runtime window. Use `pipelined{}` for the default of 64 or
+`pipelined{32}` for a smaller window. A prepared operation copies the
+size. The SQL, result type and driver code are identical at every width,
+so a runtime value lets applications tune buffering without instantiating
+additional types. The common ADL interface stays unchanged.
+
+Use libpq 17's `PQsocketPoll` in the driver and native benchmark to keep
+platform-specific socket handling in the existing dependency. The call
+reports readiness without identifying the direction. Monitor reads even
+while flushing writes and consume available input after each wakeup.
+The public API stays synchronous. The disconnect test terminates its own
+disposable PostgreSQL session during an insert.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

@@ -84,6 +84,23 @@ prepared_statement::~prepared_statement() noexcept
     }
 }
 
+PGresult* detail::connection_state::finish_busy(PGresult* error) noexcept
+{
+    busy = false;
+    auto consume = [&](PGresult* data) {
+        if (!error && data && PQresultStatus(data) != PGRES_COMMAND_OK)
+            error = data;
+        else
+            PQclear(data);
+    };
+    if (std::exchange(pending_rollback, false))
+        consume(PQexec(db.get(), "ROLLBACK"));
+    for (const auto& name : pending_close)
+        consume(PQclosePrepared(db.get(), name.c_str()));
+    pending_close.clear();
+    return error;
+}
+
 result<transaction> connection::begin_transaction()
 {
     if (!handle() || state_->busy || state_->guard || PQtransactionStatus(handle()) != PQTRANS_IDLE)
@@ -119,7 +136,7 @@ transaction::~transaction() noexcept
 result<void> transaction::finish(bool commit)
 {
     if (!active() || state_->busy)
-        return detail::failure("transaction", "transaction inactive or cursor active");
+        return detail::failure("transaction", "transaction inactive or connection busy");
     auto* db = state_->db.get();
     // PostgreSQL would accept COMMIT in a failed transaction as ROLLBACK.
     if (commit && PQtransactionStatus(db) == PQTRANS_INERROR)

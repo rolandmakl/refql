@@ -22,6 +22,7 @@ CMake discovery from versions actually tested.
 | Stored foreign-key scan | `sqlite::check_foreign_keys` | No refql scan |
 | [Bulk inserts](CRUD.md#bulk-inserts) and [raw record decoder](MAPPING.md#reusing-a-raw-record-decoder) | Yes | Yes |
 | [Count-only bulk inserts](CRUD.md#when-only-the-count-matters) | Direct changes from `sqlite3_changes64` | Affected rows from the command result |
+| [Pipelined generated keys](PIPELINED_INSERTS.md) | Unsupported | Explicit transaction, configurable window, one-shot or prepared |
 | CRUD, mapping and custom codecs | Yes | Yes |
 | Typed and dynamic predicates, ordering, IN and paging | Yes | Yes |
 | Scalar, tuple, named and runtime projections | Yes | Yes |

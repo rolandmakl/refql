@@ -89,6 +89,29 @@ refql::result<std::int64_t> execute_bulk_insert_without_keys(bulk&, refql::bulk_
     return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
 }
 
+struct ordered {};
+struct prepared_notes { connection& db; };
+
+refql::result<prepared_notes> prepare_ordered_insert(connection& db, refql::table_metadata,
+                                                     ordered, refql::ordered_use)
+{
+    return prepared_notes{db};
+}
+
+refql::result<void> execute_ordered_insert(prepared_notes& plan, refql::ordered_insert_request<writer, reader> request)
+{
+    for (std::size_t i = 0; i < request.count; ++i) {
+        writer out;
+        refql::indexed_input<writer> slot{i, out};
+        if (auto written = request.write(slot); !written)
+            return written;
+        plan.db.values.push_back(std::move(out.text));
+        if (auto read = request.read_key({std::int64_t(plan.db.values.size()), plan.db.values.back()}); !read)
+            return read;
+    }
+    return {};
+}
+
 } // namespace memory
 
 struct [[=refql::table{"notes"}]] note
@@ -104,6 +127,11 @@ struct supplied
 
 int main()
 {
+    memory::connection notes;
+    const note messages[] = {{0, "one"}, {0, "two"}};
+    auto keys = refql::insert_many(notes, messages, memory::ordered{});
+    if (keys.value() != std::vector<std::int64_t>{1, 2} || notes.values.back() != "two")
+        return 6;
     memory::bulk backend;
     const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
     if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})

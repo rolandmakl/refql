@@ -16,7 +16,7 @@ struct pg_result;
 
 namespace refql::postgres {
 
-namespace detail { struct connection_state; struct arguments; }
+namespace detail { struct connection_state; struct arguments; class pipeline; }
 
 [[nodiscard]] int client_version() noexcept;
 
@@ -119,6 +119,7 @@ class prepared_statement
     std::string name_;
     std::vector<unsigned> types_;
     friend class connection;
+    friend class detail::pipeline;
     friend class cursor;
     prepared_statement(std::shared_ptr<detail::connection_state> state, std::string name)
         : state_(std::move(state)), name_(std::move(name)) {}
@@ -134,7 +135,7 @@ public:
     [[nodiscard]] result<void> close();
 };
 
-/// Move-only blocking PostgreSQL connection. An active stream reserves the session until it closes.
+/// Move-only blocking PostgreSQL connection. A stream or pipeline reserves the session until it finishes.
 class connection
 {
     friend class cursor;

@@ -16,8 +16,15 @@ struct arguments
     std::vector<int> lengths;
     std::vector<int> formats;
 
-    explicit arguments(const parameter_list& parameters)
+    arguments() = default;
+    explicit arguments(const parameter_list& parameters) { assign(parameters); }
+
+    void assign(const parameter_list& parameters)
     {
+        types.clear();
+        values.clear();
+        lengths.clear();
+        formats.clear();
         types.reserve(parameters.size());
         values.reserve(parameters.size());
         lengths.reserve(parameters.size());
@@ -44,6 +51,7 @@ struct connection_state
     std::size_t prepared = 0;
     std::vector<std::string> pending_close;
 
+    PGresult* finish_busy(PGresult* error = nullptr) noexcept;
     result<result_buffer> receive(PGresult* raw, const char* operation);
 };
 

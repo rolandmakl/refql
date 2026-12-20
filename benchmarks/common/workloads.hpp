@@ -3,6 +3,9 @@
 #include "application.hpp"
 #include "dynamic_results.hpp"
 #include "prepared.hpp"
+#ifdef REFQL_BENCH_PIPELINE
+#include "../postgres/pipeline.hpp"
+#endif
 
 namespace bench {
 
@@ -167,6 +170,9 @@ inline int run(int argc, char** argv) try
         lookup_fixture::lookups();
         queries(db);
         prepared_queries(db);
+#ifdef REFQL_BENCH_PIPELINE
+        pipelines(db);
+#endif
         construction();
         check(benchmark::RunSpecifiedBenchmarks() > 0);
         benchmark::Shutdown();

@@ -13,6 +13,13 @@ struct sample
     bool operator==(const sample&) const = default;
 };
 
+template<class DB>
+concept pipeline_backend = requires(DB& db, std::vector<sample>& rows) {
+    refql::insert_many(db, rows, refql::postgres::pipelined{});
+};
+static_assert(!pipeline_backend<refql::sqlite::connection>);
+static_assert(pipeline_backend<refql::postgres::connection>);
+
 int main()
 {
     using test::require;

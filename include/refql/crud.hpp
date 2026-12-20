@@ -227,6 +227,70 @@ auto prepare_groups(auto& db, table_metadata table, std::size_t count, std::size
     return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
 }
 
+template<class DB, class T, class Policy>
+concept ordered_insert_policy = crud_entity<T>
+    && entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated
+    && requires(DB& db, table_metadata table, Policy policy) {
+        prepare_ordered_insert(db, table, policy, ordered_use::prepared);
+    };
+
+template<crud_entity T, class Handle>
+class prepared_ordered_insert
+{
+    Handle handle_;
+    std::size_t count_;
+
+public:
+    prepared_ordered_insert(Handle&& handle, std::size_t count)
+        : handle_(std::move(handle)), count_(count) {}
+
+    prepared_ordered_insert(const prepared_ordered_insert&) = delete;
+    prepared_ordered_insert& operator=(const prepared_ordered_insert&) = delete;
+    prepared_ordered_insert(prepared_ordered_insert&&) = default;
+    prepared_ordered_insert& operator=(prepared_ordered_insert&&) = delete;
+
+    [[nodiscard]] result<inserted_keys<T>> execute(std::span<const T> input)
+    {
+        if (input.size() != count_)
+            return bulk_error("input size differs from prepared count");
+        inserted_keys<T> keys;
+        keys.reserve(count_);
+        auto write = [&](auto& slot) -> result<void> {
+            if (slot.index >= count_)
+                return bulk_error("invalid input index");
+            return record_writer<false>(input[slot.index])(slot.writer);
+        };
+        auto read = [&](const auto& row) -> result<void> {
+            if (keys.size() == count_)
+                return bulk_error("too many returned keys");
+            auto key = read_value<key_type_t<T>>(row, 0);
+            if (!key)
+                return std::unexpected(std::move(key.error()));
+            keys.push_back(std::move(*key));
+            return {};
+        };
+        if (auto status = execute_ordered_insert(handle_, {count_, write, read}); !status)
+            return std::unexpected(std::move(status.error()));
+        if (keys.size() != count_)
+            return bulk_error("missing returned keys");
+        return keys;
+    }
+};
+
+template<crud_entity T>
+auto prepare_ordered(auto& db, std::size_t count, auto policy, ordered_use use)
+{
+    table_metadata table = describe_table(db, std::type_identity<T>{});
+    using handle = typename decltype(prepare_ordered_insert(db, table, policy, use))::value_type;
+    using output = result<prepared_ordered_insert<T, handle>>;
+    if (!count)
+        return output(bulk_error("expected a positive count"));
+    auto stmt = prepare_ordered_insert(db, table, policy, use);
+    if (!stmt)
+        return output(std::unexpected(std::move(stmt.error())));
+    return output(std::in_place, std::move(*stmt), count);
+}
+
 template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
 [[nodiscard]] result<std::optional<T>> find_impl(DB& db, table_metadata table, const K& key)
@@ -369,6 +433,31 @@ template<class DB, std::ranges::contiguous_range R>
         input = input.subspan(group.size());
     }
     return keys;
+}
+
+/// Opt into a backend policy that returns generated keys in input order.
+template<class DB, std::ranges::contiguous_range R, class Policy>
+    requires std::ranges::sized_range<R>
+          && detail::ordered_insert_policy<DB, std::ranges::range_value_t<R>, Policy>
+[[nodiscard]] auto insert_many(DB& db, R&& objects, Policy policy)
+    -> result<detail::inserted_keys<std::ranges::range_value_t<R>>>
+{
+    using T = std::ranges::range_value_t<R>;
+    std::span<const T> input(objects);
+    if (input.empty())
+        return detail::inserted_keys<T>{};
+    auto prepared = detail::prepare_ordered<T>(db, input.size(), policy, ordered_use::immediate);
+    if (!prepared)
+        return std::unexpected(std::move(prepared.error()));
+    return prepared->execute(input);
+}
+
+/// Prepare a policy-specific operation for exactly count generated-key inputs.
+template<crud_entity T, class DB, class Policy>
+    requires detail::ordered_insert_policy<DB, T, Policy>
+[[nodiscard]] auto prepare_insert_many(DB& db, std::size_t count, Policy policy)
+{
+    return detail::prepare_ordered<T>(db, count, policy, ordered_use::prepared);
 }
 
 /// Insert a contiguous range and return the affected row count. No keys are read.

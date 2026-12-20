@@ -330,6 +330,23 @@ multi-row groups when there are columns to bind. B1 retains its ordered
 key contract. See the [shared tests](tests/shared/bulk.hpp) and
 [benchmark comparison](docs/BULK_COUNTS.md).
 
+## B3 — Pipelined PostgreSQL inserts
+
+| Increment | Status and deliverable |
+|---|---|
+| B3a | Complete. Generated-key policy overloads, indexed writer and [non-SQL ADL coverage](tests/crud/dispatch.cpp) |
+| B3b | Complete. [Nonblocking libpq executor](src/postgres/pipeline.cpp), exclusive session guard and shared deferred cleanup |
+| B3c | Complete. [One-shot and prepared operations](docs/PIPELINED_INSERTS.md) with ordered keys in a caller-owned transaction |
+| B3d | Complete. [Recovery tests](tests/postgres/pipeline.cpp) for aborted and healthy transactions, savepoints, late errors and transport failure |
+| B3e | Complete. [Native and refql benchmarks](docs/PIPELINE_PERFORMANCE.md), window sizes 8–128 and client peak memory |
+| B3f | Complete. [Runtime window policy](docs/PIPELINED_INSERTS.md#choosing-a-window) for one-shot and prepared operations |
+| B3g | Complete. [Socket waits through libpq 17](src/postgres/pipeline.cpp) in the driver and native benchmark |
+| B3h | Complete. [Window and session loss tests](tests/postgres/pipeline.cpp), public API sweep and [repeat measurements](docs/PIPELINE_PERFORMANCE.md) |
+
+The policy is opt-in. Use `refql::postgres::pipelined{}` for 64 commands
+per window or `refql::postgres::pipelined{32}` to limit it to 32. B1 and
+B2 keep their existing execution and transaction semantics.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -371,3 +388,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C2 — Raw record decoder | Complete ([tests](tests/shared/decoder.hpp)) |
 | C4 — Prepared SELECTs | Complete ([measurements](docs/PREPARED_SELECT_PERFORMANCE.md)) |
 | B2 — Count-only bulk inserts | Complete ([measurements](docs/BULK_COUNTS.md)) |
+| B3 — Pipelined PostgreSQL inserts | Complete ([measurements](docs/PIPELINE_PERFORMANCE.md)) |

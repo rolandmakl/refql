@@ -150,25 +150,15 @@ PGresult* cursor::drain() noexcept
         return nullptr;
     auto* db = state->db.get();
     PGresult* error = nullptr;
-    auto consume = [&](PGresult* data) {
-        if (!data)
-            return;
+    while (auto* data = PQgetResult(db)) {
         auto status = PQresultStatus(data);
         if (!error && status != PGRES_SINGLE_TUPLE && status != PGRES_TUPLES_OK
             && status != PGRES_COMMAND_OK)
             error = data;
         else
             PQclear(data);
-    };
-    while (auto* data = PQgetResult(db))
-        consume(data);
-    state->busy = false;
-    if (std::exchange(state->pending_rollback, false))
-        consume(PQexec(db, "ROLLBACK"));
-    for (const auto& name : state->pending_close)
-        consume(PQclosePrepared(db, name.c_str()));
-    state->pending_close.clear();
-    return error;
+    }
+    return state->finish_busy(error);
 }
 
 cursor::~cursor() noexcept

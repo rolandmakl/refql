@@ -123,6 +123,11 @@ Each returned key then belongs to exactly one input, even for identical
 payloads, gaps in generated values and tables with only a generated key.
 Generated members stay unchanged in the input.
 
+On PostgreSQL, [`refql::postgres::pipelined{}`](PIPELINED_INSERTS.md)
+allows up to 64 outstanding generated-key executions by default.
+It requires a caller-owned transaction for non-empty batches. A local
+failure can be detected after later commands in the same window ran.
+
 For repeated batches of a fixed size, prepare once with
 `refql::prepare_insert_many<part>(db, count)`, check the result, then call
 `prepared->execute(parts)`. The positive count is the total number of

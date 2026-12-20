@@ -52,6 +52,9 @@ def runtime(tree, backend):
                 "--benchmark_out_format=json", f"--benchmark_out={tree / prefix}.json")
         sizes = {mode: measured(tree, exe, storage, mode)
                  for mode in ("fixture", "eager", "stream", "first")}
+        if backend == "postgres":
+            for case in ("api/sequential", "api/pipelined", "native/sequential", "native/pipelined", "api/count"):
+                sizes[f"pipeline/{case}"] = measured(tree, exe, storage, f"--benchmark_filter=^pipeline/{case}/10000/")
         report(tree / (prefix + "-memory.json"), sizes)
 
 
