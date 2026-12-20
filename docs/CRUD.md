@@ -39,7 +39,8 @@ operations except update.
 | `primary_key{.generated = true}` | Ignore the member and omit its column | `INTEGER NOT NULL PRIMARY KEY` |
 
 Generated keys currently require `std::int64_t`. Caller-supplied keys may
-also use other supported types, including strings. Both policies use
+also use other supported types, including strings. For either key policy,
+`insert` and `insert_many` use
 [RETURNING](https://www.sqlite.org/lang_returning.html) for the inserted key
 and check statement completion. An insert yielding no row is an error.
 A generated key alone uses `DEFAULT VALUES`. The default SQLite
@@ -138,6 +139,33 @@ all-or-nothing behavior, as in the example. Follow the backend's transaction
 recovery rules before reusing a handle after failure.
 
 See the [shared tests](../tests/shared/bulk.hpp) and [measurements](BULK_AND_DECODING.md).
+
+### When only the count matters
+
+`refql::insert_many_without_keys(db, objects)` returns
+`refql::result<std::int64_t>`. It takes the same sized contiguous ranges
+of single-key entities as `insert_many`. Supplied keys are still bound,
+generated keys are omitted and the input stays unchanged. An empty range
+returns zero without touching the connection.
+
+```cpp
+auto inserted = refql::insert_many_without_keys(db, parts);
+if (!inserted)
+    return std::unexpected(std::move(inserted.error()));
+// *inserted is the sum of the database's affected row counts.
+```
+
+Both backends omit `RETURNING`. No keys are decoded or matched to inputs.
+This allows even generated-key inserts to run in groups of up to 128
+rows, subject to the backend parameter limit. The limit counts only bound
+columns. A table containing just a generated key uses one `DEFAULT VALUES`
+execution per object. Repeated full groups reuse a statement within the call.
+
+The count can be smaller than the input size if a trigger skips rows.
+Choose `insert_many` when you need the persisted keys or their association
+with individual inputs. A failure stops the call and returns an error
+without a partial count. Use an explicit transaction, as above, when all
+groups must commit together. See the [B2 measurements](BULK_COUNTS.md).
 
 ## Existing data and transactions
 

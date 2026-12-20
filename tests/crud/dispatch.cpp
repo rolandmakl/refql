@@ -70,6 +70,25 @@ refql::result<void> execute_bulk_insert(bulk& db, refql::bulk_insert_request<sin
     return {};
 }
 
+std::size_t bulk_insert_limit(bulk&, refql::table_metadata, refql::bulk_output) { return 3; }
+
+refql::result<bulk> prepare_bulk_insert(bulk& db, refql::table_metadata, std::size_t count,
+                                        refql::bulk_output output)
+{
+    if (count != 3 || output != refql::bulk_output::count)
+        return std::unexpected(refql::error{1, 1, "unexpected group", "prepare"});
+    return db;
+}
+
+refql::result<std::int64_t> execute_bulk_insert_without_keys(bulk&, refql::bulk_count_request<sink> request)
+{
+    sink out;
+    if (auto result = request.write(out); !result)
+        return std::unexpected(std::move(result.error()));
+    // Ignore even keys to exercise accumulation of actual affected counts.
+    return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
+}
+
 } // namespace memory
 
 struct [[=refql::table{"notes"}]] note
@@ -89,6 +108,8 @@ int main()
     const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
     if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
         return 2;
+    if (refql::insert_many_without_keys(backend, inputs).value() != 4)
+        return 5;
     for (auto mode : {memory::bulk::wrong, memory::bulk::extra, memory::bulk::missing}) {
         backend.mode = mode;
         if (refql::insert_many(backend, inputs))

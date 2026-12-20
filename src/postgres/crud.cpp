@@ -12,7 +12,7 @@ std::string key_name(table_metadata table)
     return quote_identifier(table.columns[table.key_index].name);
 }
 
-std::string insert_sql(table_metadata table, std::size_t count = 1)
+std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
 {
     std::string sql = "INSERT INTO " + target(table);
     std::string names;
@@ -41,6 +41,8 @@ std::string insert_sql(table_metadata table, std::size_t count = 1)
             sql += ')';
         }
     }
+    if (output == bulk_output::count)
+        return sql;
     return sql + " RETURNING " + key_name(table);
 }
 
@@ -136,14 +138,19 @@ result<std::int64_t> run(auto& db, erase_request<parameter_list> request)
         .and_then(&result_buffer::affected_rows);
 }
 
-result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, auto submit_group)
+result<result_buffer> submit_bulk(const auto& request, auto submit_group)
 {
     parameter_list params;
     params.reserve(request.count * (request.table.columns.size()
                                    - request.table.columns[request.table.key_index].generated));
     if (auto status = request.write(params); !status)
-        return status;
-    auto rows = submit_group(params);
+        return std::unexpected(std::move(status.error()));
+    return submit_group(params);
+}
+
+result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, auto submit_group)
+{
+    auto rows = submit_bulk(request, submit_group);
     if (!rows)
         return std::unexpected(std::move(rows.error()));
     return detail::read_all(*rows, request.read_key);
@@ -151,18 +158,46 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 
 } // namespace
 
-std::size_t bulk_insert_limit(connection&, table_metadata table)
+std::size_t bulk_insert_limit(connection& db, table_metadata table)
 {
-    if (table.columns[table.key_index].generated)
-        return 1;
-    return 65535 / table.columns.size();
+    return bulk_insert_limit(db, table, bulk_output::keys);
 }
 
 result<prepared_statement> prepare_bulk_insert(connection& db, table_metadata table, std::size_t count)
 {
-    if (!count || count > bulk_insert_limit(db, table))
+    return prepare_bulk_insert(db, table, count, bulk_output::keys);
+}
+
+std::size_t bulk_insert_limit(connection&, table_metadata table, bulk_output output)
+{
+    const bool generated = table.columns[table.key_index].generated;
+    const auto width = table.columns.size() - generated;
+    if (!width || (generated && output == bulk_output::keys))
+        return 1; // DEFAULT VALUES or one returned key per input
+    return 65535 / width;
+}
+
+result<prepared_statement> prepare_bulk_insert(connection& db, table_metadata table, std::size_t count, bulk_output output)
+{
+    if (!count || count > bulk_insert_limit(db, table, output))
         return detail::failure("insert_many", "invalid row count or parameter limit");
-    return db.prepare(insert_sql(table, count));
+    return db.prepare(insert_sql(table, count, output));
+}
+
+result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count_request<parameter_list> request)
+{
+    if (!request.count || request.count > bulk_insert_limit(db, request.table, bulk_output::count))
+        return detail::failure("insert_many_without_keys", "invalid row count or parameter limit");
+    return submit_bulk(request, [&](const parameter_list& params) {
+        return db.execute(insert_sql(request.table, request.count, bulk_output::count), params);
+    }).and_then(&result_buffer::affected_rows);
+}
+
+result<std::int64_t> execute_bulk_insert_without_keys(prepared_statement& stmt, bulk_count_request<parameter_list> request)
+{
+    return submit_bulk(request, [&](const parameter_list& params) {
+        return stmt.execute(params);
+    }).and_then(&result_buffer::affected_rows);
 }
 
 result<void> execute_bulk_insert(connection& db, bulk_insert_request<parameter_list, row_view> request)

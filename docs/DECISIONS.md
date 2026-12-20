@@ -936,6 +936,26 @@ mechanism. This lets a stream outlive its operation while preventing
 overlapping use. Explicit close reports cleanup errors. Rebuild consumers
 and both drivers together to link the new overloads.
 
+## D048 — Count-only bulk inserts
+
+Accepted for B2. Applications that only need a count can use
+[`insert_many_without_keys`](CRUD.md#when-only-the-count-matters).
+Keeping the result type explicit leaves D045's key association and
+error checks intact. Both paths use the same reflected input writer.
+Only bound fields advance the parameter index between rows.
+
+The count path omits `RETURNING` and sums the affected counts reported
+by the backend. A trigger can skip an input. An empty range returns zero.
+An error stops processing and discards the accumulated count. Transactions
+remain caller-controlled.
+
+The common layer caps groups at 128 rows and respects the backend's
+parameter limit. Without key correlation, generated keys no longer force
+single-row groups. A generated key alone still requires one `DEFAULT VALUES`
+execution per row. Prepare repeated full groups within the call and execute
+a short tail directly. No statement survives the call. See the
+[measurements](BULK_COUNTS.md).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

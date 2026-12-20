@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <ranges>
 #include <span>
 #include <optional>
@@ -102,12 +103,14 @@ template<crud_entity T>
 constexpr bool match_keys = !entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated
     && std::equality_comparable<key_type_t<T>> && std::swappable<key_type_t<T>>;
 
+inline constexpr std::size_t bulk_group_limit = 128;
+
 template<crud_entity T>
 std::size_t group_size(auto& db, table_metadata table, std::size_t count)
 {
     // One result per statement is the only unambiguous correlation for
     // generated keys or keys whose values cannot be compared.
-    constexpr std::size_t maximum = match_keys<T> ? 128 : 1;
+    constexpr std::size_t maximum = match_keys<T> ? bulk_group_limit : 1;
     return std::min({count, maximum, bulk_insert_limit(db, table)});
 }
 
@@ -117,19 +120,27 @@ inline auto bulk_error(const char* message)
 }
 
 template<crud_entity T>
-result<void> insert_group(auto& target, table_metadata table, std::span<const T> input,
-                          inserted_keys<T>& keys)
+auto group_writer(std::span<const T> input)
 {
-    const auto start = keys.size();
-    auto write = [&](auto& writer) -> result<void> {
+    return [input](auto& writer) -> result<void> {
+        using descriptor = entity_descriptor<T>;
+        constexpr int width = descriptor::columns.size() - descriptor::columns[descriptor::key_index].generated;
         int first = 1;
         for (const auto& object : input) {
             if (auto bound = record_writer<false>(object, first)(writer); !bound)
                 return bound;
-            first += static_cast<int>(table.columns.size());
+            first += width;
         }
         return {};
     };
+}
+
+template<crud_entity T>
+result<void> insert_group(auto& target, table_metadata table, std::span<const T> input,
+                          inserted_keys<T>& keys)
+{
+    const auto start = keys.size();
+    auto write = group_writer(input);
     auto read = [&](const auto& row) -> result<void> {
         if (keys.size() - start == input.size())
             return bulk_error("too many returned keys");
@@ -358,6 +369,50 @@ template<class DB, std::ranges::contiguous_range R>
         input = input.subspan(group.size());
     }
     return keys;
+}
+
+/// Insert a contiguous range and return the affected row count. No keys are read.
+/// The caller controls transactions. A later error can follow successful groups.
+template<class DB, std::ranges::contiguous_range R>
+    requires std::ranges::sized_range<R> && crud_entity<std::ranges::range_value_t<R>>
+[[nodiscard]] result<std::int64_t> insert_many_without_keys(DB& db, R&& objects)
+{
+    using T = std::ranges::range_value_t<R>;
+    std::span<const T> input(objects);
+    if (input.empty())
+        return 0;
+    table_metadata table = describe_table(db, std::type_identity<T>{});
+    const auto width = std::min({input.size(), detail::bulk_group_limit,
+                                 bulk_insert_limit(db, table, bulk_output::count)});
+    if (!width)
+        return std::unexpected(error{-1, -1, "no row fits the backend parameter limit", "insert_many_without_keys"});
+
+    std::int64_t total = 0;
+    auto insert = [&](auto& target, std::size_t size) -> result<void> {
+        auto write = detail::group_writer(input.first(size));
+        auto count = execute_bulk_insert_without_keys(target, {table, size, write});
+        if (!count)
+            return std::unexpected(std::move(count.error()));
+        if (*count < 0 || *count > std::numeric_limits<std::int64_t>::max() - total)
+            return std::unexpected(error{-1, -1, "invalid affected row count", "insert_many_without_keys"});
+        total += *count;
+        input = input.subspan(size);
+        return {};
+    };
+
+    // Prepare only a repeated full group. A short tail always runs once.
+    if (input.size() / width >= 2) {
+        auto full = prepare_bulk_insert(db, table, width, bulk_output::count);
+        if (!full)
+            return std::unexpected(std::move(full.error()));
+        while (input.size() >= width)
+            if (auto status = insert(*full, width); !status)
+                return std::unexpected(std::move(status.error()));
+    }
+    while (!input.empty())
+        if (auto status = insert(db, std::min(width, input.size())); !status)
+            return std::unexpected(std::move(status.error()));
+    return total;
 }
 
 /// Prepare for repeated executions with exactly count entities.

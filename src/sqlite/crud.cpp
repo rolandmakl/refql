@@ -22,7 +22,7 @@ std::string predicate(table_metadata table)
     return " WHERE " + target(table) + "." + key_name(table) + " = ?";
 }
 
-std::string insert_sql(table_metadata table, std::size_t count = 1)
+std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
 {
     std::string sql = "INSERT INTO " + target(table);
     std::string names;
@@ -50,6 +50,8 @@ std::string insert_sql(table_metadata table, std::size_t count = 1)
             sql += ')';
         }
     }
+    if (output == bulk_output::count)
+        return sql;
     return sql + " RETURNING " + quote_identifier(table.name) + "." + key_name(table);
 }
 
@@ -130,18 +132,44 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 
 std::size_t bulk_insert_limit(connection& db, table_metadata table)
 {
-    if (!db.handle())
-        return 0;
-    if (table.columns[table.key_index].generated)
-        return 1;
-    return sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1) / table.columns.size();
+    return bulk_insert_limit(db, table, bulk_output::keys);
 }
 
 result<statement> prepare_bulk_insert(connection& db, table_metadata table, std::size_t count)
 {
-    if (!count || count > bulk_insert_limit(db, table))
+    return prepare_bulk_insert(db, table, count, bulk_output::keys);
+}
+
+std::size_t bulk_insert_limit(connection& db, table_metadata table, bulk_output output)
+{
+    if (!db.handle())
+        return 0;
+    const bool generated = table.columns[table.key_index].generated;
+    const auto width = table.columns.size() - generated;
+    if (!width || (generated && output == bulk_output::keys))
+        return 1; // DEFAULT VALUES or one returned key per input
+    return sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1) / width;
+}
+
+result<statement> prepare_bulk_insert(connection& db, table_metadata table, std::size_t count, bulk_output output)
+{
+    if (!count || count > bulk_insert_limit(db, table, output))
         return detail::failure(SQLITE_RANGE, "insert_many", "invalid row count or parameter limit");
-    return db.prepare(insert_sql(table, count));
+    return db.prepare(insert_sql(table, count, output));
+}
+
+result<std::int64_t> execute_bulk_insert_without_keys(statement& stmt, bulk_count_request<statement> request)
+{
+    detail::reset_guard reset{stmt};
+    return modify(stmt, request.write);
+}
+
+result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count_request<statement> request)
+{
+    auto stmt = prepare_bulk_insert(db, request.table, request.count, bulk_output::count);
+    if (!stmt)
+        return std::unexpected(std::move(stmt.error()));
+    return modify(*stmt, request.write);
 }
 
 result<void> execute_bulk_insert(statement& stmt, bulk_insert_request<statement, row_view> request)

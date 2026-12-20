@@ -18,8 +18,9 @@ and four raw decoder cases per storage mode, for 175 total in each.
 
 The [prepared SELECT comparison](PREPARED_SELECT_PERFORMANCE.md) adds
 17 workloads for typed and dynamic pages, runtime batches, streams and
-the cost of preparing and closing a statement. Each storage mode now
-includes 192 runtime cases.
+the cost of preparing and closing a statement, for 192 cases per storage
+mode. The [B2 comparison](BULK_COUNTS.md) adds nine workloads for bulk
+inserts with generated and supplied keys, bringing the total to 201.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

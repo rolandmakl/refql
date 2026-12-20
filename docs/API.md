@@ -36,6 +36,7 @@ success values inside [refql::result](ERRORS.md).
 |---|---|
 | `refql::insert(db, object)` | Returned key. Generated key members are omitted and the argument stays unchanged |
 | [`refql::insert_many(db, objects)`](CRUD.md#bulk-inserts) | Vector of persisted keys in input order. `prepare_insert_many<T>(db, count)` prepares for repeated batches of exactly that size |
+| [`refql::insert_many_without_keys(db, objects)`](CRUD.md#when-only-the-count-matters) | `std::int64_t` affected row count, including zero. Generated keys stay in the database |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |

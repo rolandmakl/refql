@@ -243,29 +243,47 @@ inline void mutate(benchmark::State& state, db_type& db, strategy mode, change o
     state.SetItemsProcessed(state.iterations() * size);
 }
 
-inline void bulk(benchmark::State& state, db_type& db, int size, bool reuse)
+enum class bulk_mode { keys, reuse, count };
+
+template<class T>
+void bulk(benchmark::State& state, db_type& db, int size, bulk_mode mode)
 {
-    auto handle = prepare_if(reuse, [&] { return refql::prepare_insert_many<given>(db, size); });
-    std::vector<given> data;
+    auto handle = prepare_if(mode == bulk_mode::reuse, [&] { return refql::prepare_insert_many<T>(db, size); });
+    std::vector<T> data;
     data.reserve(size);
-    for (int i = 1; i <= size; ++i)
-        data.push_back({payload, i});
+    for (int i = 1; i <= size; ++i) {
+        if constexpr (std::same_as<T, given>)
+            data.push_back({payload, i});
+        else
+            data.push_back({-1, payload});
+    }
 
     for (auto _ : state) {
         {
             auto tx = take(db.begin_transaction());
-            auto keys = take(handle ? handle->execute(data) : refql::insert_many(db, data));
-            check(int(keys.size()) == size);
-            for (int i = 0; i < size; ++i)
-                check(keys[i] == data[i].id);
+            if (mode == bulk_mode::count) {
+                check(take(refql::insert_many_without_keys(db, data)) == size);
+            } else {
+                auto keys = take(handle ? handle->execute(data) : refql::insert_many(db, data));
+                check(int(keys.size()) == size);
+                for (int i = 0; i < size; ++i) {
+                    if constexpr (std::same_as<T, given>)
+                        check(keys[i] == data[i].id);
+                    else
+                        check(keys[i] > 0);
+                }
+            }
             take(tx.commit());
         }
         state.PauseTiming();
-        auto rows = take(refql::list<given>(db));
+        auto rows = take(refql::list<T>(db));
         check(int(rows.size()) == size);
-        for (const auto& row : rows)
-            check(row.id > 0 && row.id <= size && row.label == payload);
-        take(db.execute("DELETE FROM " + table("write")));
+        for (const auto& row : rows) {
+            check(row.id > 0 && row.label == payload);
+            if constexpr (std::same_as<T, given>)
+                check(row.id <= size);
+        }
+        take(db.execute("DELETE FROM " + table(std::same_as<T, given> ? "write" : "generated")));
         state.ResumeTiming();
     }
     state.SetItemsProcessed(state.iterations() * size);
@@ -311,10 +329,15 @@ inline void comparisons(db_type& db)
     add({layer::api, false, "api/once"});
     add({layer::api, true, "api/reuse"});
     for (int n : {100, 1000, 10000}) {
-        for (bool reuse : {false, true}) {
-            auto name = std::string(reuse ? "bulk/reuse/" : "bulk/once/") + std::to_string(n);
-            RegisterBenchmark(name, bulk, std::ref(db), n, reuse)->UseRealTime()->Iterations(n == 100 ? 3 : 1);
-        }
+        auto add_bulk = [&](std::string prefix, auto measure, bulk_mode mode) {
+            RegisterBenchmark(prefix + std::to_string(n), measure, std::ref(db), n, mode)
+                ->UseRealTime()->Iterations(n == 100 ? 3 : 1);
+        };
+        add_bulk("bulk/once/", bulk<given>, bulk_mode::keys);
+        add_bulk("bulk/reuse/", bulk<given>, bulk_mode::reuse);
+        add_bulk("bulk/count/", bulk<given>, bulk_mode::count);
+        add_bulk("bulk/generated/once/", bulk<generated>, bulk_mode::keys);
+        add_bulk("bulk/generated/count/", bulk<generated>, bulk_mode::count);
     }
     strategy mapped{layer::mapping, true, "decoder/reuse"};
     for (int n : {100, 1000, cardinality})

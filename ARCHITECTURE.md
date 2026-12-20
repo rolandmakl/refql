@@ -165,8 +165,9 @@ through completion. Transaction boundaries remain explicit.
 
 [Bulk inserts](docs/CRUD.md#bulk-inserts) use the same reflected member
 writer with a starting parameter index. The common layer splits the input
-into bounded groups and matches returned keys to input order. ADL supplies
-the backend limit, statement preparation and execution.
+into bounded groups. It either matches returned keys to input order or
+accumulates affected counts for [count-only inserts](docs/CRUD.md#when-only-the-count-matters).
+ADL supplies the backend limit, statement preparation and execution.
 
 The [raw record decoder](include/refql/record_decoder.hpp) tracks one
 source through a weak owner and execution number. It reuses checked column

@@ -7,6 +7,10 @@ namespace refql::postgres {
 
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<prepared_statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);
+[[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata, bulk_output);
+[[nodiscard]] result<prepared_statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count, bulk_output);
+[[nodiscard]] result<std::int64_t> execute_bulk_insert_without_keys(prepared_statement&, bulk_count_request<parameter_list>);
+[[nodiscard]] result<std::int64_t> execute_bulk_insert_without_keys(connection&, bulk_count_request<parameter_list>);
 [[nodiscard]] result<void> execute_bulk_insert(prepared_statement&, bulk_insert_request<parameter_list, row_view>);
 [[nodiscard]] result<void> execute_bulk_insert(connection&, bulk_insert_request<parameter_list, row_view>);
 

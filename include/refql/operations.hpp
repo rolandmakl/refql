@@ -46,6 +46,17 @@ struct insert_request
     operation_callback<const Reader> read_key;
 };
 
+enum class bulk_output { keys, count };
+
+// Count-only inserts have no result reader. The backend reports affected rows.
+template<class Writer>
+struct bulk_count_request
+{
+    table_metadata table;
+    std::size_t count;
+    operation_callback<Writer> write;
+};
+
 // One bounded group per request. The writer binds the entire group and
 // the backend delivers every persisted key through read_key.
 template<class Writer, class Reader>

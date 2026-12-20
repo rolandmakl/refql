@@ -98,6 +98,14 @@ Each synchronous `bulk_insert_request` describes one group. Call its
 writer once, then its key reader once for every returned row. The common
 layer checks the count and restores input order for supplied keys.
 
+For [count-only inserts](CRUD.md#when-only-the-count-matters), ADL selects
+the overloads of `bulk_insert_limit` and `prepare_bulk_insert` that accept
+`bulk_output::count`. The common layer calls `execute_bulk_insert_without_keys`
+on the connection or prepared handle with a `bulk_count_request<Writer>`.
+The request borrows only a writer. Return the affected row count for that
+group, even when it differs from the number of inputs. The original
+key-returning overloads remain available independently.
+
 A raw [record decoder](MAPPING.md#reusing-a-raw-record-decoder) can span
 executions. Backends opt into layout reuse by providing both
 `read_mapped_record` and `change_record_source(row, source)`. The latter

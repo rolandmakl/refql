@@ -74,6 +74,8 @@ int main()
     item data[] = {{3, {"ok"}}, {4, {std::string("a\0b", 3)}}};
     auto failed = batch.execute(data);
     CHECK(!failed && failed.error().message.contains("code"));
+    auto counted = refql::insert_many_without_keys(db, data);
+    CHECK(!counted && counted.error().message.contains("code"));
     CHECK(!require(refql::find<item>(db, 3)));
     data[1].code.text = "valid";
     CHECK(require(batch.execute(data)) == std::vector<int>({3, 4}));
@@ -83,6 +85,11 @@ int main()
     auto result = require(refql::insert_many(db, keys));
     CHECK(result.size() == 2 && result[0].text == "b" && result[1].text == "a");
     keys[0].key.text.clear();
+    require(db.execute("SAVEPOINT before_decode"));
     auto invalid_key = refql::insert_many(db, std::span(keys).first(1));
     CHECK(!invalid_key && invalid_key.error().message.contains("empty token"));
+    // The failed decode happened after a successful insert. Undo it before reusing the key.
+    require(db.execute("ROLLBACK TO before_decode"));
+    keys[1].key.text = "c";
+    CHECK(require(refql::insert_many_without_keys(db, keys)) == 2);
 }

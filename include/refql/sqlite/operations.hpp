@@ -7,6 +7,10 @@ namespace refql::sqlite {
 
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);
+[[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata, bulk_output);
+[[nodiscard]] result<statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count, bulk_output);
+[[nodiscard]] result<std::int64_t> execute_bulk_insert_without_keys(statement&, bulk_count_request<statement>);
+[[nodiscard]] result<std::int64_t> execute_bulk_insert_without_keys(connection&, bulk_count_request<statement>);
 [[nodiscard]] result<void> execute_bulk_insert(statement&, bulk_insert_request<statement, row_view>);
 [[nodiscard]] result<void> execute_bulk_insert(connection&, bulk_insert_request<statement, row_view>);
 

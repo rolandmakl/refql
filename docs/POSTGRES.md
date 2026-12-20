@@ -157,8 +157,9 @@ Create referenced tables first. Creation executes each statement separately.
 Wrap calls in an explicit transaction for atomic schema changes.
 
 Generated keys use [BY DEFAULT identity](https://www.postgresql.org/docs/17/ddl-identity-columns.html)
-on a `bigint` primary key. Insert omits that field and returns the actual
-key with `RETURNING`, including for supplied keys. Sequence values can have
+on a `bigint` primary key. Inserts omit generated fields. The key-returning
+operations use `RETURNING` even for supplied keys. [Count-only bulk inserts](CRUD.md#when-only-the-count-matters)
+read the command's affected count instead. Sequence values can have
 gaps. Explicitly inserting an identity value in raw SQL can leave its
 sequence behind. Update and erase return affected row counts.
 
