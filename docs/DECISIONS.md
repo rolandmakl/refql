@@ -1052,6 +1052,43 @@ columns. Those operations still execute one statement per object.
 No new transaction, retry or partial result is introduced. See the
 [grouping contract](CRUD.md#choosing-a-group-size) and [measurements](GROUP_PERFORMANCE.md).
 
+## D054 — Bulk updates and erases by distinct key
+
+Accepted for B6. Extend D024 and D053 with count-returning
+[`update_many` and `erase_many`](CRUD.md#bulk-updates-and-erases). Require
+equality-comparable keys and reject duplicates across all groups before
+writes. A PostgreSQL UPDATE FROM with multiple source rows for one target
+could otherwise choose an arbitrary value. Checking the entire input
+also avoids changing the meaning of repeated keys when changing widths.
+Key comparison must agree with the database representation. Misses
+contribute zero. The library never creates a transaction or retries.
+
+Use the same reflected writers and prepared update and erase callbacks.
+PostgreSQL uses typed VALUES or IN to avoid one round trip per key.
+SQLite [measurements](BULK_WRITE_PERFORMANCE.md) favor keeping its
+reusable one-row statements. Both backends accept a maximum group size.
+A prepared operation fixes the total count and owns at most two statement
+shapes. Trigger frequency and partial writes can depend on grouping.
+
+## D055 — Explicit count-only PostgreSQL binary COPY
+
+Accepted for B7. Combine `without_keys` and `postgres::binary_copy{}`.
+The PostgreSQL overload accepts precisely these two options. The strategy
+category excludes pipelining and the single command excludes row-based
+group sizing. Keep B5 as the default. COPY has different security and
+trigger semantics and its setup costs matter for small inputs.
+
+A [reusable plan](BINARY_COPY.md) retains the session, quoted SQL and
+expected types. Require a caller-owned transaction so the table lock
+keeps the physical OID check valid until COPY completes. Recheck each
+execution because a plan can outlive a schema change. PostgreSQL binary
+fields carry lengths and bytes without a type tag. Existing codecs
+produce one encoded record at a time for a bounded output buffer.
+On a local error or exception, abort the protocol and drain results.
+An interrupted session that cannot be synchronized is closed. Preserve
+server diagnostics and leave transaction recovery to the caller.
+Raw buffered execution retains its previous rejection of COPY.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

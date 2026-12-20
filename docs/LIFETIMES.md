@@ -14,7 +14,9 @@ blocking I/O.
 | SQLite statement | Owns a prepared statement. Reset before reuse, clear retained bindings when necessary. |
 | SQLite row view | Borrowed until the next step, reset, finalization or statement destruction. |
 | Raw record decoder | Copyable. Tracks one layout through a weak source reference. Each decoded record owns its values. |
-| Prepared bulk insert | Move-constructible. Retains the session and at most two statements. Only the synchronous call borrows input. The output owns the keys. |
+| Prepared bulk insert | Move-constructible. Retains the session and at most two statements. Only the synchronous call borrows input. Returns owning keys or a count. |
+| [Prepared bulk update or erase](CRUD.md#bulk-updates-and-erases) | Move-constructible. Retains the session and up to two statements. Only execution borrows inputs. |
+| [Binary COPY plan](BINARY_COPY.md) | Move-constructible. Retains its session and command. Each synchronous execution reserves the session through protocol cleanup. |
 | Prepared CRUD operation | Move-constructible. Retains the backend session and statement. Only execution borrows each input object or key. |
 | PostgreSQL prepared statement | Owns a named server statement and retains its session. |
 | [SQLite rowid insert](ROWID_KEYS.md) | A move-only plan retains the insert and schema check statements. Execution borrows the input and verifies the key inside the caller’s transaction. |

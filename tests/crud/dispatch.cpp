@@ -117,6 +117,51 @@ refql::result<bulk> prepare_bulk_insert(sized_bulk& db, refql::table_metadata, s
 
 using refql::operator|;
 
+struct stream_rows { using policy_category = stream_rows; };
+struct stream_handle { connection& db; };
+
+refql::result<stream_handle> prepare_streamed_insert(connection& db, refql::table_metadata,
+                                                     refql::policy_set<stream_rows, refql::without_keys_t>)
+{
+    return stream_handle{db};
+}
+
+refql::result<std::int64_t> execute_streamed_insert(stream_handle& handle,
+                                                    refql::streamed_insert_request<writer> request)
+{
+    for (std::size_t i = 0; i < request.count; ++i) {
+        writer out;
+        refql::indexed_input<writer> slot{i, out};
+        if (auto status = request.write(slot); !status)
+            return std::unexpected(std::move(status.error()));
+        handle.db.values.push_back(std::move(out.text));
+    }
+    return request.count;
+}
+
+refql::change_limits bulk_change_limits(bulk&, refql::table_metadata, refql::crud_operation)
+{
+    return {3, 2};
+}
+
+struct erase_handle { std::size_t count; };
+
+refql::result<erase_handle> prepare_bulk_change(bulk&, refql::table_metadata, refql::crud_operation,
+                                                std::size_t count)
+{
+    return erase_handle{count};
+}
+
+refql::result<std::int64_t> execute_erase(erase_handle& plan, refql::erase_request<sink> request)
+{
+    sink out;
+    if (auto status = request.write_key(out); !status)
+        return std::unexpected(std::move(status.error()));
+    if (plan.count != out.keys.size())
+        return std::unexpected(refql::error{1, 1, "wrong shape", "erase"});
+    return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
+}
+
 struct ordered { using policy_category = ordered; };
 struct max_length
 {
@@ -239,7 +284,13 @@ int main()
     auto keys = refql::insert_many(notes, messages, memory::ordered{});
     if (keys.value() != std::vector<std::int64_t>{1, 2} || notes.values.back() != "two")
         return 6;
+    if (refql::insert_many(notes, messages, memory::stream_rows{} | refql::without_keys).value() != 2
+        || notes.values.size() != 4)
+        return 11;
     memory::bulk backend;
+    const std::int64_t ids[] = {7, 4, 3, 5, 6};
+    if (refql::erase_many<supplied>(backend, ids, refql::batch_size{}).value() != 3)
+        return 12;
     const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
     if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
         return 2;

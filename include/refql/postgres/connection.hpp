@@ -16,6 +16,8 @@ struct pg_result;
 
 namespace refql::postgres {
 
+class copy_insert;
+
 namespace detail { struct connection_state; struct arguments; class pipeline; }
 
 [[nodiscard]] int client_version() noexcept;
@@ -74,6 +76,7 @@ public:
 class parameter_list
 {
     friend struct detail::arguments;
+    friend class copy_insert;
     struct parameter
     {
         unsigned type;
@@ -135,10 +138,11 @@ public:
     [[nodiscard]] result<void> close();
 };
 
-/// Move-only blocking PostgreSQL connection. A stream or pipeline reserves the session until it finishes.
+/// Move-only blocking PostgreSQL connection. A stream, pipeline or binary COPY reserves the session until it finishes.
 class connection
 {
     friend class cursor;
+    friend class copy_insert;
     std::shared_ptr<detail::connection_state> state_;
     explicit connection(std::shared_ptr<detail::connection_state> state) : state_(std::move(state)) {}
 

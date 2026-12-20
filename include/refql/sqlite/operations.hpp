@@ -43,6 +43,8 @@ public:
     return prepare_ordered_insert(db, table, options.get<rowid_keys>(), use);
 }
 
+[[nodiscard]] change_limits bulk_change_limits(connection&, table_metadata, crud_operation);
+[[nodiscard]] result<statement> prepare_bulk_change(connection&, table_metadata, crud_operation, std::size_t);
 [[nodiscard]] std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output);
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);

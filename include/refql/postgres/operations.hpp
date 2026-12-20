@@ -1,10 +1,47 @@
 #pragma once
 
 #include <refql/operations.hpp>
-#include <refql/postgres/connection.hpp>
+#include <refql/postgres/codec.hpp>
 #include <refql/postgres/policy.hpp>
 
 namespace refql::postgres {
+
+struct table_definition : table_metadata
+{
+    std::span<const data_type> types;
+};
+
+// A reusable COPY plan retains its session and SQL, never an open COPY exchange.
+class copy_insert
+{
+    std::shared_ptr<detail::connection_state> state_;
+    std::string target_;
+    std::string sql_;
+    std::vector<std::pair<std::string, unsigned>> columns_;
+    explicit copy_insert(connection&, table_definition);
+    result<std::int64_t> run(streamed_insert_request<parameter_list>);
+
+public:
+    REFQL_COPY_PROTECTOR(copy_insert);
+    copy_insert(copy_insert&&) noexcept = default;
+    copy_insert& operator=(copy_insert&&) = delete;
+    static result<copy_insert> prepare(connection&, table_definition);
+
+    friend result<std::int64_t> execute_streamed_insert(copy_insert& plan,
+                                                        streamed_insert_request<parameter_list> request)
+    {
+        return plan.run(request);
+    }
+};
+
+template<class... P>
+    requires (sizeof...(P) == 2) && policy_set<P...>::template contains<binary_copy>
+          && policy_set<P...>::template contains<without_keys_t>
+[[nodiscard]] result<copy_insert> prepare_streamed_insert(connection& db, table_definition table,
+                                                          const policy_set<P...>&)
+{
+    return copy_insert::prepare(db, table);
+}
 
 class pipelined_insert
 {
@@ -31,6 +68,8 @@ public:
     return prepare_ordered_insert(db, table, options.get<pipelined>(), use);
 }
 
+[[nodiscard]] change_limits bulk_change_limits(connection&, table_metadata, crud_operation);
+[[nodiscard]] result<prepared_statement> prepare_bulk_change(connection&, table_definition, crud_operation, std::size_t);
 [[nodiscard]] std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output);
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<prepared_statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);

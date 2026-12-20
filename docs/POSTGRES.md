@@ -122,8 +122,8 @@ object with both connection types in one process.
   or data. Treat it as sensitive.
 - Native handles are borrowed. Link `PostgreSQL::PostgreSQL` and include
   `<libpq-fe.h>` for direct use. Leave the session idle, blocking and in
-  UTF-8 mode. The wrapper does not implement COPY. Starting COPY through
-  `execute` closes the connection to avoid reusing a partial protocol exchange.
+  UTF-8 mode. Use the [binary COPY policy](BINARY_COPY.md) for imports.
+  Starting raw COPY through `execute` closes the connection to avoid reusing a partial protocol exchange.
 
 ## Physical types
 
@@ -162,6 +162,11 @@ operations use `RETURNING` even for supplied keys. [Count-only bulk inserts](CRU
 read the command's affected count instead. Sequence values can have
 gaps. Explicitly inserting an identity value in raw SQL can leave its
 sequence behind. Update and erase return affected row counts.
+
+[Bulk updates and erases](CRUD.md#bulk-updates-and-erases) group distinct keys
+into bounded statements. [Binary COPY](BINARY_COPY.md) imports supplied or
+generated-key entities in one count-only command per call. It locks and
+checks the target in the caller's transaction before transmission.
 
 For repeated generated-key inserts in an explicit transaction,
 [`refql::postgres::pipelined{}`](PIPELINED_INSERTS.md) allows up to 64

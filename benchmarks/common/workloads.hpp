@@ -4,8 +4,10 @@
 #include "dynamic_results.hpp"
 #include "prepared.hpp"
 #include "group_sizes.hpp"
+#include "changes.hpp"
 #ifdef REFQL_BENCH_PIPELINE
 #include "../postgres/pipeline.hpp"
+#include "../postgres/copy.hpp"
 #elif defined(REFQL_BENCH_ROWID)
 #include "../sqlite/rowid.hpp"
 #endif
@@ -170,6 +172,7 @@ inline int run(int argc, char** argv) try
         benchmark::AddCustomContext("storage", storage);
         comparisons(db);
         group_sizes(db);
+        changes(db);
         application(db);
         dynamic_results(db);
         lookup_fixture::lookups();
@@ -177,6 +180,7 @@ inline int run(int argc, char** argv) try
         prepared_queries(db);
 #ifdef REFQL_BENCH_PIPELINE
         pipelines(db);
+        copies(db);
 #elif defined(REFQL_BENCH_ROWID)
         rowid_inserts(db);
 #endif

@@ -24,6 +24,10 @@ using pipeline_options = refql::policy_set<refql::postgres::pipelined>;
 static_assert(!ordered_backend<refql::sqlite::connection, pipeline_options>);
 static_assert(ordered_backend<refql::postgres::connection, pipeline_options>);
 
+using copy_options = decltype(refql::without_keys | refql::postgres::binary_copy{});
+static_assert(!ordered_backend<refql::sqlite::connection, copy_options>);
+static_assert(ordered_backend<refql::postgres::connection, copy_options>);
+
 using rowid_options = refql::policy_set<refql::sqlite::rowid_keys>;
 static_assert(ordered_backend<refql::sqlite::connection, rowid_options>);
 static_assert(!ordered_backend<refql::postgres::connection, refql::sqlite::rowid_keys>);

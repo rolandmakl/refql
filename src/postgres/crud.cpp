@@ -91,7 +91,9 @@ result<result_buffer> execute(auto& target, table_metadata table, crud_operation
                               operation_callback<parameter_list> write)
 {
     parameter_list params;
-    if (kind == crud_operation::insert)
+    if constexpr (std::same_as<decltype(target), prepared_statement&>)
+        params.reserve(target.parameter_count());
+    else if (kind == crud_operation::insert)
         params.reserve(table.columns.size() - table.columns[table.key_index].generated);
     else if (kind == crud_operation::update)
         params.reserve(table.columns.size());
@@ -159,6 +161,67 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 }
 
 } // namespace
+
+change_limits bulk_change_limits(connection&, table_metadata table, crud_operation kind)
+{
+    const auto columns = kind == crud_operation::erase ? 1 : table.columns.size();
+    return {65535 / columns, std::clamp<std::size_t>(4096 / columns, 1, 512)};
+}
+
+result<prepared_statement> prepare_bulk_change(connection& db, table_definition table, crud_operation kind,
+                                                std::size_t count)
+{
+    if (!count || count > bulk_change_limits(db, table, kind).maximum
+        || (kind != crud_operation::update && kind != crud_operation::erase))
+        return detail::failure("prepare", "invalid bulk change");
+    if (count == 1)
+        return prepare_crud(db, table, kind);
+    const auto key = key_name(table);
+    if (kind == crud_operation::erase) {
+        auto sql = "DELETE FROM " + target(table) + " WHERE " + key + " IN (";
+        for (std::size_t i = 1; i <= count; ++i) {
+            if (i > 1)
+                sql += ", ";
+            sql += "$" + std::to_string(i);
+        }
+        return db.prepare(sql + ")");
+    }
+
+    // VALUES has no target type context. Cast the first tuple and all later
+    // placeholders explicitly, in the non-key-then-key order of record_writer.
+    auto sql = "UPDATE " + target(table) + " AS t SET ";
+    std::string aliases;
+    for (const auto& column : table.columns) {
+        if (column.primary_key)
+            continue;
+        auto name = quote_identifier(column.name);
+        if (!aliases.empty())
+            sql += ", ";
+        sql += name + " = v." + name;
+        aliases += name + ", ";
+    }
+    sql += " FROM (VALUES ";
+    std::size_t slot = 0;
+    auto parameter = [&](std::size_t i) {
+        sql += "$" + std::to_string(++slot) + "::";
+        sql += detail::type_name(table.types[i]);
+    };
+    for (std::size_t row = 0; row < count; ++row) {
+        if (row)
+            sql += ", ";
+        sql += '(';
+        for (std::size_t i = 0; i < table.columns.size(); ++i) {
+            if (i == table.key_index)
+                continue;
+            parameter(i);
+            sql += ", ";
+        }
+        parameter(table.key_index);
+        sql += ')';
+    }
+    sql += ") AS v(" + aliases + key + ") WHERE t." + key + " = v." + key;
+    return db.prepare(sql);
+}
 
 std::size_t preferred_bulk_insert_size(connection&, table_metadata table, bulk_output)
 {

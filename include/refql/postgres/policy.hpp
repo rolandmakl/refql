@@ -10,6 +10,12 @@ using refql::operator|;
 
 struct execution_strategy {};
 
+/// Use binary COPY FROM STDIN with refql::without_keys in a caller-owned transaction.
+struct binary_copy
+{
+    using policy_category = execution_strategy;
+};
+
 /// Maximum generated-key inserts submitted together. Execution requires an explicit transaction.
 struct pipelined
 {

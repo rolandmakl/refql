@@ -6,11 +6,6 @@
 
 namespace refql::postgres {
 
-struct table_definition : table_metadata
-{
-    std::span<const data_type> types;
-};
-
 namespace detail {
 
 template<mappable_record T>

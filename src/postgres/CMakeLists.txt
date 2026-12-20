@@ -2,6 +2,7 @@ add_library(refql_postgres
         driver.cpp
         execution.cpp
         pipeline.cpp
+        copy.cpp
         crud.cpp
         query.cpp
         aggregate.cpp

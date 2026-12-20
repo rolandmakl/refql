@@ -184,6 +184,18 @@ execution's transaction and delivers a single integer through the key reader.
 PostgreSQL owns the protocol
 and requires an active caller transaction for non-empty batches.
 
+[Bulk updates and erases](docs/CRUD.md#bulk-updates-and-erases) validate
+key uniqueness before the first write. The backend sets the statement
+capacity and prepares each shape. The common layer binds the full group
+through the existing update or erase callback, then sums affected counts.
+SQLite reuses one statement per key. PostgreSQL groups multiple keys.
+
+[PostgreSQL binary COPY](docs/BINARY_COPY.md) uses a separate count-only
+operation. The common templates dispatch on the complete policy set and
+then on the returned plan. An indexed callback supplies one encoded row
+at a time. The driver owns table locking, physical type checks, framing,
+session exclusion and protocol recovery.
+
 The [raw record decoder](include/refql/record_decoder.hpp) tracks one
 source through a weak owner and execution number. It reuses checked column
 positions while that source remains current. Managed queries already scope

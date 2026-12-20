@@ -465,6 +465,195 @@ auto prepare_operation(DB& db)
     });
 }
 
+template<class DB, class T, class Policy>
+concept streamed_insert_policy = crud_entity<T> && !bulk_options<Policy>::supported
+    && (entity_descriptor<T>::columns.size() > entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated)
+    && requires(DB& db, const Policy& options) {
+        prepare_streamed_insert(db, describe_table(db, std::type_identity<T>{}), options);
+    };
+
+template<crud_entity T, class Handle>
+class prepared_streamed_insert
+{
+    Handle handle_;
+    std::size_t count_;
+
+public:
+    prepared_streamed_insert(Handle&& handle, std::size_t count)
+        : handle_(std::move(handle)), count_(count) {}
+
+    prepared_streamed_insert(const prepared_streamed_insert&) = delete;
+    prepared_streamed_insert& operator=(const prepared_streamed_insert&) = delete;
+    prepared_streamed_insert(prepared_streamed_insert&&) = default;
+    prepared_streamed_insert& operator=(prepared_streamed_insert&&) = delete;
+
+    [[nodiscard]] result<std::int64_t> execute(std::span<const T> input)
+    {
+        if (input.size() != count_)
+            return bulk_error("input size differs from prepared count");
+        auto write = [input](auto& slot) -> result<void> {
+            if (slot.index >= input.size())
+                return bulk_error("invalid input index");
+            return record_writer<false>(input[slot.index])(slot.writer);
+        };
+        return execute_streamed_insert(handle_, {count_, write});
+    }
+};
+
+template<class P>
+concept change_policy = std::same_as<P, default_bulk> || std::same_as<P, batch_size>
+    || std::same_as<P, policy_set<batch_size>>;
+
+template<class T>
+concept change_entity = crud_entity<T> && std::equality_comparable<key_type_t<T>>;
+
+template<crud_operation Kind>
+auto change_error(const char* message)
+{
+    return std::unexpected(error{-1, -1, message, Kind == crud_operation::update ? "update_many" : "erase_many"});
+}
+
+template<class T, crud_operation Kind>
+using change_input = std::conditional_t<Kind == crud_operation::update, T, key_type_t<T>>;
+
+// A grouped update needs a unique source for each target row. Check the
+// whole range before writing, independently of the chosen statement width.
+template<class T, crud_operation Kind>
+result<void> check_change_keys(std::span<const change_input<T, Kind>> input)
+{
+    using key = key_type_t<T>;
+    auto project = [](const auto& value) -> const key& {
+        if constexpr (Kind == crud_operation::update)
+            return value.[:key_member<T>:];
+        else
+            return value;
+    };
+    bool increasing = true;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const auto& id = project(input[i]);
+        if (!(id == id))
+            return change_error<Kind>("invalid non-reflexive key");
+        if constexpr (std::totally_ordered<key>) {
+            if (i && !(project(input[i - 1]) < id))
+                increasing = false;
+        } else {
+            auto previous = input.first(i);
+            if (std::ranges::find(previous, id, project) != previous.end())
+                return change_error<Kind>("duplicate input key");
+        }
+    }
+    if constexpr (std::totally_ordered<key>) {
+        // Ordered batches need no allocation. For arbitrary order, sort
+        // pointers so the original inputs and their execution order survive.
+        if (increasing)
+            return {};
+        std::vector<const key*> seen;
+        seen.reserve(input.size());
+        for (const auto& value : input)
+            seen.push_back(std::addressof(project(value)));
+        auto dereference = [](const key* p) -> const key& { return *p; };
+        std::ranges::sort(seen, {}, dereference);
+        if (std::ranges::adjacent_find(seen, {}, dereference) != seen.end())
+            return change_error<Kind>("duplicate input key");
+    }
+    return {};
+}
+
+template<change_entity T, crud_operation Kind, class Handle>
+class prepared_changes
+{
+    using input_type = change_input<T, Kind>;
+    Handle full_;
+    std::optional<Handle> tail_;
+    table_metadata table_;
+    std::size_t count_;
+    std::size_t width_;
+
+    result<std::int64_t> apply(Handle& handle, std::span<const input_type> group)
+    {
+        auto write = [group](auto& writer) -> result<void> {
+            int slot = 1;
+            for (const auto& value : group) {
+                if constexpr (Kind == crud_operation::update) {
+                    if (auto status = record_writer<true>(value, slot)(writer); !status)
+                        return status;
+                    slot += entity_descriptor<T>::columns.size();
+                } else {
+                    if (auto status = bind_value(writer, slot++, value); !status)
+                        return status;
+                }
+            }
+            return {};
+        };
+        if constexpr (Kind == crud_operation::update)
+            return execute_update(handle, {table_, write});
+        else
+            return execute_erase(handle, {table_, write});
+    }
+
+public:
+    prepared_changes(Handle&& full, std::optional<Handle>&& tail, table_metadata table,
+                     std::size_t count, std::size_t width)
+        : full_(std::move(full)), tail_(std::move(tail)), table_(table), count_(count), width_(width) {}
+
+    prepared_changes(const prepared_changes&) = delete;
+    prepared_changes& operator=(const prepared_changes&) = delete;
+    prepared_changes(prepared_changes&&) = default;
+    prepared_changes& operator=(prepared_changes&&) = delete;
+
+    [[nodiscard]] result<std::int64_t> execute(std::span<const input_type> input)
+    {
+        if (input.size() != count_)
+            return change_error<Kind>("input size differs from prepared count");
+        if (auto valid = check_change_keys<T, Kind>(input); !valid)
+            return std::unexpected(std::move(valid.error()));
+        std::int64_t total = 0;
+        while (!input.empty()) {
+            auto group = input.first(std::min(width_, input.size()));
+            auto affected = apply(group.size() == width_ ? full_ : *tail_, group);
+            if (!affected)
+                return std::unexpected(std::move(affected.error()));
+            if (*affected < 0 || *affected > std::numeric_limits<std::int64_t>::max() - total)
+                return change_error<Kind>("invalid affected row count");
+            total += *affected;
+            input = input.subspan(group.size());
+        }
+        return total;
+    }
+};
+
+template<change_entity T, crud_operation Kind, change_policy Policy>
+auto prepare_changes(auto& db, std::size_t count, const Policy& options)
+{
+    auto table = describe_table(db, std::type_identity<T>{});
+    using handle = typename decltype(prepare_bulk_change(db, table, Kind, count))::value_type;
+    using output = result<prepared_changes<T, Kind, handle>>;
+    if (!count)
+        return output(change_error<Kind>("expected a positive count"));
+    const auto limits = bulk_change_limits(db, table, Kind);
+    std::size_t requested = 128;
+    if constexpr (std::same_as<Policy, batch_size>)
+        requested = options.rows.value_or(limits.preferred);
+    else if constexpr (!std::same_as<Policy, default_bulk>)
+        requested = options.template get<batch_size>().rows.value_or(limits.preferred);
+    if (!requested)
+        return output(change_error<Kind>("batch size must be positive"));
+    const auto width = std::min({count, requested, limits.maximum});
+    if (!width)
+        return output(change_error<Kind>("no row fits the backend parameter limit"));
+    auto full = prepare_bulk_change(db, table, Kind, width);
+    if (!full)
+        return output(std::unexpected(std::move(full.error())));
+    std::optional<handle> tail;
+    if (auto remaining = count % width) {
+        auto stmt = prepare_bulk_change(db, table, Kind, remaining);
+        if (!stmt)
+            return output(std::unexpected(std::move(stmt.error())));
+        tail.emplace(std::move(*stmt));
+    }
+    return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
+}
+
 } // namespace detail
 
 /// Insert one entity and return its persisted key. Generated fields are omitted. The argument stays unchanged.
@@ -556,6 +745,36 @@ template<crud_entity T, class DB, class Policy = detail::default_bulk>
         db, table, count, detail::group_size<T>(db, table, count, options));
 }
 
+/// Prepare a count-only operation for a backend that streams individual inputs.
+template<crud_entity T, class DB, class Policy>
+    requires detail::streamed_insert_policy<DB, T, Policy>
+[[nodiscard]] auto prepare_insert_many(DB& db, std::size_t count, Policy options)
+{
+    auto table = describe_table(db, std::type_identity<T>{});
+    using handle = typename decltype(prepare_streamed_insert(db, table, options))::value_type;
+    using output = result<detail::prepared_streamed_insert<T, handle>>;
+    if (!count)
+        return output(detail::bulk_error("expected a positive count"));
+    auto plan = prepare_streamed_insert(db, table, options);
+    if (!plan)
+        return output(std::unexpected(std::move(plan.error())));
+    return output(std::in_place, std::move(*plan), count);
+}
+
+template<class DB, std::ranges::contiguous_range R, class Policy>
+    requires std::ranges::sized_range<R>
+          && detail::streamed_insert_policy<DB, std::ranges::range_value_t<R>, Policy>
+[[nodiscard]] result<std::int64_t> insert_many(DB& db, R&& objects, Policy options)
+{
+    using T = std::ranges::range_value_t<R>;
+    if (std::ranges::empty(objects))
+        return 0;
+    auto plan = prepare_insert_many<T>(db, std::ranges::size(objects), std::move(options));
+    if (!plan)
+        return std::unexpected(std::move(plan.error()));
+    return plan->execute(std::span<const T>(objects));
+}
+
 /// Load one owning record by key. An empty optional means no match. A failed result carries an error.
 template<crud_entity T, class DB, class K>
     requires detail::lookup_key<T, K>
@@ -585,6 +804,55 @@ template<crud_entity T, class DB, class K>
 [[nodiscard]] result<std::int64_t> erase(DB& db, const K& key)
 {
     return detail::erase_impl<T>(db, describe_table(db, std::type_identity<T>{}), key);
+}
+
+/// Change distinct keys and report the sum of direct changes. Missing keys contribute zero.
+template<detail::change_entity T, class DB, detail::change_policy Policy = detail::default_bulk>
+    requires (entity_descriptor<T>::columns.size() > 1)
+[[nodiscard]] auto prepare_update_many(DB& db, std::size_t count, Policy options = {})
+{
+    return detail::prepare_changes<T, crud_operation::update>(db, count, options);
+}
+
+template<detail::change_entity T, class DB, detail::change_policy Policy = detail::default_bulk>
+[[nodiscard]] auto prepare_erase_many(DB& db, std::size_t count, Policy options = {})
+{
+    return detail::prepare_changes<T, crud_operation::erase>(db, count, options);
+}
+
+template<class DB, std::ranges::contiguous_range R, detail::change_policy Policy = detail::default_bulk>
+    requires std::ranges::sized_range<R> && detail::change_entity<std::ranges::range_value_t<R>>
+          && (entity_descriptor<std::ranges::range_value_t<R>>::columns.size() > 1)
+[[nodiscard]] result<std::int64_t> update_many(DB& db, R&& objects, Policy options = {})
+{
+    using T = std::ranges::range_value_t<R>;
+    if (std::ranges::empty(objects))
+        return 0;
+    auto plan = prepare_update_many<T>(db, std::ranges::size(objects), options);
+    if (!plan)
+        return std::unexpected(std::move(plan.error()));
+    return plan->execute(std::span<const T>(objects));
+}
+
+template<detail::change_entity T, class DB, std::ranges::contiguous_range R,
+         detail::change_policy Policy = detail::default_bulk>
+    requires std::ranges::sized_range<R> && detail::lookup_key<T, std::ranges::range_value_t<R>>
+[[nodiscard]] result<std::int64_t> erase_many(DB& db, R&& keys, Policy options = {})
+{
+    if (std::ranges::empty(keys))
+        return 0;
+    auto plan = prepare_erase_many<T>(db, std::ranges::size(keys), options);
+    if (!plan)
+        return std::unexpected(std::move(plan.error()));
+    if constexpr (std::same_as<key_type_t<T>, std::ranges::range_value_t<R>>) {
+        return plan->execute(std::span<const key_type_t<T>>(keys));
+    } else {
+        std::vector<key_type_t<T>> converted;
+        converted.reserve(std::ranges::size(keys));
+        for (const auto& key : keys)
+            converted.push_back(key_type_t<T>{key});
+        return plan->execute(converted);
+    }
 }
 
 // These factories prepare immediately. The move-only result owns its

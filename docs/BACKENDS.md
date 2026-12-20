@@ -134,6 +134,23 @@ Resolve options by type in the backend header and pass a concrete
 configuration to the driver. The existing individual-policy overload
 continues to work independently.
 
+For [bulk updates and erases](CRUD.md#bulk-updates-and-erases), ADL finds
+`bulk_change_limits(db, table, kind)` and
+`prepare_bulk_change(db, definition, kind, count)`. The first reports a
+hard row limit and an automatic preference. The second receives the full
+backend table definition so PostgreSQL can type the VALUES parameters.
+ADL on the prepared handle selects `execute_update` or `execute_erase`.
+The common writer numbers slots consecutively for each group. Each update
+binds non-key columns in persisted order followed by the key. An erase
+binds just keys.
+
+For [streamed inserts](BINARY_COPY.md), ADL finds
+`prepare_streamed_insert(db, definition, policies)` and
+`execute_streamed_insert(handle, request)`. The common indexed writer
+starts each row at slot one. Return the final affected count and keep
+all native protocol state in the backend. The [in-memory adapter](../tests/crud/dispatch.cpp)
+exercises both paths without SQL.
+
 A raw [record decoder](MAPPING.md#reusing-a-raw-record-decoder) can span
 executions. Backends opt into layout reuse by providing both
 `read_mapped_record` and `change_record_source(row, source)`. The latter

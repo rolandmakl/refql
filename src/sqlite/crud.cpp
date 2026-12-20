@@ -130,6 +130,23 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 
 } // namespace
 
+change_limits bulk_change_limits(connection& db, table_metadata table, crud_operation kind)
+{
+    if (!db.handle())
+        return {};
+    const auto columns = kind == crud_operation::erase ? 1 : table.columns.size();
+    const auto limit = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
+    // Rebinding one statement avoids constructing a VALUES table in SQLite.
+    return {columns <= static_cast<std::size_t>(limit) ? 1u : 0u, 1};
+}
+
+result<statement> prepare_bulk_change(connection& db, table_metadata table, crud_operation kind, std::size_t count)
+{
+    if (count != 1 || (kind != crud_operation::update && kind != crud_operation::erase))
+        return detail::failure(SQLITE_MISUSE, "prepare", "invalid bulk change");
+    return prepare_crud(db, table, kind);
+}
+
 std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output)
 {
     return 128;

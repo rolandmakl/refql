@@ -24,7 +24,15 @@ Different categories can still be incompatible. For example, a pipeline
 window counts outstanding single-row statements. Combining `pipelined{}`
 with `batch_size{}` or `without_keys` fails at operation selection.
 
+[Bulk updates and erases](CRUD.md#bulk-updates-and-erases) accept
+`batch_size` alone or in a singleton set. Both already return a count.
+
 ## Using PostgreSQL
+
+[Binary COPY](BINARY_COPY.md) requires exactly `without_keys` and
+`postgres::binary_copy{}` in either order. The shared execution strategy
+category rejects composition with `postgres::pipelined{}`. One import
+is a single command and rejects a row-count sizing modifier.
 
 The [pipelined insert](PIPELINED_INSERTS.md) accepts either a single
 `refql::postgres::pipelined` or a set containing that policy. Both use the

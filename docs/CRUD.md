@@ -233,6 +233,63 @@ and width 256 leaves none. PostgreSQL statement triggers also see
 different numbers of statements inside a transaction. Use a caller-owned
 transaction for atomicity and [measure sizing on your workload](GROUP_PERFORMANCE.md).
 
+For large PostgreSQL imports in an explicit transaction, [binary COPY](BINARY_COPY.md)
+accepts `without_keys | postgres::binary_copy{}` and sends one stream of rows.
+
+## Bulk updates and erases
+
+```cpp
+// parts is a contiguous range of part records. ids contains part keys.
+auto updated = refql::update_many(db, parts);
+auto erased = refql::erase_many<part>(db, ids, refql::batch_size{256});
+```
+
+Both operations return `refql::result<std::int64_t>`. They sum direct
+affected counts, including zero for missing keys or skipped changes.
+An update writes all persisted non-key fields. A generated key still
+identifies the target row. A record consisting solely of a key supports
+erase. The input must be a sized contiguous range. One-shot erase accepts
+the same non-narrowing key conversions as `erase<T>`.
+
+Keys must be distinct across the entire call and support equality.
+Duplicate keys fail before the first write, including duplicates in
+different groups. C++ equality must agree with stored key equality.
+Pay particular attention to custom codecs and database collations.
+Repeated changes to a single key should use separate calls. Increasing
+keys need no scratch storage. Unsorted ordered keys use a sorted vector
+of pointers, leaving the input unchanged. Keys with equality alone can
+require quadratic comparisons.
+
+Use `prepare_update_many<part>(db, n, options)` or
+`prepare_erase_many<part>(db, n, options)` for repeated executions.
+The move-only plan takes exactly `n` objects or keys of the mapped key
+type through `execute`. It retains the session, a prepared full statement
+and a tail statement when needed. Each execution checks keys and binds
+fresh values. Plans reject zero counts and mismatched input sizes.
+An empty one-shot range returns zero without accessing the connection.
+
+| Backend | Statement strategy |
+|---|---|
+| SQLite | Rebind one prepared UPDATE or DELETE per input, in input order |
+| PostgreSQL | UPDATE FROM a typed VALUES list, or DELETE using IN. One-row groups use ordinary CRUD SQL |
+
+The only optional setting is `batch_size`, accepted alone or in a singleton
+policy set. Omission caps groups at 128 inputs. `batch_size{}` requests
+the backend preference and `batch_size{n}` supplies a positive maximum.
+PostgreSQL automatically targets 512 rows and 4,096 parameters. Each
+update binds every persisted field, including the key, and each erase
+binds just the key. SQLite always uses one row per statement. Backend
+limits apply even with an explicit maximum.
+
+The caller controls transactions. A later constraint or encoding failure
+may follow successful writes. There is no partial count or retry.
+Grouping can change statement triggers and autocommit boundaries.
+Within a PostgreSQL statement, row execution order is unspecified.
+For ordered side effects, use one-row groups. Use an explicit transaction
+or savepoint when all groups need to succeed together.
+
+See [shared tests](../tests/shared/changes.hpp) and [benchmarks](BULK_WRITE_PERFORMANCE.md).
+
 ## Existing data and transactions
 
 CRUD targets `main` with explicit columns and quoted identifiers. Transient

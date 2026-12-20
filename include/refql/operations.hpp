@@ -65,6 +65,20 @@ struct ordered_insert_request
     operation_callback<const Reader> read_key;
 };
 
+// A backend can consume a count-only insert as a stream of individual rows.
+template<class Writer>
+struct streamed_insert_request
+{
+    std::size_t count;
+    operation_callback<indexed_input<Writer>> write;
+};
+
+struct change_limits
+{
+    std::size_t maximum;
+    std::size_t preferred;
+};
+
 enum class bulk_output { keys, count };
 
 // Count-only inserts have no result reader. The backend reports affected rows.

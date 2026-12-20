@@ -41,10 +41,13 @@ success values inside [refql::result](ERRORS.md).
 | [`refql::policy_set{option}`, `left \| right`](POLICIES.md) | Store typed options by value. The backend must support the complete set for the selected operation |
 | [`refql::insert_many(db, objects, refql::sqlite::rowid_keys{})`](ROWID_KEYS.md) | Generated rowid aliases in input order. Non-empty batches require an explicit transaction. Also supported by `prepare_insert_many<T>` |
 | [`refql::insert_many(db, objects, refql::postgres::pipelined{})`](PIPELINED_INSERTS.md) | Ordered generated keys in an explicit transaction. Pass `pipelined{32}` to change the default window of 64. `prepare_insert_many<T>(db, count, policy)` copies the window size |
+| [`refql::without_keys \| refql::postgres::binary_copy{}`](BINARY_COPY.md) | Count-only COPY for `insert_many` or `prepare_insert_many<T>` in an explicit transaction |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
 | `refql::erase<T>(db, key)` | Affected count, including zero |
+| [`refql::update_many(db, objects)`, `refql::erase_many<T>(db, keys)`](CRUD.md#bulk-updates-and-erases) | Total affected count for distinct input keys. Both accept optional `batch_size` |
+| [`prepare_update_many<T>`, `prepare_erase_many<T>`](CRUD.md#bulk-updates-and-erases) | Reusable plans for a positive input count, with optional `batch_size` |
 
 For repeated operations use [prepared CRUD](CRUD.md#preparing-an-operation-for-reuse).
 The factories `prepare_insert<T>`, `prepare_find<T>`, `prepare_list<T>`,
