@@ -105,10 +105,45 @@ void nullable_columns(connection& db)
     CHECK((owned_blob == bytes{std::byte{0}, std::byte{255}}));
 }
 
+void extraction_errors(connection& db)
+{
+    auto query = require(db.prepare("VALUES (NULL), ('42'), (42)"));
+    auto compare = [](const row_view& row, int index, int code, std::string_view operation) {
+        auto primitive = row.integer(index);
+        CHECK(!primitive && primitive.error().code == code);
+        CHECK(primitive.error().operation == operation);
+        auto same_error = [&](const auto& value) {
+            CHECK(!value && value.error().code == code && value.error().extended_code == code);
+            CHECK(value.error().operation == operation);
+            CHECK(value.error().message == primitive.error().message);
+        };
+        same_error(read_value<int>(row, index));
+        if (code != SQLITE_MISMATCH || !require(row.is_null(index))) {
+            same_error(row.nullable_integer(index));
+            same_error(read_value<std::optional<int>>(row, index));
+        }
+    };
+    auto null = test::next(query);
+    compare(null, 0, SQLITE_MISMATCH, "column");
+    auto text = test::next(query);
+    compare(text, 0, SQLITE_MISMATCH, "column");
+    compare(null, 0, SQLITE_MISUSE, "row");
+    auto number = test::next(query);
+    CHECK(require(read_value<std::optional<int>>(number, 0)) == 42);
+    compare(number, -1, SQLITE_RANGE, "column");
+    compare(number, 1, SQLITE_RANGE, "column");
+    require(query.reset());
+    compare(number, -1, SQLITE_MISUSE, "row");
+    auto first = test::next(query);
+    require(query.finalize());
+    compare(first, 0, SQLITE_MISUSE, "row");
+}
+
 int main()
 {
     auto db = require(connection::open(":memory:"));
     nullable_columns(db);
+    extraction_errors(db);
     round_trip(db, std::numeric_limits<std::int64_t>::min());
     round_trip(db, std::numeric_limits<std::int64_t>::max());
     round_trip(db, std::uint64_t{9223372036854775807ULL});

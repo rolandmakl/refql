@@ -14,8 +14,6 @@ struct sqlite3_stmt;
 
 namespace refql::sqlite {
 
-namespace detail { struct statement_state; }
-
 enum class storage_class
 {
     null,
@@ -24,6 +22,27 @@ enum class storage_class
     text,
     blob,
 };
+
+namespace detail {
+
+struct statement_state;
+struct statement_reader;
+template<class T, storage_class Storage> struct builtin_reader;
+
+enum class extract_status : std::uint8_t
+{
+    ok,
+    null,
+    stale,
+    range,
+    mismatch,
+    text_nomem,
+    blob_nomem,
+};
+
+std::unexpected<error> extraction_error(extract_status status);
+
+} // namespace detail
 
 /// Borrows the current row until step, reset or finalization. Columns start at zero.
 class row_view
@@ -50,12 +69,18 @@ private:
     std::uint64_t generation_;
 
     friend class statement;
+    friend struct detail::statement_reader;
+    template<class T, storage_class Storage> friend struct detail::builtin_reader;
     friend bool change_record_source(const row_view&, refql::detail::record_source&);
 
     explicit row_view(const std::shared_ptr<detail::statement_state>&);
 
     bool current() const noexcept;
-    int check_column(int index) const noexcept;
+    detail::extract_status check_column(int index) const noexcept;
+
+    // Only ok writes the output. Text and BLOB still borrow the current row.
+    template<class Primitive>
+    detail::extract_status read_primitive(int index, Primitive& value) const noexcept;
     template<class Value>
     result<Value> extract(int index) const;
 };

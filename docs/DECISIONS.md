@@ -1089,6 +1089,25 @@ An interrupted session that cannot be synchronized is closed. Preserve
 server diagnostics and leave transaction recovery to the caller.
 Raw buffered execution retains its previous rejection of COPY.
 
+## D056 — Compact SQLite extraction and shared statement advancement
+
+Accepted for S4a and S4b. Extends D043. A successful built-in codec read
+used to pass its primitive through a second result capable of carrying an
+owning error. The [driver](../src/sqlite/row_view.cpp) now returns a small
+status and writes the primitive only on success. A single diagnostic
+function maps failures to the existing codes, operations and messages.
+Public row accessors use the same checks. Custom codecs still control
+their own reads. Rebuild consumers with the matching SQLite driver since
+the codec templates call new driver symbols.
+
+The [statement implementation](../src/sqlite/statement.cpp) shares one
+advance operation across eager, lazy and manual reads. It distinguishes
+local precondition failures from SQLite errors with the same numeric code.
+Eager SELECT and list operations pass a local view to the synchronous
+callback. They retain the lifetime token, generation and per-value checks
+because a callback can copy a view or run custom code. Manual and lazy
+iteration retain their optional row result. See the [S4 measurements](SQLITE_MATERIALIZATION.md#s4-checked-extraction-and-eager-reads).
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

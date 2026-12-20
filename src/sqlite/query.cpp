@@ -28,19 +28,6 @@ std::string select_sql(table_metadata table)
     return "SELECT " + fields + " FROM " + target(table) + " AS t";
 }
 
-result<void> read_all(statement& stmt, operation_callback<const row_view> read)
-{
-    for (;;) {
-        auto row = stmt.step();
-        if (!row)
-            return std::unexpected(std::move(row.error()));
-        if (!*row)
-            return {};
-        if (auto decoded = read(**row); !decoded)
-            return decoded;
-    }
-}
-
 } // namespace detail
 
 namespace {
@@ -148,7 +135,7 @@ result<void> execute_select(statement& stmt, select_request<statement, row_view>
     auto cursor = prepared_cursor::acquire(stmt, request.write);
     if (!cursor)
         return std::unexpected(std::move(cursor.error()));
-    if (auto result = detail::read_all(*cursor->stmt_, request.read); !result)
+    if (auto result = detail::statement_reader::read_all(*cursor->stmt_, request.read); !result)
         return result;
     return close_cursor(*cursor);
 }
@@ -178,7 +165,7 @@ result<void> execute_select(connection& db, select_request<statement, row_view> 
     auto stmt = open_select(db, {request.query, request.write});
     if (!stmt)
         return std::unexpected(std::move(stmt.error()));
-    return detail::read_all(*stmt, request.read);
+    return detail::statement_reader::read_all(*stmt, request.read);
 }
 
 } // namespace refql::sqlite

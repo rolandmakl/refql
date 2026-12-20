@@ -115,7 +115,7 @@ result<void> run(statement& stmt, find_request<statement, row_view> request)
 
 result<void> run(statement& stmt, list_request<row_view> request)
 {
-    return detail::read_all(stmt, request.read);
+    return detail::statement_reader::read_all(stmt, request.read);
 }
 
 result<std::int64_t> run(statement& stmt, update_request<statement> request)

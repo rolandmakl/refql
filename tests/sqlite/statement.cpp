@@ -1,5 +1,8 @@
 #include "check.hpp"
 
+#include <refql/sqlite/operations.hpp>
+
+#include <limits>
 #include <type_traits>
 
 using namespace refql::sqlite;
@@ -11,9 +14,49 @@ static_assert(!std::is_copy_assignable_v<statement>);
 static_assert(std::is_nothrow_move_constructible_v<statement>);
 static_assert(std::is_nothrow_move_assignable_v<statement>);
 
+void eager_rows(connection& db)
+{
+    auto query = require(db.prepare("SELECT 1 UNION ALL SELECT abs(?) UNION ALL SELECT 3"));
+    std::int64_t parameter = -2;
+    auto write = [&](statement& stmt) { return stmt.bind(1, parameter); };
+    std::optional<row_view> previous;
+    int count = 0;
+    bool stop = false;
+    auto read = [&](const row_view& row) -> refql::result<void> {
+        if (previous)
+            CHECK(!previous->integer(0));
+        previous = row;
+        CHECK(require(row.integer(0)) == ++count);
+        if (stop)
+            return codec_error("stop reading");
+        return {};
+    };
+    auto run = [&] {
+        count = 0;
+        auto result = execute_select(query, {{}, write, read});
+        CHECK(previous && !previous->integer(0));
+        return result;
+    };
+
+    require(run());
+    CHECK(count == 3);
+    stop = true;
+    auto stopped = run();
+    CHECK(!stopped && count == 1 && stopped.error().message == "stop reading");
+    stop = false;
+    parameter = std::numeric_limits<std::int64_t>::min(); // abs overflows on the second step.
+    auto failed = run();
+    CHECK(!failed && count == 1 && failed.error().operation == "step");
+    CHECK(failed.error().code == SQLITE_ERROR);
+    parameter = 2;
+    require(run());
+    CHECK(count == 3);
+}
+
 int main()
 {
     auto db = require(connection::open(":memory:"));
+    eager_rows(db);
     require(db.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT)"));
     auto insert = require(db.prepare("INSERT INTO items VALUES (?, ?)"));
     require(insert.bind(1, 1));

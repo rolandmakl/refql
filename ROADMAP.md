@@ -269,15 +269,19 @@ remain separate acceptance work.
 See the [measurements and reassessment](docs/POSTGRES_MATERIALIZATION.md#p3-results)
 for the cache threshold and the decision to defer P4 (row-view reuse).
 
-## S1–S2 — SQLite materialization
+## S1–S4 — SQLite materialization
 
 | Increment | Delivered behavior |
 |---|---|
 | S1 | Combined NULL and storage checks for the four primitive readers and built-in optional codecs |
 | S2 | Direct lifetime, generation and bounds checks without intermediate statement results |
+| S4a | Shared checked primitive extraction with a compact status for built-in codecs |
+| S4b | Direct eager row callbacks with the same statement advancement as manual and lazy reads |
 
 S3 (caching the column count) is deferred based on the
 [stepping measurements](docs/SQLITE_MATERIALIZATION.md#s3-reassessment).
+S4c (decoding into vector elements) remains deferred. See the
+[S4 comparison](docs/SQLITE_MATERIALIZATION.md#s4-checked-extraction-and-eager-reads).
 
 ## C1 — Dynamic projection lookup and storage
 
@@ -446,7 +450,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11d — Installed consumer verification | Deferred |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
-| S1–S2 — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |
+| S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |
 | C1 — Dynamic projections | C1a and C1b complete. C1c deferred ([measurements](docs/DYNAMIC_PROJECTION_PERFORMANCE.md)) |
 | B1 — Bulk inserts | Complete ([measurements](docs/BULK_AND_DECODING.md)) |
 | C2 — Raw record decoder | Complete ([tests](tests/shared/decoder.hpp)) |

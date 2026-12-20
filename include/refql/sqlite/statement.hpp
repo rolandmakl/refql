@@ -54,6 +54,7 @@ private:
     friend class prepared_cursor;
     friend class rowid_insert;
     friend struct detail::reset_guard;
+    friend struct detail::statement_reader;
 
     explicit statement(std::shared_ptr<detail::statement_state> state)
         : state_(std::move(state))

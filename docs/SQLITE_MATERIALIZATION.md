@@ -1,4 +1,4 @@
-# SQLite materialization after S1 and S2
+# SQLite materialization
 
 The largest repeatable benefit was on populated optional fields.
 The [O7](benchmarks/sqlite-optimized.md) and [S1–S2](benchmarks/sqlite-s1-s2.md)
@@ -111,3 +111,61 @@ The cache produced no consistent materialization gain. Storing a count
 would also require tracking its validity across resets and automatic
 statement recompilation. Revisit stepping only if profiling identifies
 a larger cost in a specific workload.
+
+## S4 checked extraction and eager reads
+
+S4a removes an intermediate `result<primitive>` from the built-in
+[codec](../include/refql/sqlite/codec.hpp) path. Required and optional
+values share four driver instantiations. Each [primitive read](../src/sqlite/row_view.cpp)
+checks the row and its current storage class before writing the output.
+Only a successful read supplies a value to the conversion function.
+SQL NULL produces an empty optional or the existing storage mismatch
+for a required field. The [codec tests](../tests/sqlite/codec.cpp)
+compare diagnostics with public accessors, including stale rows.
+
+S4b lets an eager SELECT or list deliver each local row view directly
+to its callback. The [shared advance operation](../src/sqlite/statement.cpp)
+returns the step code and any local failure message. An earlier version
+returned `result<void>` on every step and lost some of S4a's gain in the
+first comparison. Manual and lazy callers still receive an optional row.
+The [statement tests](../tests/sqlite/statement.cpp) check that copied
+views expire and that callback and native failures both permit prepared
+statement reuse. See [D056](DECISIONS.md#d056--compact-sqlite-extraction-and-shared-statement-advancement).
+
+### S4 measurements
+
+The [application benchmark](../benchmarks/common/application.hpp) times
+two dynamic queries, each returning 100,000 records. Both paths build the
+queries, bind parameters, check values and construct owning vectors.
+The native builder handles this particular fixture. The scan benchmark
+times one ascending query over the same records.
+
+Release builds used GCC 16.2, SQLite 3.46.1 and Google Benchmark 1.9.1
+in the tools container. The baseline was `a7471ad`. Each of 25 rounds
+shuffled the three binaries on one logical CPU. Each binary ran two
+randomly interleaved repetitions with `--benchmark_min_time=1x`.
+The table gives median elapsed milliseconds across 50 samples per cell.
+
+| Workload | Baseline | S4a | S4a and S4b |
+|---|---:|---:|---:|
+| Application, memory | 66.74 | 66.12 | 66.13 |
+| Application, file | 68.78 | 67.38 | 68.13 |
+| Checked native application, memory | 58.38 | 58.65 | 58.91 |
+| Checked native application, file | 61.14 | 61.67 | 61.79 |
+| Typed scan, memory | 26.06 | 26.04 | 26.13 |
+| Driver scan, reused statement, memory | 25.93 | 26.28 | 25.73 |
+
+Combined application medians fell by about 1%. Comparing the mean of
+each round's two repetitions, the combined build was faster than the
+baseline in 16 of 25 memory rounds and 14 of 25 file rounds. It beat
+S4a alone in 10 of 25 rounds on each storage mode. The measurements
+show no consistent additional application speedup from S4b.
+
+A separate check isolated the two traversal paths in the same final
+binary. Each pair reused one prepared statement and the same callback,
+shuffling the order for 51 rounds after three warm-ups. Timing included
+reset and excluded vector destruction and result verification. For
+100,000 records, counting rows took 11.44 ms through `step()` and
+11.45 ms through direct callbacks. Decoding into a vector took 22.68 ms
+and 22.42 ms respectively. The direct path won 31 of 51 decoding rounds.
+These differences are small relative to run-to-run variation.

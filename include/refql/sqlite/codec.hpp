@@ -57,26 +57,45 @@ struct builtin_reader
 
     static result<T> read(const row_view& row, int index)
     {
-        if constexpr (Storage == storage_class::integer)
-            return row.integer(index).and_then(codec<T>::decode);
-        else if constexpr (Storage == storage_class::real)
-            return row.real(index).and_then(codec<T>::decode);
-        else if constexpr (Storage == storage_class::text)
-            return row.text(index).and_then(codec<T>::decode);
-        else
-            return row.blob(index).and_then(codec<T>::decode);
+        return read_as<T>(row, index);
     }
 
-    static auto nullable_primitive(const row_view& row, int index)
+    static result<std::optional<T>> read_optional(const row_view& row, int index)
+    {
+        return read_as<std::optional<T>>(row, index);
+    }
+
+private:
+    template<class Output>
+    static result<Output> read_as(const row_view& row, int index)
     {
         if constexpr (Storage == storage_class::integer)
-            return row.nullable_integer(index);
+            return decode<Output, std::int64_t>(row, index);
         else if constexpr (Storage == storage_class::real)
-            return row.nullable_real(index);
+            return decode<Output, double>(row, index);
         else if constexpr (Storage == storage_class::text)
-            return row.nullable_text(index);
+            return decode<Output, std::string_view>(row, index);
         else
-            return row.nullable_blob(index);
+            return decode<Output, std::span<const std::byte>>(row, index);
+    }
+
+    template<class Output, class Primitive>
+    static result<Output> decode(const row_view& row, int index)
+    {
+        Primitive value;
+        auto status = row.read_primitive(index, value);
+        if constexpr (refql::detail::is_optional<Output>) {
+            if (status == extract_status::null)
+                return std::nullopt;
+        }
+        if (status != extract_status::ok) [[unlikely]]
+            return extraction_error(status);
+        if constexpr (refql::detail::is_optional<Output>)
+            return codec<T>::decode(value).transform([](T&& decoded) {
+                return Output(std::in_place, std::move(decoded));
+            });
+        else
+            return codec<T>::decode(value);
     }
 };
 
@@ -195,16 +214,8 @@ struct codec<std::optional<T>>
 
     static result<std::optional<T>> read(const row_view& row, int index)
     {
-        auto present = [](T&& value) {
-            return std::optional<T>(std::in_place, std::move(value));
-        };
         if constexpr (std::derived_from<codec<T>, detail::builtin_reader<T, storage>>) {
-            auto value = codec<T>::nullable_primitive(row, index);
-            if (!value)
-                return std::unexpected(std::move(value.error()));
-            if (!*value)
-                return std::nullopt;
-            return codec<T>::decode(**value).transform(present);
+            return codec<T>::read_optional(row, index);
         } else {
             // Custom codecs own their row access and only receive non-NULL inputs.
             auto null = row.is_null(index);
@@ -212,7 +223,9 @@ struct codec<std::optional<T>>
                 return std::unexpected(std::move(null.error()));
             if (*null)
                 return std::nullopt;
-            return read_value<T>(row, index).transform(present);
+            return read_value<T>(row, index).transform([](T&& value) {
+                return std::optional<T>(std::in_place, std::move(value));
+            });
         }
     }
 };

@@ -1,4 +1,5 @@
 #include <refql/sqlite/statement.hpp>
+#include "select.hpp"
 #include "state.hpp"
 
 #include <cmath>
@@ -76,23 +77,60 @@ result<void> statement::bind(int index, std::span<const std::byte> value)
     return detail::check(state_->connection->db, rc, "bind");
 }
 
+namespace {
+
+// A local precondition failure can have the same code as a native error.
+// Preserve its diagnostic separately and construct the owning error on demand.
+struct step_result
+{
+    int code;
+    const char* message = nullptr;
+
+    std::unexpected<error> failure(const detail::statement_state* state) const
+    {
+        if (message)
+            return detail::failure(code, "step", message);
+        return detail::native_error(state->connection->db, code, "step");
+    }
+};
+
+step_result advance(detail::statement_state* state)
+{
+    if (!state || state->status == detail::phase::finished)
+        return {SQLITE_MISUSE, "statement finalized or needs reset"};
+    if (state->connection->rowid_busy)
+        return {SQLITE_BUSY, "rowid insert in progress"};
+
+    ++state->generation;
+    const int rc = sqlite3_step(state->stmt);
+    state->status = rc == SQLITE_ROW ? detail::phase::row : detail::phase::finished;
+    return {rc};
+}
+
+} // namespace
+
 result<std::optional<row_view>> statement::step()
 {
-    if (!state_ || state_->status == detail::phase::finished)
-        return detail::failure(SQLITE_MISUSE, "step", "statement finalized or needs reset");
-
-    if (state_->connection->rowid_busy)
-        return detail::failure(SQLITE_BUSY, "step", "rowid insert in progress");
-    ++state_->generation;
-    const int rc = sqlite3_step(state_->stmt);
-    if (rc == SQLITE_ROW) {
-        state_->status = detail::phase::row;
+    auto next = advance(state_.get());
+    if (next.code == SQLITE_ROW)
         return row_view(state_);
+    if (next.code == SQLITE_DONE)
+        return std::nullopt;
+    return next.failure(state_.get());
+}
+
+result<void> detail::statement_reader::read_all(statement& stmt, operation_callback<const row_view> read)
+{
+    for (;;) {
+        auto next = advance(stmt.state_.get());
+        if (next.code == SQLITE_DONE)
+            return {};
+        if (next.code != SQLITE_ROW) [[unlikely]]
+            return next.failure(stmt.state_.get());
+        const row_view row(stmt.state_);
+        if (auto decoded = read(row); !decoded)
+            return decoded;
     }
-    state_->status = detail::phase::finished;
-    if (rc != SQLITE_DONE)
-        return detail::native_error(state_->connection->db, rc, "step");
-    return std::nullopt;
 }
 
 result<void> statement::execute()
