@@ -38,6 +38,7 @@ success values inside [refql::result](ERRORS.md).
 | [`refql::insert_many(db, objects)`](CRUD.md#bulk-inserts) | Vector of persisted keys in input order. `prepare_insert_many<T>(db, count)` prepares for repeated batches of exactly that size |
 | [`refql::insert_many_without_keys(db, objects)`](CRUD.md#when-only-the-count-matters) | `std::int64_t` affected row count, including zero. Generated keys stay in the database |
 | [`refql::policy_set{option}`, `left \| right`](POLICIES.md) | Store typed options by value. The backend must support the complete set for the selected operation |
+| [`refql::insert_many(db, objects, refql::sqlite::rowid_keys{})`](ROWID_KEYS.md) | Generated rowid aliases in input order. Non-empty batches require an explicit transaction. Also supported by `prepare_insert_many<T>` |
 | [`refql::insert_many(db, objects, refql::postgres::pipelined{})`](PIPELINED_INSERTS.md) | Ordered generated keys in an explicit transaction. Pass `pipelined{32}` to change the default window of 64. `prepare_insert_many<T>(db, count, policy)` copies the window size |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |

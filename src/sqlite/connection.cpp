@@ -55,6 +55,8 @@ result<statement> connection::prepare(std::string_view sql)
 {
     if (!state_)
         return detail::failure(SQLITE_MISUSE, "prepare", "connection is closed");
+    if (state_->rowid_busy)
+        return detail::failure(SQLITE_BUSY, "prepare", "rowid insert in progress");
     if (sql.empty() || sql.contains('\0'))
         return detail::failure(SQLITE_MISUSE, "prepare", "empty SQL or embedded NUL");
     if (sql.size() > std::numeric_limits<int>::max())

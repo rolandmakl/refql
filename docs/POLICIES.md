@@ -24,10 +24,14 @@ execution. The default window is 64. Preparation and non-empty one-shot
 calls reject zero before database I/O. Empty one-shot calls still return
 an empty key vector.
 
-C5 ships one production policy. For a single setting the shorter
-`refql::postgres::pipelined{width}` is sufficient. SQLite, count-only
-inserts and supplied-key inserts do not accept this policy. The examples
-below use a separate in-memory test backend to exercise multiple settings.
+## Using SQLite
+
+[`refql::sqlite::rowid_keys{}`](ROWID_KEYS.md) uses the same overloads
+and accepts a singleton set. It selects a different key retrieval method
+for generated-key batches in explicit transactions. Each production
+backend accepts only its own policy. Count-only and supplied-key inserts
+accept neither. The following in-memory test backend exercises multiple
+settings.
 
 ## Combining values
 

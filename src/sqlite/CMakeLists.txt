@@ -9,6 +9,7 @@ add_library(refql_sqlite
     error.cpp
     mapping.cpp
     crud.cpp
+    rowid.cpp
     query.cpp
     aggregate.cpp
 )

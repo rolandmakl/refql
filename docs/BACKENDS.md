@@ -106,15 +106,18 @@ The request borrows only a writer. Return the affected row count for that
 group, even when it differs from the number of inputs. The original
 key-returning overloads remain available independently.
 
-For [ordered generated-key insertion](PIPELINED_INSERTS.md), the common
+For ordered generated-key insertion on [SQLite](ROWID_KEYS.md) and
+[PostgreSQL](PIPELINED_INSERTS.md), the common
 overloads call `prepare_ordered_insert(db, table, policy, use)` via ADL.
 `ordered_use` distinguishes immediate execution from reusable preparation.
 ADL on the returned handle selects `execute_ordered_insert(handle, request)`.
 The synchronous `ordered_insert_request` provides the total input count,
 an indexed writer and a key reader. Each `indexed_input` pairs a zero-based
 input index with a fresh binding sequence starting at slot one. Return one
-key per input, in input order, or report failure. Only the PostgreSQL
-backend needs to know about libpq pipeline mode.
+key per input, in input order, or report failure. PostgreSQL uses a
+`row_view` from each command. SQLite's rowid policy delivers a
+`rowid_result` with a single signed 64-bit value at column zero. The
+common reader uses the existing `read_value` customization for both.
 
 [Composable policies](POLICIES.md#extending-a-backend) use the same
 two calls. Accept only the complete sets supported by the operation.
@@ -323,7 +326,7 @@ between eager and lazy reads, and delegate stepping and cleanup to
 [PostgreSQL](POSTGRES.md) binds into a `parameter_list` owned by the
 [compiled operation](../src/postgres/crud.cpp). The writer is independent
 of a live prepared statement. PostgreSQL uses binary values and type OIDs,
-where SQLite binds directly to its statement. Both use `RETURNING` and the
+where SQLite binds directly to its statement. Both default to `RETURNING` and the
 same callback for the inserted key. A PostgreSQL `table_definition`
 adds physical types to the common metadata for DDL and inspection.
 

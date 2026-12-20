@@ -39,7 +39,7 @@ operations except update.
 | `primary_key{.generated = true}` | Ignore the member and omit its column | `INTEGER NOT NULL PRIMARY KEY` |
 
 Generated keys currently require `std::int64_t`. Caller-supplied keys may
-also use other supported types, including strings. For either key policy,
+also use other supported types, including strings. By default,
 `insert` and `insert_many` use
 [RETURNING](https://www.sqlite.org/lang_returning.html) for the inserted key
 and check statement completion. An insert yielding no row is an error.
@@ -123,6 +123,11 @@ Each returned key then belongs to exactly one input, even for identical
 payloads, gaps in generated values and tables with only a generated key.
 Generated members stay unchanged in the input.
 
+On SQLite, [`refql::sqlite::rowid_keys{}`](ROWID_KEYS.md) retrieves
+generated integer keys directly after each insert. It requires an explicit
+transaction for non-empty batches and verifies the rowid alias on every
+execution. Both one-shot and prepared operations accept the policy.
+
 On PostgreSQL, [`refql::postgres::pipelined{}`](PIPELINED_INSERTS.md)
 allows up to 64 outstanding generated-key executions by default.
 Both entry points also accept a [policy set](POLICIES.md) containing
@@ -134,7 +139,7 @@ For repeated batches of a fixed size, prepare once with
 `refql::prepare_insert_many<part>(db, count)`, check the result, then call
 `prepared->execute(parts)`. The positive count is the total number of
 entities per call. A size mismatch fails before binding. The move-only
-operation retains the session and owns one full-group statement plus a
+default operation retains the session and owns one full-group statement plus a
 second statement when the last group is shorter. It retains no input
 references after execution.
 

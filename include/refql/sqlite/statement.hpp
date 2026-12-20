@@ -52,6 +52,7 @@ private:
 
     friend class connection;
     friend class prepared_cursor;
+    friend class rowid_insert;
     friend struct detail::reset_guard;
 
     explicit statement(std::shared_ptr<detail::statement_state> state)

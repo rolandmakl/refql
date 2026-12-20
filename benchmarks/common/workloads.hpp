@@ -5,6 +5,8 @@
 #include "prepared.hpp"
 #ifdef REFQL_BENCH_PIPELINE
 #include "../postgres/pipeline.hpp"
+#elif defined(REFQL_BENCH_ROWID)
+#include "../sqlite/rowid.hpp"
 #endif
 
 namespace bench {
@@ -172,6 +174,8 @@ inline int run(int argc, char** argv) try
         prepared_queries(db);
 #ifdef REFQL_BENCH_PIPELINE
         pipelines(db);
+#elif defined(REFQL_BENCH_ROWID)
+        rowid_inserts(db);
 #endif
         construction();
         check(benchmark::RunSpecifiedBenchmarks() > 0);

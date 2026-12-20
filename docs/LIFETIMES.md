@@ -17,6 +17,7 @@ blocking I/O.
 | Prepared bulk insert | Move-constructible. Retains the session and at most two statements. Only the synchronous call borrows input. The output owns the keys. |
 | Prepared CRUD operation | Move-constructible. Retains the backend session and statement. Only execution borrows each input object or key. |
 | PostgreSQL prepared statement | Owns a named server statement and retains its session. |
+| [SQLite rowid insert](ROWID_KEYS.md) | A move-only plan retains the insert and schema check statements. Execution borrows the input and verifies the key inside the caller’s transaction. |
 | [Pipelined insert](PIPELINED_INSERTS.md) | The prepared operation copies the window size and retains one named statement. Execution borrows the input, reserves the session through cleanup and returns owning keys. |
 | PostgreSQL parameter list | Owns encoded values and typed NULLs. Can be cleared after execution returns. |
 | PostgreSQL result buffer | Owns all buffered rows. Can outlive the session. A row view expires with the buffer's data. |

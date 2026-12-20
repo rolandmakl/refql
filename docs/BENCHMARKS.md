@@ -25,7 +25,9 @@ The [B3 comparison](PIPELINE_PERFORMANCE.md) adds 23 PostgreSQL cases,
 including native controls and a [window-size sweep](PIPELINE_PERFORMANCE.md#window-size)
 through the public policy. The [C5 comparison](POLICY_PERFORMANCE.md)
 adds six cases for policy sets on prepared and one-shot inserts. The
-current suite has 230 PostgreSQL cases and 201 per SQLite storage mode.
+C5 suite has 230 PostgreSQL cases and 201 per SQLite storage mode.
+The [B4 comparison](ROWID_PERFORMANCE.md) adds 22 SQLite workloads,
+including plan preparation and rowid verification, for 223 per storage mode.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

@@ -160,7 +160,7 @@ Define SQL-specific semantics explicitly. For example, SQL NULL comparisons requ
 [M5 CRUD](docs/CRUD.md) uses single-table operations, explicit column lists
 and one primary key. Insert returns a typed key, find returns an optional
 record, and list returns owning records. Update and erase report the direct
-row count. SQLite binds the key last on update and steps INSERT RETURNING
+row count. SQLite binds the key last on update and by default steps INSERT RETURNING
 through completion. Transaction boundaries remain explicit.
 
 [Bulk inserts](docs/CRUD.md#bulk-inserts) use the same reflected member
@@ -168,13 +168,15 @@ writer with a starting parameter index. The common layer splits the input
 into bounded groups. It either matches returned keys to input order or
 accumulates affected counts for [count-only inserts](docs/CRUD.md#when-only-the-count-matters).
 ADL supplies the backend limit, statement preparation and execution.
-For [pipelined generated keys](docs/PIPELINED_INSERTS.md), ADL on the
-connection and policy selects preparation. ADL on the resulting handle
-selects execution. The common indexed writer and typed reader keep
+For [SQLite rowid keys](docs/ROWID_KEYS.md) and [PostgreSQL pipelining](docs/PIPELINED_INSERTS.md),
+ADL on the connection and policy selects preparation. ADL on the
+resulting handle selects execution. The common indexed writer and typed reader keep
 entity types out of the compiled driver. A [policy set](docs/POLICIES.md)
 owns one value per category. Backend overloads constrain the entire set
 and extract the execution settings during preparation. Both ADL calls
-remain in the common templates. PostgreSQL owns the protocol
+remain in the common templates. SQLite checks the rowid alias inside each
+execution's transaction and delivers a single integer through the key reader.
+PostgreSQL owns the protocol
 and requires an active caller transaction for non-empty batches.
 
 The [raw record decoder](include/refql/record_decoder.hpp) tracks one

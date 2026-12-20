@@ -1007,6 +1007,25 @@ owns the settings needed after the call. PostgreSQL accepts the existing
 pipeline policy directly or in a singleton set. The non-SQL test backend
 exercises multiple policies without introducing new production strategies.
 
+## D052 — SQLite rowid retrieval for ordered generated keys
+
+Accepted for B4. Extend D024, D045 and D051 with an explicit
+[`sqlite::rowid_keys{}` policy](ROWID_KEYS.md). Keep `RETURNING` as
+the default. For large batches, completing a single-row insert and
+reading the connection's rowid [saves time](ROWID_PERFORMANCE.md).
+Reading it after an ignored insert could return a stale key. Require
+statement completion and exactly one direct change, capture the rowid
+before returning control to a callback and report no partial keys.
+
+A prepared statement can be recompiled after another connection replaces
+its table. Preparation alone cannot prove that the generated column is
+still a rowid alias. Check the ordinary main table, primary key declaration
+and absence of a separate primary-key index inside the caller's transaction
+on every execution. A deferred transaction can fail to upgrade to a writer.
+Propagate contention and leave recovery to the caller. This adds a fixed
+cost to small batches and excludes autocommit. The policy reuses the
+ordered writer and reader contract without changing the common layer.
+
 ## Open design questions
 
 | Topic | Question / decision trigger |

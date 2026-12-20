@@ -1,6 +1,7 @@
 #include <refql/sqlite/schema.hpp>
 
 #include "identifier.hpp"
+#include "rowid.hpp"
 
 namespace refql::sqlite {
 
@@ -114,8 +115,8 @@ void compare_columns(schema_report& report, std::span<const column_metadata> col
         if (types[i] != field.declared && !same_affinity)
             issues.push_back({issue::type_mismatch, field.name, std::string(types[i]), field.declared});
         // INTEGER PRIMARY KEY is implicitly non-null even without explicit NOT NULL.
-        if (expected.nullable == field.required && !(expected.generated && field.pk == 1
-                                                      && field.declared == "INTEGER"))
+        if (expected.nullable == field.required && !(expected.generated
+                && detail::integer_primary_key(field.declared, field.pk)))
             issues.push_back({issue::nullability_mismatch, field.name,
                               expected.nullable ? "nullable" : "NOT NULL",
                               field.required ? "NOT NULL" : "nullable"});
@@ -240,7 +241,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         return report;
     }
     const auto& info = tables->front();
-    if (info.type != "table" || info.wr || info.strict) {
+    if (!detail::ordinary_table(info.type, info.wr, info.strict)) {
         report.issues.push_back({issue::unsupported_definition, "", "ordinary table",
                                  info.wr ? "WITHOUT ROWID" : info.strict ? "STRICT" : info.type});
         return report;

@@ -8,6 +8,8 @@ function(refql_benchmarks backend)
     if(backend STREQUAL postgres)
         target_compile_definitions(bench_postgres PRIVATE REFQL_BENCH_PIPELINE)
         target_link_libraries(bench_postgres PRIVATE PostgreSQL::PostgreSQL)
+    elseif(backend STREQUAL sqlite)
+        target_compile_definitions(bench_sqlite PRIVATE REFQL_BENCH_ROWID)
     endif()
 
     if(BUILD_TESTING AND backend STREQUAL sqlite)

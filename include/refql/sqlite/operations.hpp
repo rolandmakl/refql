@@ -2,8 +2,46 @@
 
 #include <refql/operations.hpp>
 #include <refql/sqlite/connection.hpp>
+#include <refql/sqlite/policy.hpp>
 
 namespace refql::sqlite {
+
+struct rowid_result { std::int64_t value; };
+
+template<std::same_as<std::int64_t> T>
+[[nodiscard]] result<T> read_value(const rowid_result& key, int column)
+{
+    if (column != 0)
+        return std::unexpected(error{-1, -1, "expected key column zero", "insert_many"});
+    return key.value;
+}
+
+class rowid_insert
+{
+    statement insert_;
+    statement check_;
+    std::string key_;
+
+    rowid_insert(statement&& insert, statement&& check, std::string_view key)
+        : insert_(std::move(insert)), check_(std::move(check)), key_(key) {}
+    friend result<rowid_insert> prepare_ordered_insert(connection&, table_metadata, rowid_keys, ordered_use);
+    friend result<void> execute_ordered_insert(rowid_insert&, ordered_insert_request<statement, rowid_result>);
+    result<void> execute(ordered_insert_request<statement, rowid_result>);
+
+public:
+    REFQL_COPY_PROTECTOR(rowid_insert);
+    rowid_insert(rowid_insert&&) noexcept = default;
+    rowid_insert& operator=(rowid_insert&&) = delete;
+};
+
+[[nodiscard]] result<rowid_insert> prepare_ordered_insert(connection&, table_metadata, rowid_keys, ordered_use);
+[[nodiscard]] result<void> execute_ordered_insert(rowid_insert&, ordered_insert_request<statement, rowid_result>);
+
+[[nodiscard]] inline result<rowid_insert> prepare_ordered_insert(
+    connection& db, table_metadata table, const policy_set<rowid_keys>& options, ordered_use use)
+{
+    return prepare_ordered_insert(db, table, options.get<rowid_keys>(), use);
+}
 
 [[nodiscard]] std::size_t bulk_insert_limit(connection&, table_metadata);
 [[nodiscard]] result<statement> prepare_bulk_insert(connection&, table_metadata, std::size_t count);

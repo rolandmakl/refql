@@ -12,6 +12,8 @@ result<transaction> connection::begin_transaction(transaction_mode mode)
 {
     if (!state_)
         return detail::failure(SQLITE_MISUSE, "BEGIN", "connection is closed");
+    if (state_->rowid_busy)
+        return detail::failure(SQLITE_BUSY, "BEGIN", "rowid insert in progress");
     if (state_->has_guard || !sqlite3_get_autocommit(state_->db))
         return detail::failure(SQLITE_MISUSE, "BEGIN", "nested transactions are unsupported");
 
@@ -52,6 +54,8 @@ result<void> transaction::finish(const char* operation)
     if (!state_)
         return detail::failure(SQLITE_MISUSE, operation, "transaction is inactive");
 
+    if (state_->rowid_busy)
+        return detail::failure(SQLITE_BUSY, operation, "rowid insert in progress");
     if (!active()) {
         state_->has_guard = false;
         state_.reset();

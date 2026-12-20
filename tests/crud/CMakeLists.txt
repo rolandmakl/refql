@@ -22,3 +22,12 @@ add_executable(sqlite_bulk bulk.cpp)
 target_link_libraries(sqlite_bulk PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_bulk PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.bulk COMMAND sqlite_bulk)
+
+add_executable(sqlite_rowid rowid.cpp)
+target_link_libraries(sqlite_rowid PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_rowid PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.rowid COMMAND sqlite_rowid)
+
+add_test(NAME sqlite.rowid_invalid COMMAND ${CMAKE_COMMAND}
+    -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid_rowid.cmake)

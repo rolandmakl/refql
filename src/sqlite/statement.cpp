@@ -81,6 +81,8 @@ result<std::optional<row_view>> statement::step()
     if (!state_ || state_->status == detail::phase::finished)
         return detail::failure(SQLITE_MISUSE, "step", "statement finalized or needs reset");
 
+    if (state_->connection->rowid_busy)
+        return detail::failure(SQLITE_BUSY, "step", "rowid insert in progress");
     ++state_->generation;
     const int rc = sqlite3_step(state_->stmt);
     if (rc == SQLITE_ROW) {

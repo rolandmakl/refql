@@ -24,6 +24,7 @@ struct connection_state
 
     sqlite3* db = nullptr;
     bool has_guard = false;
+    bool rowid_busy = false;
 };
 
 enum class phase

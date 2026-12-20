@@ -18,6 +18,9 @@ functions through the native handle.
 
 See [M2 value codecs](CODECS.md) for typed binding and owning reads.
 
+For generated keys in an explicit transaction, [rowid inserts](ROWID_KEYS.md)
+can reduce bulk write costs. The default operations keep using `RETURNING`.
+
 ## A prepared statement and a transaction
 
 ```cpp

@@ -361,6 +361,20 @@ The PostgreSQL pipeline accepts its original option or a singleton policy
 set. The test backend demonstrates two settings in either order. The
 existing SQLite and count-only operations retain their original contracts.
 
+## B4 — SQLite generated keys through rowids
+
+| Increment | Status and deliverable |
+|---|---|
+| B4a | Complete. [SQLite key policy](include/refql/sqlite/policy.hpp), singleton sets and ordered ADL overloads |
+| B4b | Complete. [Per-execution alias verification](src/sqlite/rowid.cpp) in the caller's transaction with [shared schema rules](src/sqlite/rowid.hpp) |
+| B4c | Complete. [Move-only operation and key reader](include/refql/sqlite/operations.hpp), direct change checks and input order |
+| B4d | Complete. [One-shot and prepared tests](tests/crud/rowid.cpp) for trigger effects, failures, reuse and transaction recovery |
+| B4e | Complete. WAL schema replacement, [negative compilation](tests/crud/invalid_rowid.cpp) and [backend compatibility](tests/postgres/both.cpp) |
+| B4f | Complete. [Usage and limitations](docs/ROWID_KEYS.md), [batch sizes, preparation and verification costs](docs/ROWID_PERFORMANCE.md) |
+
+Use `refql::sqlite::rowid_keys{}` for generated-key batches in an explicit
+transaction. Default inserts retain `RETURNING` and autocommit support.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -404,3 +418,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B2 — Count-only bulk inserts | Complete ([measurements](docs/BULK_COUNTS.md)) |
 | B3 — Pipelined PostgreSQL inserts | Complete ([measurements](docs/PIPELINE_PERFORMANCE.md)) |
 | C5 — Composable execution policies | Complete ([guide](docs/POLICIES.md), [measurements](docs/POLICY_PERFORMANCE.md)) |
+| B4 — SQLite generated keys through rowids | Complete ([guide](docs/ROWID_KEYS.md), [measurements](docs/ROWID_PERFORMANCE.md)) |
