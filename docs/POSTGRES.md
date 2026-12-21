@@ -163,6 +163,10 @@ read the command's affected count instead. Sequence values can have
 gaps. Explicitly inserting an identity value in raw SQL can leave its
 sequence behind. Update and erase return affected row counts.
 
+[Bulk lookups](CRUD.md#bulk-lookups) use an ordinary left join by default.
+For indexed keys, [`postgres::lateral_lookup{}`](LATERAL_LOOKUPS.md) requests
+a correlated lookup per key within each statement.
+
 [Bulk updates and erases](CRUD.md#bulk-updates-and-erases) group distinct keys
 into bounded statements. [Binary COPY](BINARY_COPY.md) imports supplied or
 generated-key entities in one count-only command per call. It locks and

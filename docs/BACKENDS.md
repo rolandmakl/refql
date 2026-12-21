@@ -159,6 +159,14 @@ and the reader once per key, in input order. Pass a `lookup_row` containing
 a borrowed row pointer for a hit or a null pointer for a miss. Propagate
 the first failure. The common layer checks the result count.
 
+For a backend-specific lookup policy, ADL must find
+`prepare_bulk_find(db, definition, count, options)` accepting the entire
+policy. The common planner applies `batch_size` before passing the full
+and tail counts separately. A matching `direct_bulk_find` with the same
+arguments can serve a single one-shot group. Without that hook, use the
+policy-specific prepared path. Both handles use `execute_bulk_find` as
+above. See the [PostgreSQL overloads](../include/refql/postgres/operations.hpp).
+
 For [mutations](MUTATIONS.md), the common layer calls `execute_mutation`
 on the connection, or `prepare_mutation_handle` on the connection and
 `execute_mutation` on its returned handle. A `mutation_description` borrows

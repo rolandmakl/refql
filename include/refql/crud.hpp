@@ -504,6 +504,13 @@ template<class P>
 concept change_policy = std::same_as<P, default_bulk> || std::same_as<P, batch_size>
     || std::same_as<P, policy_set<batch_size>>;
 
+// Only a lookup backend accepting the complete policy can opt into a
+// different strategy. Common size-only calls keep the B8 dispatch.
+template<class T, class DB, class Policy>
+concept lookup_policy = change_policy<Policy> || requires(DB& db, const Policy& options, std::size_t count) {
+    prepare_bulk_find(db, describe_table(db, std::type_identity<T>{}), count, options);
+};
+
 template<class T>
 concept change_entity = crud_entity<T> && std::equality_comparable<key_type_t<T>>;
 
@@ -666,7 +673,7 @@ public:
     }
 };
 
-template<crud_operation Kind, change_policy Policy>
+template<crud_operation Kind, class Policy>
 result<std::size_t> key_group_width(std::size_t count, change_limits limits, const Policy& options)
 {
     if (!count)
@@ -674,7 +681,7 @@ result<std::size_t> key_group_width(std::size_t count, change_limits limits, con
     std::size_t requested = 128;
     if constexpr (std::same_as<Policy, batch_size>)
         requested = options.rows.value_or(limits.preferred);
-    else if constexpr (!std::same_as<Policy, default_bulk>)
+    else if constexpr (bulk_options<Policy>::sized)
         requested = options.template get<batch_size>().rows.value_or(limits.preferred);
     if (!requested)
         return change_error<Kind>("batch size must be positive");
@@ -684,17 +691,23 @@ result<std::size_t> key_group_width(std::size_t count, change_limits limits, con
     return width;
 }
 
-template<crud_entity T, crud_operation Kind>
-auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t width)
+template<crud_entity T, crud_operation Kind, class Policy>
+auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t width, const Policy& options)
 {
-    using handle = typename decltype(prepare_bulk_change(db, table, Kind, count))::value_type;
+    auto prepare = [&](std::size_t size) {
+        if constexpr (Kind == crud_operation::find && !change_policy<Policy>)
+            return prepare_bulk_find(db, table, size, options);
+        else
+            return prepare_bulk_change(db, table, Kind, size);
+    };
+    auto full = prepare(width);
+    using handle = typename decltype(full)::value_type;
     using output = result<prepared_key_groups<T, Kind, handle>>;
-    auto full = prepare_bulk_change(db, table, Kind, width);
     if (!full)
         return output(std::unexpected(std::move(full.error())));
     std::optional<handle> tail;
     if (auto remaining = count % width) {
-        auto stmt = prepare_bulk_change(db, table, Kind, remaining);
+        auto stmt = prepare(remaining);
         if (!stmt)
             return output(std::unexpected(std::move(stmt.error())));
         tail.emplace(std::move(*stmt));
@@ -702,31 +715,36 @@ auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t 
     return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
 }
 
-template<crud_entity T, crud_operation Kind, change_policy Policy>
+template<crud_entity T, crud_operation Kind, class Policy>
 auto prepare_key_groups(auto& db, std::size_t count, const Policy& options)
 {
     auto table = describe_table(db, std::type_identity<T>{});
     return key_group_width<Kind>(count, bulk_change_limits(db, table, Kind), options)
-        .and_then([&](std::size_t width) { return prepare_groups<T, Kind>(db, table, count, width); });
+        .and_then([&](std::size_t width) { return prepare_groups<T, Kind>(db, table, count, width, options); });
 }
 
 // A single-use backend handle can skip named statement setup. Keep preparation
 // for multiple groups so all statement shapes are checked before the first write.
-template<crud_entity T, crud_operation Kind, change_policy Policy>
+template<crud_entity T, crud_operation Kind, class Policy>
 auto run_key_groups(auto& db, std::size_t count, const Policy& options, auto run)
 {
     auto table = describe_table(db, std::type_identity<T>{});
     return key_group_width<Kind>(count, bulk_change_limits(db, table, Kind), options)
         .and_then([&](std::size_t width) {
-            if constexpr (requires { direct_bulk_change(db, table, Kind, count); }) {
-                if (width == count) {
-                    auto handle = direct_bulk_change(db, table, Kind, count);
+            if (width == count) {
+                [[maybe_unused]] auto direct = [&](auto handle) {
                     prepared_key_groups<T, Kind, decltype(handle)> group(
                         std::move(handle), {}, table, count, count);
                     return run(group);
+                };
+                if constexpr (Kind == crud_operation::find && !change_policy<Policy>) {
+                    if constexpr (requires { direct_bulk_find(db, table, count, options); })
+                        return direct(direct_bulk_find(db, table, count, options));
+                } else if constexpr (requires { direct_bulk_change(db, table, Kind, count); }) {
+                    return direct(direct_bulk_change(db, table, Kind, count));
                 }
             }
-            auto plan = prepare_groups<T, Kind>(db, table, count, width);
+            auto plan = prepare_groups<T, Kind>(db, table, count, width, options);
             return plan.and_then(run);
         });
 }
@@ -875,7 +893,8 @@ template<crud_entity T, class DB, class K>
 }
 
 /// Prepare a fixed number of ordered lookups, retaining at most two statement shapes.
-template<crud_entity T, class DB, detail::change_policy Policy = detail::default_bulk>
+template<crud_entity T, class DB, class Policy = detail::default_bulk>
+    requires detail::lookup_policy<T, DB, Policy>
 [[nodiscard]] auto prepare_find_many(DB& db, std::size_t count, Policy options = {})
 {
     return detail::prepare_key_groups<T, crud_operation::find>(db, count, options);
@@ -883,8 +902,9 @@ template<crud_entity T, class DB, detail::change_policy Policy = detail::default
 
 /// One owning optional per input key, including duplicates. A miss leaves its position empty.
 template<crud_entity T, class DB, std::ranges::contiguous_range R,
-         detail::change_policy Policy = detail::default_bulk>
+         class Policy = detail::default_bulk>
     requires std::ranges::sized_range<R> && detail::lookup_key<T, std::ranges::range_value_t<R>>
+          && detail::lookup_policy<T, DB, Policy>
 [[nodiscard]] result<std::vector<std::optional<T>>> find_many(DB& db, R&& keys, Policy options = {})
 {
     if (std::ranges::empty(keys))

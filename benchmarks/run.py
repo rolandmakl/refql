@@ -43,6 +43,15 @@ def compilation(tree, backend):
     report(tree / "compilation.json", results)
 
 
+def postgres_lookups(tree):
+    command("cmake", "--build", tree, "--parallel", "3", "--target", "bench_postgres_lookup")
+    for rows in (1000, 10000, 50000, 100000, 1000000):
+        command(tree / "benchmarks" / "bench_postgres_lookup", str(rows),
+                "--benchmark_enable_random_interleaving=true", "--benchmark_repetitions=7",
+                "--benchmark_report_aggregates_only=true", "--benchmark_out_format=json",
+                f"--benchmark_out={tree / f'lookup-{rows}.json'}")
+
+
 def runtime(tree, backend):
     command("cmake", "--build", tree, "--parallel", "3", "--target", f"bench_{backend}")
     exe = tree / "benchmarks" / f"bench_{backend}"
@@ -75,5 +84,7 @@ if __name__ == "__main__":
            compiler=subprocess.check_output(["c++", "--version"], text=True).splitlines()[0], flags=flags))
     if action == "benchmark-compile":
         compilation(tree, backend)
+    elif action == "benchmark-lookup":
+        postgres_lookups(tree)
     else:
         runtime(tree, backend)

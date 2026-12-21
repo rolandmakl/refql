@@ -33,6 +33,19 @@ static_assert(ordered_backend<refql::sqlite::connection, rowid_options>);
 static_assert(!ordered_backend<refql::postgres::connection, refql::sqlite::rowid_keys>);
 static_assert(!ordered_backend<refql::postgres::connection, rowid_options>);
 
+using lateral = refql::postgres::lateral_lookup;
+
+template<class DB, class Policy>
+concept lookup_backend = requires(DB& db, std::vector<std::int64_t>& keys, Policy options) {
+    refql::find_many<sample>(db, keys, options);
+    refql::prepare_find_many<sample>(db, keys.size(), options);
+};
+
+static_assert(lookup_backend<refql::postgres::connection, lateral>);
+static_assert(!lookup_backend<refql::sqlite::connection, lateral>);
+static_assert(!lookup_backend<refql::sqlite::connection, decltype(refql::batch_size{} | lateral{})>);
+static_assert(!ordered_backend<refql::postgres::connection, lateral>);
+
 int main()
 {
     using test::require;

@@ -198,6 +198,11 @@ The backend returns one match or miss per input in order. Both SQL
 implementations join the input positions to the table so database key
 equality decides matches. The common layer materializes owning optionals.
 
+An optional [lookup strategy](docs/BACKENDS.md#bulk-inserts-and-raw-decoding)
+selects the backend handle through ADL. PostgreSQL supports
+[correlated lookups](docs/LATERAL_LOOKUPS.md) without changing group sizing,
+result decoding or transaction boundaries.
+
 For a one-shot lookup, update or erase fitting a single group, PostgreSQL
 provides a [direct execution handle](docs/BACKENDS.md#bulk-inserts-and-raw-decoding)
 through ADL. The same writers and readers run over one parameterized command.

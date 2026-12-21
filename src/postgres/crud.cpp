@@ -174,8 +174,25 @@ change_limits bulk_change_limits(connection&, table_metadata table, crud_operati
 
 namespace {
 
+std::string lateral_find(table_metadata table, std::size_t count, std::string_view type)
+{
+    auto out = sql::begin_bulk_find(table, count, '$', type, 80 + table.columns.size() * 24);
+    out.append("LATERAL (SELECT ");
+    for (std::size_t i = 0; i < table.columns.size(); ++i) {
+        if (i)
+            out.append(", ");
+        out.append("candidate.").identifier(table.columns[i].name);
+    }
+    out.append(" FROM public.").identifier(table.name).append(" AS candidate WHERE candidate.");
+    out.identifier(table.columns[table.key_index].name).append(" = wanted.k");
+    // A second match must reach the common decoder so it can reject a
+    // non-unique key. LEFT JOIN still produces one NULL row for a miss.
+    out.append(" LIMIT 2) AS t ON TRUE ORDER BY wanted.pos");
+    return std::move(out).finish();
+}
+
 result<std::string> change_statement(connection& db, table_definition table, crud_operation kind,
-                                     std::size_t count)
+                                     std::size_t count, detail::lookup_method method = detail::lookup_method::join)
 {
     if (table.key_index >= table.columns.size() || table.types.size() != table.columns.size())
         return detail::failure("prepare", "invalid bulk table definition");
@@ -183,6 +200,8 @@ result<std::string> change_statement(connection& db, table_definition table, cru
         return detail::failure("prepare", "invalid bulk count");
     if (kind == crud_operation::find) {
         const auto type = detail::type_name(table.types[table.key_index]);
+        if (method == detail::lookup_method::lateral)
+            return lateral_find(table, count, type);
         return sql::bulk_find(table, "public.", count, '$', type);
     }
     if (kind != crud_operation::update && kind != crud_operation::erase)
@@ -242,7 +261,7 @@ result<std::string> change_statement(connection& db, table_definition table, cru
 result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
                                    operation_callback<parameter_list> write)
 {
-    auto statement = change_statement(group.db, group.table, kind, group.count);
+    auto statement = change_statement(group.db, group.table, kind, group.count, group.method);
     if (!statement)
         return std::unexpected(std::move(statement.error()));
     const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : 1);
@@ -261,6 +280,12 @@ result<prepared_statement> prepare_bulk_change(connection& db, table_definition 
                                                 std::size_t count)
 {
     return change_statement(db, table, kind, count).and_then([&](const auto& text) { return db.prepare(text); });
+}
+
+result<prepared_statement> detail::prepare_lateral_find(connection& db, table_definition table, std::size_t count)
+{
+    return change_statement(db, table, crud_operation::find, count, lookup_method::lateral)
+        .and_then([&](const auto& text) { return db.prepare(text); });
 }
 
 result<void> execute_bulk_find(direct_key_group& group, bulk_find_request<parameter_list, row_view> request)

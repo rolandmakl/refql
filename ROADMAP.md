@@ -477,6 +477,19 @@ Complete for two required integer fields in matching order with the primary key 
 | P6c | [Rendering, independent inputs, generic prepared plans and fallback tests](tests/postgres/ordered_guard.cpp) |
 | P6d | [PostgreSQL before and after measurements](docs/ORDERED_PAGES.md#p6--postgresql-index-bounds) |
 
+## B12 — PostgreSQL lateral lookups
+
+Complete as an opt-in strategy. The ordinary join and all group sizes
+remain unchanged by default. See [D067](docs/DECISIONS.md#d067--opt-in-postgresql-lateral-lookups).
+
+| Step | Delivered |
+|---|---|
+| B12a | [Correlated left join](src/postgres/crud.cpp) with typed keys and duplicate-match detection |
+| B12b | [`postgres::lateral_lookup{}`](docs/CRUD.md#bulk-lookups) alone or with `batch_size`, selected through ADL |
+| B12c | Single-group direct execution and prepared full and tail groups for one-shot and reusable lookups |
+| B12d | [Dispatch, ordering, ownership, errors and rollback](tests/postgres/lateral.cpp) and [backend exclusions](tests/postgres/both.cpp) |
+| B12e | [Benchmark](benchmarks/postgres/lookups.cpp) and [plans and timings](docs/LATERAL_LOOKUPS.md) across five table sizes |
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -534,3 +547,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C11 — Composite indexes | Complete |
 | C6.1 — Composite keyset comparisons | Complete |
 | P6 — PostgreSQL index bounds for expanded page predicates | Complete |
+| B12 — PostgreSQL lateral lookups | Complete ([measurements](docs/LATERAL_LOOKUPS.md)) |

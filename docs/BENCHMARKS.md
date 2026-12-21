@@ -47,6 +47,10 @@ The [ordered page comparison](ORDERED_PAGES.md) adds five workloads
 under `ordered_pages/` covering P5, C11 and C6.1. The suite now contains
 316 cases per SQLite mode and 347 for PostgreSQL.
 
+Run `./dev postgres benchmark-lookup` for the separate
+[B12 comparison](LATERAL_LOOKUPS.md). It varies table size independently
+of the standard suite and records generic plans and timings for 240 cases.
+
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
 and [complete PostgreSQL results](benchmarks/postgres.md) for all 127

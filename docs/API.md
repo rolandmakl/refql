@@ -43,7 +43,7 @@ success values inside [refql::result](ERRORS.md).
 | [`refql::insert_many(db, objects, refql::postgres::pipelined{})`](PIPELINED_INSERTS.md) | Ordered generated keys in an explicit transaction. Pass `pipelined{32}` to change the default window of 64. `prepare_insert_many<T>(db, count, policy)` copies the window size |
 | [`refql::without_keys \| refql::postgres::binary_copy{}`](BINARY_COPY.md) | Count-only COPY for `insert_many` or `prepare_insert_many<T>` in an explicit transaction |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
-| [`refql::find_many<T>(db, keys)`, `prepare_find_many<T>(db, count)`](CRUD.md#bulk-lookups) | One owning optional per input key in order, preserving duplicates. Both accept `batch_size` |
+| [`refql::find_many<T>(db, keys)`, `prepare_find_many<T>(db, count)`](CRUD.md#bulk-lookups) | One owning optional per input key in order, preserving duplicates. Both accept `batch_size` and PostgreSQL supports [`postgres::lateral_lookup{}`](LATERAL_LOOKUPS.md) |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
 | `refql::erase<T>(db, key)` | Affected count, including zero |

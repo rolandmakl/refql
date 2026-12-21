@@ -71,18 +71,47 @@ public:
 [[nodiscard]] result<prepared_statement> prepare_mutation_handle(connection&, mutation_description);
 [[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<parameter_list>);
 [[nodiscard]] result<std::int64_t> execute_mutation(prepared_statement&, mutation_request<parameter_list>);
+
+namespace detail {
+
+template<class P>
+concept lateral_options = std::same_as<P, lateral_lookup> || std::same_as<P, policy_set<lateral_lookup>>
+    || std::same_as<P, policy_set<lateral_lookup, batch_size>>
+    || std::same_as<P, policy_set<batch_size, lateral_lookup>>;
+
+enum class lookup_method { join, lateral };
+
+result<prepared_statement> prepare_lateral_find(connection&, table_definition, std::size_t);
+
+} // namespace detail
+
 // A synchronous one-shot operation borrows the connection and metadata.
 struct direct_key_group
 {
     connection& db;
     table_definition table;
     std::size_t count;
+    detail::lookup_method method = detail::lookup_method::join;
 };
 
 [[nodiscard]] inline direct_key_group direct_bulk_change(connection& db, table_definition table,
                                                          crud_operation, std::size_t count)
 {
     return {db, table, count};
+}
+
+// The common group planner has already applied the optional batch size.
+[[nodiscard]] inline direct_key_group direct_bulk_find(connection& db, table_definition table, std::size_t count,
+                                                        const detail::lateral_options auto&)
+{
+    return {db, table, count, detail::lookup_method::lateral};
+}
+
+[[nodiscard]] inline result<prepared_statement> prepare_bulk_find(connection& db, table_definition table,
+                                                                  std::size_t count,
+                                                                  const detail::lateral_options auto&)
+{
+    return detail::prepare_lateral_find(db, table, count);
 }
 
 [[nodiscard]] result<void> execute_bulk_find(direct_key_group&, bulk_find_request<parameter_list, row_view>);

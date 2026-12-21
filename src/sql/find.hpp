@@ -7,10 +7,10 @@ namespace refql::sql {
 
 // Make the input the preserved side of a LEFT JOIN. The database applies
 // its key equality and collation even for repeated and differently spelled keys.
-inline std::string bulk_find(table_metadata table, std::string_view schema, std::size_t count,
-                             char prefix, std::string_view cast = {})
+inline builder begin_bulk_find(table_metadata table, std::size_t count, char prefix, std::string_view cast,
+                               std::size_t extra = 0)
 {
-    builder sql(144 + table.columns.size() * 20 + count * (16 + cast.size()));
+    builder sql(144 + extra + table.columns.size() * 20 + count * (16 + cast.size()));
     sql.append("WITH wanted(pos, k) AS (VALUES ");
     for (std::size_t i = 0; i < count; ++i) {
         if (i)
@@ -26,7 +26,15 @@ inline std::string bulk_find(table_metadata table, std::string_view schema, std:
             sql.append(", ");
         sql.append("t.").identifier(table.columns[i].name);
     }
-    sql.append(" FROM wanted LEFT JOIN ").append(schema).identifier(table.name).append(" AS t ON t.");
+    sql.append(" FROM wanted LEFT JOIN ");
+    return sql;
+}
+
+inline std::string bulk_find(table_metadata table, std::string_view schema, std::size_t count,
+                             char prefix, std::string_view cast = {})
+{
+    auto sql = begin_bulk_find(table, count, prefix, cast);
+    sql.append(schema).identifier(table.name).append(" AS t ON t.");
     sql.identifier(table.columns[table.key_index].name).append(" = wanted.k ORDER BY wanted.pos");
     return std::move(sql).finish();
 }

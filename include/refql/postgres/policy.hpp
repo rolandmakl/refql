@@ -10,6 +10,12 @@ using refql::operator|;
 
 struct execution_strategy {};
 
+/// Look up each key with a correlated LEFT JOIN LATERAL in the grouped statement.
+struct lateral_lookup
+{
+    using policy_category = execution_strategy;
+};
+
 /// Use binary COPY FROM STDIN with refql::without_keys in a caller-owned transaction.
 struct binary_copy
 {

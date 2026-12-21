@@ -1283,3 +1283,18 @@ last. Reuse the validated parameter positions, including on prepared
 plans. The driver needs no values or catalog reads to make this choice.
 Keep the direct C6.1 row comparison for `keyset().after(last)`. See the
 [measured plans and timings](ORDERED_PAGES.md#p6--postgresql-index-bounds).
+
+## D067 — Opt-in PostgreSQL lateral lookups
+
+Accepted for B12. Group width affects both round trips and the cost of
+the plan PostgreSQL selects. The [measurements](LATERAL_LOOKUPS.md) show
+that smaller groups sometimes avoid repeated table scans, while larger
+groups can win when both plans use the primary key index. Keep the B8
+join and sizing defaults. Avoid automatic catalog queries, plan probes
+or thresholds in library calls.
+
+`postgres::lateral_lookup{}` selects a correlated left join through
+lookup-specific ADL hooks. The common planner still sizes groups and
+checks the number of results. A limit of two rows per key exposes an
+invalid second match to this check. A limit of one would hide it.
+Only lookup operations accept this strategy, with an optional `batch_size`.

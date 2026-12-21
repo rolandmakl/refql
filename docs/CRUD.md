@@ -266,6 +266,20 @@ PostgreSQL. `batch_size{n}` sets a positive maximum. The backend parameter
 limit also applies, with one parameter per key. A plan prepares at most
 two statements, one for full groups and one for any remainder.
 
+PostgreSQL also accepts an explicit strategy for probing an indexed key.
+
+```cpp
+auto options = refql::postgres::lateral_lookup{} | refql::batch_size{512};
+auto rows = refql::find_many<note>(db, ids, options);
+auto plan = refql::prepare_find_many<note>(db, ids.size(), options);
+```
+
+Each group uses one correlated `LEFT JOIN LATERAL`. This can help when
+the ordinary join scans the table for each group. A small table or an
+ordinary join already using the key index may be faster without it.
+The strategy alone keeps the 128-key maximum. Either composition order
+works. See the [plan and timing comparison](LATERAL_LOOKUPS.md).
+
 PostgreSQL sends a one-shot lookup, update or erase fitting one group
 as a single parameterized command. The same SQL and input checks apply.
 Explicit plans retain their named statements. Calls spanning multiple
