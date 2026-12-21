@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include <refql/query/join.hpp>
-#include <refql/query/group.hpp>
+#include <refql/query/keyset.hpp>
 
 namespace refql {
 
@@ -110,6 +110,20 @@ public:
     {
         return select_query<T, P, Limit, Offset, Role, Plan, Order..., Next...>{
             {}, std::move(self.predicate), self.limit_count, self.offset_count};
+    }
+
+    /// Freeze a deterministic order, appending the ascending primary key if absent.
+    [[nodiscard]] auto keyset(this auto self)
+        requires (scope_type::size == 1) && (!Offset) && detail::keyset_record<T>
+              && (detail::valid_keyset_order<T>(ordering))
+    {
+        using entity = entity_descriptor<T>;
+        if constexpr (!ordering.empty() && ordering.back().column.field_index == entity::key_index) {
+            return detail::keyset_page(std::move(self));
+        } else {
+            constexpr auto key = field_expression<entity::members[entity::key_index], Role>{};
+            return detail::keyset_page(std::move(self).order_by(key.ascending()));
+        }
     }
 
     [[nodiscard]] auto limit(this auto self, detail::page_integer auto count)

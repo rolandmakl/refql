@@ -1218,3 +1218,17 @@ with the SQL. Explicitly prepared plans and calls spanning multiple groups
 still prepare every shape before execution. This preserves reuse and avoids
 a late preparation error after earlier groups have committed. No additional
 transactions, automatic retries or changes to group sizing are involved.
+
+## D062 — Keyset pagination
+
+Accepted for C6. Freeze the filter and order in an executable first page.
+Each continuation copies sort values from a record and combines the strict
+lexicographic boundary with the original predicate. Append the primary key
+when absent to make ties deterministic. A single mapped key cannot guarantee
+uniqueness after a join or grouping, so these shapes remain outside C6.
+
+Typed non-nullable orders use fixed expression types. Runtime orders and
+nullable values use the existing dynamic predicate representation to handle
+changes in NULL tests and binding counts. Both use the same SELECT operations
+through ADL. The application owns the continuation record and chooses any
+transaction or snapshot needed for consistent reads across pages.

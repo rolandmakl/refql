@@ -64,6 +64,7 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 
 | Task | Main entry points | Guide |
 |---|---|---|
+| Continue after a record | `keyset()`, `after(last)` | [Keyset pagination](KEYSET.md) |
 | Filter, order and page | `select<T>()`, `field<^^T::member>`, `where`, `order_by`, `limit`, `offset` | [Typed expressions](QUERY.md) |
 | Compose at runtime | `dynamic_select<T>()`, `dynamic()`, `resolve`, `in` | [Dynamic fields](DYNAMIC.md) |
 | Update or erase matching rows | `update<T>()`, `erase<T>()`, `dynamic_update<T>()`, `dynamic_erase<T>()`, `set`, `where`, `all_rows`, `execute` | [Mutations](MUTATIONS.md) |

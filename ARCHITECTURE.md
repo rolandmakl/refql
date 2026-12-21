@@ -268,6 +268,15 @@ compile-time diagnostics. Ordering terms carry the owner type and a fixed
 direction. SQLite quotes the canonical name. See the
 [dynamic query contract](docs/DYNAMIC.md).
 
+**Keyset pagination (C6).** A [page](include/refql/query/keyset.hpp)
+owns a single-source SELECT with a fixed, unique order. Its `after(last)`
+operation adds a strict lexicographic predicate. Each term either moves
+past the corresponding value or matches it and defers to the next term.
+The primary key ends the comparison. Null tests follow the backends'
+shared ordering rules. Both builders use ordinary SELECT descriptions
+and binding, including for projections and prepared queries. See the
+[page contract](docs/KEYSET.md).
+
 **Typed projections (M7a).** Both builders inherit the same `project`
 operations. An explicit object parameter captures the complete builder by
 value inside `projected_query<Query, Projection>`. The source entity drives

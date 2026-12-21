@@ -67,6 +67,20 @@ public:
         return finish(std::forward<decltype(self)>(self));
     }
 
+    /// Check runtime ordering before constructing the first keyset page.
+    [[nodiscard]] auto keyset(this auto self) -> result<detail::keyset_page<dynamic_select_query>>
+        requires (scope_type::size == 1) && detail::keyset_record<T>
+    {
+        if (self.offset_)
+            return std::unexpected(error{-1, -1, "keyset pagination cannot use OFFSET", "keyset"});
+        if (!detail::valid_keyset_order<T>(self.ordering_))
+            return std::unexpected(error{-1, -1, "invalid keyset order", "keyset"});
+        constexpr auto key = entity_descriptor<T>::key_index;
+        if (self.ordering_.empty() || self.ordering_.back().column.field_index != key)
+            self.ordering_.push_back({{0, key}, sort_direction::ascending});
+        return detail::keyset_page(std::move(self));
+    }
+
     decltype(auto) limit(this auto&& self, detail::page_integer auto count)
     {
         self.limit_ = detail::page_count(count);

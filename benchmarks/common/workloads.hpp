@@ -50,6 +50,33 @@ inline void consume(db_type& db, const auto& query, bool first, int size)
     check(count == (first ? 1 : size));
 }
 
+inline void pagination(db_type& db)
+{
+    // Same 50 records with a known continuation near the end of the fixture.
+    auto add = [&](std::string mode, auto build) {
+        benchmark::RegisterBenchmark("pagination/" + mode, [&db, build](benchmark::State& state) {
+            auto rows = take(refql::execute(db, build()));
+            check(rows.size() == 50);
+            for (int i = 0; i < 50; ++i)
+                check(rows[i] == entry{90001 + i, i % 10 + 1, payload});
+            for (auto _ : state) {
+                auto page = take(refql::execute(db, build()));
+                benchmark::DoNotOptimize(page);
+            }
+            state.SetItemsProcessed(state.iterations() * 50);
+        })->UseRealTime();
+    };
+    add("offset", [] { return refql::select<entry>().order_by(id.ascending()).offset(90000).limit(50); });
+    add("keyset", [] {
+        return refql::select<entry>().keyset().after(entry{90000, 10, {}}).limit(50);
+    });
+    add("dynamic", [] {
+        auto q = refql::dynamic_select<entry>();
+        q.order_by(take(q.resolve("id")).ascending());
+        return take(q.keyset()).after(entry{90000, 10, {}}).limit(50);
+    });
+}
+
 inline void queries(db_type& db)
 {
     auto run = [&]<class Q>(const std::string& name, Q query, int count) {
@@ -179,6 +206,7 @@ inline int run(int argc, char** argv) try
         dynamic_results(db);
         lookup_fixture::lookups();
         queries(db);
+        pagination(db);
         prepared_queries(db);
 #ifdef REFQL_BENCH_PIPELINE
         pipelines(db);

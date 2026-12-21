@@ -117,3 +117,8 @@ target_compile_features(sql_builder PRIVATE cxx_std_23)
 target_include_directories(sql_builder PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(sql_builder PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.sql_builder COMMAND sql_builder)
+
+add_executable(sqlite_keyset keyset.cpp)
+target_link_libraries(sqlite_keyset PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_keyset PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.keyset COMMAND sqlite_keyset)

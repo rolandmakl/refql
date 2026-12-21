@@ -92,6 +92,8 @@ Use [typed sources](SOURCES.md) to qualify fields by role. The default
 - `order_by` accepts one or more `ascending()` or `descending()` terms.
   Additional calls append lower-priority terms. SQLite determines collation
   and NULL ordering. Include a unique tie breaker for repeatable paging.
+- [Keyset pagination](KEYSET.md) uses `keyset().after(last)` to continue
+  after a known record. It adds the primary key to break ties if needed.
 - `limit` and `offset` each take an integer in [0, INT64_MAX]. The last
   call of each kind wins. Zero limit returns no rows. Offset alone skips
   rows without imposing a maximum. Invalid counts fail at execution before
