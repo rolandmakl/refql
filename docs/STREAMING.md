@@ -57,6 +57,10 @@ int main()
 This prints `Ada`. The loop deliberately stops early. For a known maximum,
 put `.limit(n)` on the builder before projecting to let SQLite limit the work.
 
+Use [`for_each_view`](BORROWED_VIEWS.md) for synchronous processing that
+can borrow the current row's text and BLOB storage. Both paths use the
+same backend cursor. A stream returns independently owned values.
+
 ## Pulling one row at a time
 
 Opening returns a `refql::result` containing a move-only

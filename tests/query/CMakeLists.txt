@@ -106,3 +106,8 @@ add_executable(sqlite_prepared prepared.cpp)
 target_link_libraries(sqlite_prepared PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_prepared PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.prepared COMMAND sqlite_prepared)
+
+add_executable(sqlite_views views.cpp)
+target_link_libraries(sqlite_views PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_views PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.views COMMAND sqlite_views)

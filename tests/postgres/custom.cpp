@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include <refql/crud.hpp>
+#include <refql/query.hpp>
 
 struct token
 {
@@ -72,6 +73,14 @@ int main()
     require(refql::insert(db, item{2, {""}}));
     auto invalid = refql::find<item>(db, 2);
     CHECK(!invalid && invalid.error().message.contains("code: empty token"));
+    auto query = refql::select<item>().order_by(refql::field<^^item::key>.ascending());
+    int seen = 0;
+    auto status = refql::for_each_view(db, query, [&](const refql::view_t<item>& row) {
+        static_assert(std::same_as<decltype(row.code), token>);
+        CHECK(refql::own(row).code.text == "abc");
+        ++seen;
+    });
+    CHECK(!status && status.error().message.contains("code: empty token") && seen == 1);
     refql::postgres::parameter_list writer;
     CHECK(!refql::postgres::bind_record(writer, item{3, {std::string("a\0b", 3)}}));
     CHECK(writer.size() == 0);

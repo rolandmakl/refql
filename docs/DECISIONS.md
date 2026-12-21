@@ -1171,3 +1171,27 @@ Prepared operations compare target order and predicate shape before
 dispatch through ADL. One statement yields one direct count. Existing
 key-based CRUD and per-key bulk changes retain their transaction and
 duplicate handling rules.
+
+## D059 — Borrowing text and binary values for one callback
+
+Accepted for C8. Extend D027, D029 and D047 with an explicit
+[callback API](BORROWED_VIEWS.md). Owning streams already bound record
+storage. A consumer that reads bytes immediately can also avoid allocating
+and copying each string and binary value. Keep ordinary owning results
+unchanged and keep the cursor private to the synchronous traversal.
+
+The [GCC 16.2 probe](../tests/cpp/define_aggregate.cpp) verified named
+aggregate generation. Generate one view type per output record using
+persisted members only. Original C++ identifiers support direct field
+access even with renamed columns. Use the original metadata for SQL names,
+the original types for checked reads and optional views for nullable data.
+Typed outputs can use dynamic predicates. Runtime field lists keep the
+existing dynamic row and batch APIs.
+
+Use checked borrowing only for native text and bytes with matching
+representations. Custom codecs still produce their own values. Both
+drivers retain their current cursor rules and cleanup behavior, including
+the PostgreSQL drain on early termination. Raw spans and string views
+can escape the callback in C++. The caller must copy anything retained,
+using `refql::own` for a field, tuple or record. The
+[comparison](VIEW_PERFORMANCE.md) shows why borrowing remains opt-in.

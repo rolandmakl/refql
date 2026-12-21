@@ -5,6 +5,7 @@
 #include "prepared.hpp"
 #include "group_sizes.hpp"
 #include "changes.hpp"
+#include "views.hpp"
 #ifdef REFQL_BENCH_PIPELINE
 #include "../postgres/pipeline.hpp"
 #include "../postgres/copy.hpp"
@@ -173,6 +174,7 @@ inline int run(int argc, char** argv) try
         comparisons(db);
         group_sizes(db);
         changes(db);
+        views(db);
         application(db);
         dynamic_results(db);
         lookup_fixture::lookups();

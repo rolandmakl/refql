@@ -67,11 +67,11 @@ class prepared_select
     [[no_unique_address]] selection selection_;
 
     template<retrieval Mode>
-    auto run(const Base& base, auto&& projection)
+    auto run(const Base& base, auto&& projection, auto&... visitor)
     {
         return with_description(base, projection, sources_, [&](select_description d) {
             auto dispatch = [&] {
-                return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d);
+                return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d, visitor...);
             };
             if (!clauses_.matches(d) || !selection_.matches(d))
                 return decltype(dispatch())(std::unexpected(error{-1, -1,
@@ -81,12 +81,12 @@ class prepared_select
     }
 
     template<retrieval Mode>
-    auto invoke(auto&& query)
+    auto invoke(auto&& query, auto&... visitor)
     {
         if constexpr (std::same_as<Query, Base>)
-            return run<Mode>(query, Projection{});
+            return run<Mode>(query, Projection{}, visitor...);
         else
-            return run<Mode>(query.base, std::forward<decltype(query)>(query).projection);
+            return run<Mode>(query.base, std::forward<decltype(query)>(query).projection, visitor...);
     }
 
 public:
@@ -106,6 +106,12 @@ public:
         requires batch_projection<Projection>
     {
         return invoke<retrieval::batch>(query);
+    }
+
+    template<class Visitor> requires cursor_backend<Handle> && view_visitor<Visitor, Projection>
+    [[nodiscard]] result<void> for_each_view(const Query& query, Visitor&& visit)
+    {
+        return invoke<retrieval::borrowed>(query, visit);
     }
 
     [[nodiscard]] auto stream(const Query& query) requires cursor_backend<Handle>

@@ -355,6 +355,16 @@ synchronously and own any required data before returning. The cursor must
 be movable and release resources without throwing on destruction, including
 when abandoned before the first read. The common result set owns the
 decoder. It converts each backend reader to an owning row before advancing.
+For [borrowed views](BORROWED_VIEWS.md) the common layer keeps the cursor
+private. To support `std::string` or `std::vector<std::byte>`, provide
+`read_view_value<T>(const Reader&, int)` through ADL. Here `T` is the
+original column type including optionality. Return a checked result
+containing a string view or read-only byte span with matching optionality.
+The bytes must stay valid through other column reads and the visitor.
+Other columns still go through `read_value<T>`. Full records and named
+outputs use the reader's column count and names to resolve the layout
+once per cursor.
+
 A reader may borrow storage until the next cursor operation.
 
 The connection type selects `open_select`. The returned cursor type

@@ -54,4 +54,23 @@ template<mappable_record T>
     return read_mapped_record<T>(row, columns);
 }
 
+// Check the original OID and binary format before exposing the current result's bytes.
+template<class T>
+[[nodiscard]] auto read_view_value(const row_view& row, int index)
+{
+    using value = typename refql::detail::unwrap_optional<T>::type;
+    static_assert(std::same_as<value, std::string> || std::same_as<value, std::vector<std::byte>>);
+    constexpr auto type = std::to_underlying(codec<value>::type);
+    auto borrow = [](std::string_view bytes) {
+        if constexpr (std::same_as<value, std::string>)
+            return bytes;
+        else
+            return std::as_bytes(std::span(bytes));
+    };
+    if constexpr (refql::detail::is_optional<T>)
+        return row.nullable_value(index, type).transform([&](auto bytes) { return bytes.transform(borrow); });
+    else
+        return row.value(index, type).transform(borrow);
+}
+
 } // namespace refql::postgres

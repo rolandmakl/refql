@@ -35,6 +35,12 @@ void grouping(auto& db)
     CHECK((require(refql::execute(db, inner)) == std::vector<int>{3, 2}));
     auto outer = joined.order_by(boss.ascending(), member.ascending()).project(member);
     CHECK((require(refql::execute(db, outer)) == std::vector<std::optional<int>>{2, 3, 4, {}, {}}));
+    auto names = joined.order_by(boss.ascending(), member.ascending()).project(child.column<^^employee::name>());
+    std::vector<std::optional<std::string>> children;
+    require(refql::for_each_view(db, names, [&](const std::optional<std::string_view>& name) {
+        children.push_back(refql::own(name));
+    }));
+    CHECK((children == std::vector<std::optional<std::string>>{"Bob", "Cat", "Dan", {}, {}}));
     auto grouped = joined.where(boss > 0).group_by(boss, label)
         .having(refql::count(member) >= 1 && refql::sum(member) > 3)
         .order_by(refql::count(member).descending()).limit(1).offset(1)
@@ -45,6 +51,11 @@ void grouping(auto& db)
     CHECK((rows[0] == std::tuple{"Bob", 1, 4, 4.0, 4, 4}));
     auto prepared = require(refql::prepare_select(db, grouped));
     CHECK(require(prepared.execute(grouped)) == rows);
+    int visits = 0;
+    require(prepared.for_each_view(grouped, [&](const auto& summary) {
+        CHECK(refql::own(summary) == rows.at(visits++));
+    }));
+    CHECK(visits == 1);
     auto next = joined.where(boss > 0).group_by(boss, label)
         .having(refql::count(member) >= 1 && refql::sum(member) > 4)
         .order_by(refql::count(member).descending()).limit(2).offset(0)

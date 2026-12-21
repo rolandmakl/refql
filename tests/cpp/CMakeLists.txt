@@ -1,10 +1,11 @@
-foreach(probe IN ITEMS field_visitor annotations expected)
+foreach(probe IN ITEMS field_visitor annotations define_aggregate expected)
     add_executable(${probe} ${probe}.cpp)
     target_compile_options(${probe} PRIVATE -std=c++26 -Wall -Wextra -Wpedantic)
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
 target_compile_options(field_visitor PRIVATE -freflection)
 target_compile_options(annotations PRIVATE -freflection)
+target_compile_options(define_aggregate PRIVATE -freflection)
 
 add_executable(generator generator.cpp)
 target_compile_options(generator PRIVATE -std=c++23 -Wall -Wextra -Wpedantic)

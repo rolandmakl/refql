@@ -85,6 +85,7 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | Probe | Verified behavior | Observed feature macros |
 |---|---|---|
 | [Field visitor](../tests/cpp/field_visitor.cpp) | Enumerate members, retain metadata with `std::define_static_array`, expand in order, read names and mutate an integer and a string via splicing | `__cpp_impl_reflection=202603`, `__cpp_expansion_statements=202506` |
+| [Aggregate generation](../tests/cpp/define_aggregate.cpp) | Generate named members with `std::meta::define_aggregate`, replace an aliased string type, initialize and read the fields | `__cpp_impl_reflection=202603` |
 | [Annotations](../tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](../tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](../tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |

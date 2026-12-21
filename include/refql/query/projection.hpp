@@ -228,19 +228,30 @@ struct mapped_projection
     static constexpr std::array terms{selection<Scope, typename Bindings::item>::term()...};
     static constexpr std::span<const projection_term> fields() { return terms; }
 
-    static result<R> decode(const auto& row)
+    static result<R> decode(const auto& row) { return decode_as<R>(row); }
+
+    template<class Output>
+    static result<Output> decode_as(const auto& row)
     {
-        R output{};
+        Output output{};
         int position = 0;
         result<void> status;
         auto assign = [&]<class Binding>() {
             if (!status)
                 return;
             auto value = selection<Scope, typename Binding::item>::read(row, position++);
-            if (value)
-                output.[:Binding::member:] = std::move(*value);
-            else
+            if (!value) {
                 status = std::unexpected(std::move(value.error()));
+                return;
+            }
+            if constexpr (std::same_as<Output, R>) {
+                output.[:Binding::member:] = std::move(*value);
+            } else {
+                // A generated view has the persisted members in declaration order.
+                constexpr auto index = field_expression<Binding::member>::index;
+                constexpr auto field = record_descriptor<Output>::members[index];
+                output.[:field:] = std::move(*value);
+            }
         };
         (assign.template operator()<Bindings>(), ...);
         if (!status)

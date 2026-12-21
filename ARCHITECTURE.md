@@ -310,6 +310,16 @@ a result. Both paths release the cursor on exhaustion or failure. Early
 exit supports continuation, explicit cleanup or RAII destruction.
 See the [streaming contract](docs/STREAMING.md).
 
+**Borrowed views (C8).** [`for_each_view`](docs/BORROWED_VIEWS.md)
+uses the same cursor and prepared shape checks with a private decoder.
+[`view_t<T>`](include/refql/view.hpp) uses `std::meta::define_aggregate`
+to generate a distinct type with the C++ names of persisted members.
+The original entity metadata still resolves SQL names. The decoder
+borrows checked native text and binary bytes through ADL and uses
+ordinary codecs for everything else. The callback completes before
+the next cursor operation. Only an explicit `own` copies borrowed bytes
+for retention. No callbacks are stored.
+
 **Qualified sources (M8a.1).** A [source token](include/refql/query/source.hpp)
 combines an entity and a role type. A [query scope](include/refql/query/scope.hpp)
 orders these identities and records whether each occurrence is nullable.

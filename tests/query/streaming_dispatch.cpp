@@ -48,6 +48,16 @@ int main()
     auto count = refql::stream(db, query.project(refql::count())).value();
     if (count.next().value() != 5'000'000'000 || count.next().value())
         return 1;
+    stats = {.fail_close = true};
+    auto stopped = refql::for_each_view(db, query.project(refql::count()), [](std::int64_t) { return false; });
+    if (stopped || stopped.error().code != 4 || stats.reads != 1 || stats.closes != 1)
+        return 1;
+    stats = {.fail_close = true};
+    auto failed = refql::for_each_view(db, query.project(refql::count()), [](std::int64_t) -> refql::result<void> {
+        return std::unexpected(refql::error{5, 5, "visitor failed", "visit"});
+    });
+    if (failed || failed.error().code != 5 || stats.closes != 1)
+        return 1;
     stats = {};
     if (refql::stream(db, query))
         return 1;

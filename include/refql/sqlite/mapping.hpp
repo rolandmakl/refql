@@ -79,4 +79,23 @@ template<mappable_record T>
     return read_mapped_record<T>(row, columns);
 }
 
+// C8 borrows only the two built-in variable-width representations.
+template<class T>
+[[nodiscard]] auto read_view_value(const row_view& row, int index)
+{
+    using value = typename refql::detail::unwrap_optional<T>::type;
+    static_assert(std::same_as<value, std::string> || std::same_as<value, std::vector<std::byte>>);
+    if constexpr (std::same_as<value, std::string>) {
+        if constexpr (refql::detail::is_optional<T>)
+            return row.nullable_text(index);
+        else
+            return row.text(index);
+    } else {
+        if constexpr (refql::detail::is_optional<T>)
+            return row.nullable_blob(index);
+        else
+            return row.blob(index);
+    }
+}
+
 } // namespace refql::sqlite

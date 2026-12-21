@@ -75,6 +75,7 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Group and filter results | `group_by`, `having`, `group_keys` | [Typed](GROUPING.md) and [runtime](DYNAMIC_GROUPING.md) groups |
 | Reuse a SELECT | `prepare_select(db, query)`, then `execute(query)`, `execute_batch(query)` or `stream(query)` on the handle | [Prepared SELECTs](PREPARED_SELECT.md) |
 | Read results | `execute(db, query)`, `stream(db, query)` | [Streaming](STREAMING.md) and [lifetimes](LIFETIMES.md) |
+| Inspect rows without copying text and BLOBs | `for_each_view(db, query, callback)`, `plan->for_each_view(query, callback)`, `view_t<T>`, `own(row)` | [Borrowed views](BORROWED_VIEWS.md) |
 | Read runtime selections in bulk | `execute_batch(db, query)`, `query.projection.locate(field)` | [Batches and reusable positions](DYNAMIC_PROJECTIONS.md#reusable-positions) |
 
 Joined and grouped queries require explicit projections. Runtime field

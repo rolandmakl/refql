@@ -32,6 +32,7 @@ blocking I/O.
 | Projection slot | Owns an offset and field identity. Can outlive the query and be reused with compatible rows. |
 | [Dynamic batch](DYNAMIC_PROJECTIONS.md#batch-execution) | Move-only owner. Iterators, views, spans and references expire on batch move, replacement or destruction. `view.own()` copies an independent row when its values are copyable. |
 | [Prepared SELECT](PREPARED_SELECT.md) | Move-constructible. Owns the handle and runtime shape. Each call borrows its query. A live stream can outlive the wrapper and blocks reuse until closed. |
+| [Borrowed SELECT callback](BORROWED_VIEWS.md) | The current row and all borrowed data expire on callback return. Use `refql::own` inside the callback to keep an independent copy. |
 | Result set | Move-only. Owns a decoder and a single-pass cursor. The query can die after opening. |
 
 ## Stopping a stream
@@ -55,42 +56,22 @@ transaction.
 See the [streaming example](../examples/streaming/main.cpp),
 [range semantics](STREAMING.md) and [PostgreSQL lifetime tests](../tests/postgres/streaming.cpp).
 
-## Borrowed projections under discussion
+## Borrowed projections
 
-C8 is a design question. The current `stream` already bounds how many
-records the application keeps, but each decoded record still owns its
-strings and byte vectors. Passing that same record by `const T&` to a
-callback would leave those allocations and copies in place.
-
-One option is an opt-in synchronous callback with a typed projection.
-Reflection can map text to `std::string_view`, binary data to
-`std::span<const std::byte>` and nullable columns to optional views.
-Scalars can stay values. Custom codecs may need owned results. The
-decoder must still validate types, encoding and ranges and distinguish
-NULL from zero-length data. A view can only avoid a copy when the native
-representation is already suitable.
-
-The difficult part is what happens after access. Consider a consumer
-of a hypothetical borrowed text column.
+[`for_each_view`](BORROWED_VIEWS.md) exposes the current native text
+and BLOB bytes during a synchronous callback. The generated aggregate
+can be copied, but views in the copy still borrow the same storage.
 
 ```cpp
-std::string_view saved;
+std::string saved;
 auto consume = [&](std::string_view text) {
-    saved = text;  // Compiles. The bytes can expire after this callback.
+    saved = refql::own(text);
 };
 ```
 
-A noncopyable row wrapper and generation checks can protect calls to the
-row. Neither controls a raw view already copied out of it. SQLite may
-invalidate bytes on a conversion, step, reset or finalization. PostgreSQL
-keeps them in the current result, which may be released as a stream
-advances. A portable contract would limit access to the callback, forbid
-reentering that cursor and require an owning copy before retention or
-asynchronous work. Early termination and errors must still release the
-cursor and drain PostgreSQL results.
-
-The useful experiment would compare immediate processing of large text
-and blobs with owning streams, measuring allocations and elapsed time.
-Include short strings, nullable values and a consumer that keeps some
-rows. Server work and transfer still happen. If most consumers copy
-everything to keep it, this extra lifetime contract buys little.
+An escaped `std::string_view` or `std::span` has no generation check.
+SQLite can invalidate bytes on conversion, step, reset or finalization.
+PostgreSQL releases the current single-row result as the stream advances.
+Use owning values across callback boundaries, including for asynchronous
+work. The cursor stays private and blocks reuse of the prepared statement.
+PostgreSQL also reserves the session until cleanup finishes.

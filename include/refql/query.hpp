@@ -49,4 +49,21 @@ template<detail::cursor_backend DB, class Query, class Projection>
     return detail::execute_query<detail::retrieval::lazy>(db, query.base, std::move(query.projection));
 }
 
+/// Visit each row synchronously. Borrowed data expires on return from the callback.
+/// Return false to stop, or return a checked result to propagate failures.
+template<detail::cursor_backend DB, detail::entity_query Query, class Visitor>
+    requires detail::view_visitor<Visitor, detail::record_projection<typename Query::entity_type>>
+[[nodiscard]] result<void> for_each_view(DB& db, const Query& query, Visitor&& visit)
+{
+    return detail::execute_query<detail::retrieval::borrowed>(
+        db, query, detail::record_projection<typename Query::entity_type>{}, visit);
+}
+
+template<detail::cursor_backend DB, class Query, class Projection, class Visitor>
+    requires detail::view_visitor<Visitor, Projection>
+[[nodiscard]] result<void> for_each_view(DB& db, const projected_query<Query, Projection>& query, Visitor&& visit)
+{
+    return detail::execute_query<detail::retrieval::borrowed>(db, query.base, query.projection, visit);
+}
+
 } // namespace refql

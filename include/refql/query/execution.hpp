@@ -5,11 +5,11 @@
 #include <refql/operations.hpp>
 #include <refql/query/dynamic_batch.hpp>
 #include <refql/query/dynamic_select.hpp>
-#include <refql/result_set.hpp>
+#include <refql/query/borrowed.hpp>
 
 namespace refql::detail {
 
-enum class retrieval { eager, batch, lazy };
+enum class retrieval { eager, batch, lazy, borrowed };
 
 // Probe the opening operation without imposing a common backend writer type.
 struct open_request_probe
@@ -129,11 +129,14 @@ auto query_writer(const auto& query, const char* operation)
 
 // The same visitor and collectors run on a connection or a prepared handle.
 template<retrieval Mode, class DB, class Query, class Projection>
-auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description)
+auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description,
+                     auto&... visitor)
 {
     auto write = query_writer(query, "select");
 
-    if constexpr (Mode == retrieval::lazy)
+    if constexpr (Mode == retrieval::borrowed)
+        return visit_rows<std::remove_cvref_t<Projection>>(db, description, write, visitor...);
+    else if constexpr (Mode == retrieval::lazy)
         return open_rows(db, std::forward<Projection>(projection), description, write);
     else if constexpr (Mode == retrieval::batch)
         return collect_batch(db, projection, description, write);
@@ -155,10 +158,10 @@ auto with_description(const Query& query, const Projection& projection, const So
 }
 
 template<retrieval Mode, class Projection, class DB, class Query>
-auto execute_query(DB& db, const Query& query, Projection&& projection)
+auto execute_query(DB& db, const Query& query, Projection&& projection, auto&... visitor)
 {
     return with_description(query, projection, Query::scope_type::describe_sources(db), [&](auto description) {
-        return dispatch_select<Mode>(db, query, std::forward<Projection>(projection), description);
+        return dispatch_select<Mode>(db, query, std::forward<Projection>(projection), description, visitor...);
     });
 }
 

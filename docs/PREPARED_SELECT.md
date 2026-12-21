@@ -79,6 +79,8 @@ transaction, follow the backend's normal recovery rules.
   grouped and runtime projections.
 * `prepared->execute_batch(query)` accepts [runtime field projections](DYNAMIC_PROJECTIONS.md#batch-execution).
   The returned batch owns its layout and data independently of the handle.
+* `prepared->for_each_view(query, callback)` visits [borrowed rows](BORROWED_VIEWS.md)
+  for entities and fixed output projections. It closes the cursor before returning.
 * `prepared->stream(query)` returns a [move-only result set](STREAMING.md).
   The cursor owns the decoder and can outlive the operation, connection
   wrapper and query. Passing a disposable projected query with `std::move`

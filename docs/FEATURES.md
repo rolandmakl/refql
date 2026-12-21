@@ -36,6 +36,7 @@ CMake discovery from versions actually tested.
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | Ordered NULLs | First ascending, last descending | Same via explicit NULL ordering |
 | [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered or single-row execution |
+| [Borrowed views](BORROWED_VIEWS.md) | Checked TEXT and BLOB views from the current statement | Checked binary text and bytea views from the current single-row result |
 | Streaming | Statement stepping | Single-row mode, early close drains results |
 | Multiple open streams per connection | Yes, serialize calls | One active stream |
 | Transaction guard | Deferred, immediate or exclusive | Explicit BEGIN, failed transaction requires rollback |

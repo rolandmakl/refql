@@ -52,6 +52,7 @@ Start with [your first database](docs/GETTING_STARTED.md), the
 ## Documentation
 
 - [Bulk lookups](docs/CRUD.md#bulk-lookups) and [typed and dynamic updates and erases](docs/MUTATIONS.md)
+- [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback
 - [Prepared SELECTs](docs/PREPARED_SELECT.md) for repeated queries with changing values
 - [API guide](docs/API.md) and [query tour](docs/QUERY_TOUR.md)
 - [Feature and type matrix](docs/FEATURES.md), [errors](docs/ERRORS.md) and [lifetimes](docs/LIFETIMES.md)

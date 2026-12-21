@@ -433,8 +433,14 @@ and reusable plans. See [D058](docs/DECISIONS.md#d058--explicit-scope-for-single
 
 ## C8 — Borrowed projections
 
-Discussion only. Evaluate [callback lifetimes and potential savings](docs/LIFETIMES.md#borrowed-projections-under-discussion)
-before deciding whether to add this API. Other pending optimizations remain deferred.
+Complete on SQLite and PostgreSQL. Other pending optimizations remain deferred.
+
+| Step | Outcome |
+|---|---|
+| C8a | [GCC 16.2 aggregate generation probe](tests/cpp/define_aggregate.cpp) and [generated view types and ownership conversion](include/refql/view.hpp) |
+| C8b | [Synchronous traversal](docs/BORROWED_VIEWS.md) for one-shot and prepared SELECTs with typed outputs and dynamic filters |
+| C8c | [Both backend readers](docs/BACKENDS.md), [lifetime rules](docs/LIFETIMES.md#borrowed-projections), [shared tests](tests/shared/views.hpp) and [decision](docs/DECISIONS.md#d059--borrowing-text-and-binary-values-for-one-callback) |
+| C8d | [Small rows, BLOB inspection, hashing and selective retention](benchmarks/common/views.hpp) and [measurements](docs/VIEW_PERFORMANCE.md) |
 
 ## Cross-cutting learning track
 
@@ -485,3 +491,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B7 — PostgreSQL binary COPY | Complete ([guide](docs/BINARY_COPY.md), [measurements](docs/BULK_WRITE_PERFORMANCE.md)) |
 | B8 — Ordered bulk lookups | Complete ([guide](docs/CRUD.md#bulk-lookups)) |
 | B9 — Filtered updates and erases | Complete ([guide](docs/MUTATIONS.md)) |
+| C8 — Borrowed projections | Complete ([guide](docs/BORROWED_VIEWS.md), [measurements](docs/VIEW_PERFORMANCE.md)) |
