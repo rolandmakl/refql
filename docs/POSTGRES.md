@@ -204,6 +204,15 @@ the mapped nullability matches the database. Validate pre-existing tables explic
 Fields introduced by a left join, optional columns and aggregates retain
 explicit NULL placement. Text order depends on collation.
 
+For a limited page ordered by two required integer fields with the key
+last, PostgreSQL can use an extra index bound for an explicit filter of
+the form `team > x OR (team = y AND id > z)`. The renderer retains the
+filter and reuses the same three parameters, even when `x` and `y` differ.
+The descending form requires both comparisons and both sort directions
+to reverse. Other filters, mixed orders, joins, grouping and offsets
+keep their existing SQL. For a known last record, [keyset pagination](KEYSET.md)
+already emits a single comparison. See the [P6 measurements](ORDERED_PAGES.md#p6--postgresql-index-bounds).
+
 Integral sums return checked `bigint`, floating
 sums and averages return double precision. Counts measure presence.
 Other [aggregates](../src/postgres/aggregate.cpp) check input domains so an

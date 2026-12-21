@@ -33,6 +33,7 @@ struct column_metadata
     bool unique;
     bool indexed;
     std::optional<reference_metadata> reference;
+    bool integer = false; // Built-in integer member, excluding bool and custom codecs.
 };
 
 struct index_metadata

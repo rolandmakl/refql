@@ -18,6 +18,42 @@ bool non_null_column(const select_description& query, const sort_term& sort)
     return !query.sources[source].table.columns[field].nullable;
 }
 
+// Recognize only the complete postfix tree for a > x OR (a = y AND k > z)
+// or its descending counterpart. The two bounds on a are independent.
+void append_ordered_guard(sql::builder& out, const select_description& query)
+{
+    using enum expression_op;
+    const auto nodes = query.predicate;
+    const auto order = query.ordering;
+    if (nodes.size() != 5 || order.size() != 2 || !query.has_limit || query.has_offset
+        || query.sources.size() != 1 || !query.grouping.empty())
+        return;
+
+    const auto& table = query.sources.front().table;
+    const auto first = order[0].column;
+    const auto key = order[1].column;
+    if (first == key || !refql::detail::comparable_order(table, order)
+        || !table.columns[first.field_index].integer || !table.columns[key.field_index].integer)
+        return;
+
+    const bool ascending = order[0].direction == sort_direction::ascending;
+    const auto later = ascending ? greater : less;
+    if (nodes[0].operation != later || nodes[0].column != first
+        || nodes[1].operation != equal || nodes[1].column != first
+        || nodes[2].operation != later || nodes[2].column != key
+        || nodes[3].operation != logical_and || nodes[4].operation != logical_or)
+        return;
+
+    // Both branches imply (a, k) > (min(x, y), z). Give the planner an
+    // index start while keeping the original filter for unequal x and y.
+    // Validation fixes the three comparison slots at $1, $2 and $3.
+    out.append(" AND (");
+    sql::append_column(out, query.sources, first);
+    out.append(", ");
+    sql::append_column(out, query.sources, key);
+    out.append(ascending ? ") > (LEAST($1, $2), $3)" : ") < (GREATEST($1, $2), $3)");
+}
+
 } // namespace
 
 result<std::string> detail::select_statement(select_description query, parameter_list& params)
@@ -32,7 +68,7 @@ result<std::string> detail::select_statement(select_description query, parameter
             out.append(ascending ? " ASC" : " DESC");
             if (!non_null_column(query, sort))
                 out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
-        });
+        }, append_ordered_guard);
     if (query.has_limit)
         statement.append(" LIMIT ").parameter('$', ++slot);
     if (query.has_offset)

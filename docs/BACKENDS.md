@@ -237,6 +237,12 @@ starting at `operand_index`. An empty list has both fields zero and evaluates to
 Boolean operators take no slots. Paging values follow predicate operands,
 limit first. SQLite checks the total against the connection's variable limit.
 
+`column_metadata::integer` records whether the reflected member has a
+built-in integer value type, including the underlying type of an optional.
+It defaults to false for manually supplied metadata. PostgreSQL uses it
+with nullability and the key position to recognize expanded page predicates.
+Rebuild compiled backends and consumers together after this descriptor change.
+
 The C6.1 `after_order` predicate compares the ordered fields as a single
 row against `operand_count` consecutive values starting at `operand_index`.
 Get the columns from `select_description::ordering`. They belong to one

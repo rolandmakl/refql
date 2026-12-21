@@ -1266,3 +1266,20 @@ direction. A NULL can make a row comparison unknown and a mixed order
 requires different operators on different fields. Retain the C6 expansion
 in both cases. Index availability affects the plan and never determines
 query semantics. See [measurements](ORDERED_PAGES.md).
+
+## D066 — PostgreSQL index bounds for expanded page predicates
+
+Accepted for P6. Native ordering from P5 allowed PostgreSQL to start an
+ordered index scan far before the first qualifying row. For an exact
+two-column page predicate, retain the original OR filter and append a
+necessary row comparison. For ascending order, either `a > x` or
+`a = y AND k > z` implies `(a, k) > (LEAST(x, y), z)`. The descending
+case uses `<` and `GREATEST`. Replacing the whole predicate with one
+comparison would be incorrect when the independent parameters differ.
+
+Match only ungrouped single-source SELECTs with a limit, no offset, two
+required built-in integer fields in one direction and the primary key
+last. Reuse the validated parameter positions, including on prepared
+plans. The driver needs no values or catalog reads to make this choice.
+Keep the direct C6.1 row comparison for `keyset().after(last)`. See the
+[measured plans and timings](ORDERED_PAGES.md#p6--postgresql-index-bounds).

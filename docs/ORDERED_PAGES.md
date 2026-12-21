@@ -31,7 +31,7 @@ P5, C11 and C6.1.
   the explicit OR predicate respectively. These ratios compare different
   controls and cannot be multiplied.
 
-**PostgreSQL regression for explicit OR filters.** The manually expanded
+**PostgreSQL regression for explicit OR filters before [P6](#p6--postgresql-index-bounds).** The manually expanded
 predicate took 11.90 ms after P5, up from 0.83 ms. Native ordering can
 also make a plan that scans and filters many index entries attractive.
 This timing run did not capture execution plans. The library preserves
@@ -64,3 +64,44 @@ file, and PostgreSQL 17.12 with libpq 17.12 over isolated Docker loopback.
 Use the [benchmark builds](BENCHMARKS.md#running-the-suite) with
 `--benchmark_filter=^ordered_pages/ --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true`
 to repeat the focused comparison.
+
+## P6 — PostgreSQL index bounds
+
+The [PostgreSQL renderer](../src/postgres/query.cpp) now gives PostgreSQL
+an index starting point for the explicit OR case above. It preserves the
+original expression and reuses the same three parameters.
+
+```sql
+WHERE (team > $1 OR (team = $2 AND id > $3))
+  AND (team, id) > (LEAST($1, $2), $3)
+ORDER BY team, id LIMIT $4
+```
+
+Both OR branches imply the added bound, even when `$1` and `$2` differ.
+The descending form uses `<` and `GREATEST`. The [regression test](../tests/postgres/ordered_guard.cpp)
+checks both directions against an independent in-memory filter, including
+unequal inputs and forced generic prepared plans.
+
+A separate `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` probe on PostgreSQL
+17.12 reproduced the index scan discarding 95,000 rows before returning
+50. With the extra bound, the row comparison became the index condition
+and shared buffer hits fell from 11,074 to 8. The OR remained a filter.
+These plans depend on data, statistics and available indexes.
+
+The following measurements use the same [fixture](../benchmarks/common/ordered_pages.hpp)
+as above, with nine randomly interleaved repetitions of 50 queries per
+workload. Run 1 measured `a54b86d` then P6. Run 2 reversed the binary
+order on a fresh PostgreSQL server. Values are median elapsed microseconds
+per page, before → after.
+
+| PostgreSQL query | Run 1 | Run 2 |
+|---|---:|---:|
+| Explicit OR | 12,466.3 → 131.2 | 11,968.7 → 164.5 |
+| Indexed first page | 105.4 → 123.5 | 92.3 → 84.0 |
+| Typed composite keyset | 107.5 → 115.1 | 125.5 → 108.8 |
+| Dynamic composite keyset | 116.5 → 114.9 | 110.3 → 120.2 |
+
+The explicit OR page improved 95× and 73×. Timing variation was high
+on the short queries, including 51% coefficient of variation on the P6
+explicit OR in run 2. The other three workloads retained their SQL and
+showed no consistent slowdown across runs.

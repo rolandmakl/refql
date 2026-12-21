@@ -285,7 +285,8 @@ inline builder select_buffer(select_description query)
 }
 
 inline void append_select(builder& sql, select_description query, std::string_view schema,
-                          char prefix, std::size_t& slot, auto aggregate, auto ordering)
+                          char prefix, std::size_t& slot, auto aggregate, auto ordering,
+                          void (*append_guard)(builder&, const select_description&) = nullptr)
 {
     auto sources = query.sources;
     auto expression = [&](projection_term term) {
@@ -329,6 +330,8 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     if (!query.predicate.empty()) {
         sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, expression, query.ordering);
+        if (append_guard)
+            append_guard(sql, query);
     }
     first = true;
     for (auto key : query.grouping) {

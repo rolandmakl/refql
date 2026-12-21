@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include <refql/detail/integer.hpp>
 #include <refql/detail/optional.hpp>
 #include <refql/metadata.hpp>
 #include <refql/reflection/record.hpp>
@@ -187,7 +188,8 @@ consteval column_metadata describe_column()
         .generated = generated,
         .unique = distinct,
         .indexed = index,
-        .reference = describe_reference<Field>()
+        .reference = describe_reference<Field>(),
+        .integer = integer_value<typename unwrap_optional<type>::type>
     };
 }
 

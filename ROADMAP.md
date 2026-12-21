@@ -466,6 +466,17 @@ Complete for non-unique, ascending indexes. Both backends create, preview and ve
 
 Complete for typed and runtime ordering on both backends. Mixed directions and nullable columns retain the expanded predicate. See the [guide](docs/KEYSET.md#composite-keyset-comparisons), [tests](tests/shared/keyset.hpp) and [P5, C11 and C6.1 measurements](docs/ORDERED_PAGES.md).
 
+## P6 — PostgreSQL index bounds for expanded page predicates
+
+Complete for two required integer fields in matching order with the primary key last.
+
+| Step | Delivered |
+|---|---|
+| P6a | Exact predicate and ordering checks in the [PostgreSQL renderer](src/postgres/query.cpp) |
+| P6b | Ascending and descending row bounds reusing the three original comparison parameters |
+| P6c | [Rendering, independent inputs, generic prepared plans and fallback tests](tests/postgres/ordered_guard.cpp) |
+| P6d | [PostgreSQL before and after measurements](docs/ORDERED_PAGES.md#p6--postgresql-index-bounds) |
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -522,3 +533,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | P5 — Index-friendly PostgreSQL ordering | Complete |
 | C11 — Composite indexes | Complete |
 | C6.1 — Composite keyset comparisons | Complete |
+| P6 — PostgreSQL index bounds for expanded page predicates | Complete |
