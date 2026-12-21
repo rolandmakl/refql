@@ -4,9 +4,6 @@
 
 namespace refql::sqlite::detail {
 
-std::string target(table_metadata table);
-std::string select_sql(table_metadata table);
-
 struct statement_reader
 {
     static result<void> read_all(statement& stmt, operation_callback<const row_view> read);

@@ -69,10 +69,10 @@ void owned_ranges()
 void rendering()
 {
     auto render = [](const auto& query, std::size_t& slot) {
-        std::string sql;
+        refql::sql::builder sql(64);
         refql::sql::append_predicate(sql, query.description().predicate, slot, '$',
-            [](auto) { return "x"; });
-        return sql;
+            [&](auto) { sql.append("x"); });
+        return std::move(sql).finish();
     };
     auto query = refql::dynamic_select<player>();
     query.where(!(score.in({1, 2}) || (active == true && score.is_null())));

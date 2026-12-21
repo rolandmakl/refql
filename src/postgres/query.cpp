@@ -24,39 +24,21 @@ result<std::string> detail::select_statement(select_description query, parameter
 {
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
         return std::unexpected(std::move(status.error()));
-    auto expression = [&](projection_term term) {
-        if (term.aggregate == aggregate_kind::count_rows)
-            return std::string("COUNT(*)");
-        auto field = sql::qualified(query.sources, term.column);
-        return term.aggregate == aggregate_kind::none ? field : detail::aggregate_sql(term, field);
-    };
-    auto statement = "SELECT " + sql::projection(query, expression) + sql::from(query, detail::target);
+    auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    if (!query.predicate.empty()) {
-        statement += " WHERE ";
-        sql::append_predicate(statement, query.predicate, slot, '$', expression);
-    }
-    statement += sql::group_by(query);
-    if (!query.having.empty()) {
-        statement += " HAVING ";
-        sql::append_predicate(statement, query.having, slot, '$', expression);
-    }
-    bool first = true;
-    for (const auto& sort : query.ordering) {
-        statement += first ? " ORDER BY " : ", ";
-        first = false;
-        statement += expression(sort.expression());
-        const bool ascending = sort.direction == sort_direction::ascending;
-        statement += ascending ? " ASC" : " DESC";
-        if (!non_null_key(query, sort))
-            statement += ascending ? " NULLS FIRST" : " NULLS LAST";
-    }
+    sql::append_select(statement, query, "public.", '$', slot, detail::append_aggregate,
+        [&](sql::builder& out, sort_term sort) {
+            bool ascending = sort.direction == sort_direction::ascending;
+            out.append(ascending ? " ASC" : " DESC");
+            if (!non_null_key(query, sort))
+                out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
+        });
     if (query.has_limit)
-        statement += " LIMIT $" + std::to_string(++slot);
+        statement.append(" LIMIT ").parameter('$', ++slot);
     if (query.has_offset)
-        statement += " OFFSET $" + std::to_string(++slot);
+        statement.append(" OFFSET ").parameter('$', ++slot);
     params.reserve(slot);
-    return statement;
+    return std::move(statement).finish();
 }
 
 result<void> execute_select(connection& db, select_request<parameter_list, row_view> request)

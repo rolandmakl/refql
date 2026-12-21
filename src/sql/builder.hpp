@@ -1,0 +1,59 @@
+#pragma once
+
+#include <charconv>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace refql::sql {
+
+// Private statement-local storage. Only append trusted syntax, generated
+// numbers and quoted identifiers. Application values travel through bindings.
+class builder
+{
+    std::string text_;
+
+public:
+    explicit builder(std::size_t estimate) { text_.reserve(estimate); }
+
+    builder& append(std::string_view text)
+    {
+        text_ += text;
+        return *this;
+    }
+
+    builder& identifier(std::string_view name)
+    {
+        text_ += '"';
+        for (;;) {
+            auto pos = name.find('"');
+            if (pos == name.npos)
+                break;
+            text_ += name.substr(0, pos + 1);
+            text_ += '"';
+            name.remove_prefix(pos + 1);
+        }
+        text_ += name;
+        text_ += '"';
+        return *this;
+    }
+
+    builder& number(std::size_t value)
+    {
+        char digits[std::numeric_limits<std::size_t>::digits10 + 1];
+        auto end = std::to_chars(digits, digits + sizeof digits, value).ptr;
+        text_.append(digits, end);
+        return *this;
+    }
+
+    builder& parameter(char prefix, std::size_t slot)
+    {
+        text_ += prefix;
+        return number(slot);
+    }
+
+    [[nodiscard]] std::string finish() && { return std::move(text_); }
+};
+
+} // namespace refql::sql

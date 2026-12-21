@@ -1,4 +1,5 @@
 #include "aggregate.hpp"
+#include "../sql/select.hpp"
 
 #include "state.hpp"
 
@@ -67,23 +68,25 @@ result<void> register_aggregate_check(sqlite3* db)
     return check(db, rc, "register aggregate input check");
 }
 
-std::string aggregate_sql(projection_term term, const std::string& column)
+void append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
 {
     using enum aggregate_kind;
-    std::string function;
     switch (term.aggregate) {
-    case count_rows: return "COUNT(*)";
-    case count:      return "COUNT(" + column + ")";
-    case minimum:    function = "MIN"; break;
-    case maximum:    function = "MAX"; break;
-    case sum:        function = "SUM"; break;
-    case average:    function = "AVG"; break;
-    default: std::unreachable(); // Checked by valid_projection.
+    case count:   out.append("COUNT("); break;
+    case minimum: out.append("MIN("); break;
+    case maximum: out.append("MAX("); break;
+    case sum:     out.append("SUM("); break;
+    case average: out.append("AVG("); break;
+    default: std::unreachable();
     }
-    // FILTER keeps the original column (and its collation) as the operand.
-    // The domain is a library enum, never a user value or parameter slot.
-    return function + "(" + column + ") FILTER (WHERE refql_aggregate_input("
-        + column + ", " + std::to_string(std::to_underlying(term.input)) + "))";
+    sql::append_column(out, sources, term.column);
+    out.append(")");
+    if (term.aggregate == count)
+        return;
+    // FILTER preserves the original operand and its collation.
+    out.append(" FILTER (WHERE refql_aggregate_input(");
+    sql::append_column(out, sources, term.column);
+    out.append(", ").number(std::to_underlying(term.input)).append("))");
 }
 
 } // namespace refql::sqlite::detail

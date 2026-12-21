@@ -1,4 +1,5 @@
 #include "aggregate.hpp"
+#include "../sql/select.hpp"
 #include "identifier.hpp"
 
 namespace refql::postgres::detail {
@@ -19,58 +20,76 @@ data_type storage(aggregate_input input)
     }
 }
 
-std::string domain(aggregate_input input, const std::string& field)
+void append_domain(sql::builder& out, aggregate_input input, auto field)
 {
     using enum aggregate_input;
+    std::string_view bounds;
     switch (input) {
-    case i8:  return field + " BETWEEN -128 AND 127";
-    case u8:  return field + " BETWEEN 0 AND 255";
-    case u16: return field + " BETWEEN 0 AND 65535";
-    case u32: return field + " BETWEEN 0 AND 4294967295";
-    case u64: return field + " >= 0";
-    case real32:
-    case real64:
-        return field + " > '-Infinity' AND " + field + " < 'Infinity'";
-    case timestamp:
-        return "isfinite(" + field + ") AND date_trunc('second', " + field + ") = " + field;
-    default: return {};
+    case i8:  bounds = " BETWEEN -128 AND 127"; break;
+    case u8:  bounds = " BETWEEN 0 AND 255"; break;
+    case u16: bounds = " BETWEEN 0 AND 65535"; break;
+    case u32: bounds = " BETWEEN 0 AND 4294967295"; break;
+    case u64: bounds = " >= 0"; break;
+    case real32: case real64: case timestamp: break;
+    default: return;
     }
-}
-
-std::string check_input(aggregate_input input, const std::string& field)
-{
-    auto type = "pg_typeof(" + field + ")";
-    auto valid = type + " = '" + std::string(type_name(storage(input))) + "'::regtype";
-    if (auto bounds = domain(input, field); !bounds.empty())
-        valid += " AND (" + field + " IS NULL OR (" + bounds + "))";
-
-    // A bad value must fail even when MIN/MAX would hide it. PostgreSQL
-    // has no expression-level RAISE. A row-dependent invalid boolean cast
-    // signals 22P02 without transmitting the offending value or installing
-    // functions on the server. Valid and NULL inputs pass through unchanged.
-    return " FILTER (WHERE CASE WHEN " + valid + " THEN TRUE ELSE "
-        "('refql invalid aggregate input of type ' || " + type + "::text)::boolean END)";
+    out.append(" AND (");
+    field();
+    out.append(" IS NULL OR (");
+    if (input == timestamp) {
+        out.append("isfinite(");
+        field();
+        out.append(") AND date_trunc('second', ");
+        field();
+        out.append(") = ");
+        field();
+    } else if (input == real32 || input == real64) {
+        field();
+        out.append(" > '-Infinity' AND ");
+        field();
+        out.append(" < 'Infinity'");
+    } else {
+        field();
+        out.append(bounds);
+    }
+    out.append("))");
 }
 
 } // namespace
 
-std::string aggregate_sql(projection_term term, const std::string& column)
+void append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
 {
     using enum aggregate_kind;
-    if (term.aggregate == count)
-        return "COUNT(" + column + ")";
-    auto check = check_input(term.input, column);
+    auto field = [&] { sql::append_column(out, sources, term.column); };
+    bool real = term.input == aggregate_input::real32 || term.input == aggregate_input::real64;
     switch (term.aggregate) {
-    case minimum: return "MIN(" + column + ")" + check;
-    case maximum: return "MAX(" + column + ")" + check;
-    case average: return "(AVG(" + column + ")" + check + ")::double precision";
-    case sum:
-        if (term.input == aggregate_input::real32 || term.input == aggregate_input::real64)
-            return "SUM(" + column + "::double precision)" + check;
-        // PostgreSQL widens SUM(bigint) to numeric. The cast checks overflow.
-        return "(SUM(" + column + ")" + check + ")::bigint";
+    case count:   out.append("COUNT("); break;
+    case minimum: out.append("MIN("); break;
+    case maximum: out.append("MAX("); break;
+    case average: out.append("(AVG("); break;
+    case sum:     out.append(real ? "SUM(" : "(SUM("); break;
     default: std::unreachable();
     }
+    field();
+    if (term.aggregate == sum && real)
+        out.append("::double precision");
+    out.append(")");
+    if (term.aggregate == count)
+        return;
+
+    // A row-dependent invalid boolean cast signals 22P02 even when
+    // MIN/MAX would otherwise hide an invalid input.
+    out.append(" FILTER (WHERE CASE WHEN pg_typeof(");
+    field();
+    out.append(") = '").append(type_name(storage(term.input))).append("'::regtype");
+    append_domain(out, term.input, field);
+    out.append(" THEN TRUE ELSE ('refql invalid aggregate input of type ' || pg_typeof(");
+    field();
+    out.append(")::text)::boolean END)");
+    if (term.aggregate == average)
+        out.append(")::double precision");
+    else if (term.aggregate == sum && !real)
+        out.append(")::bigint"); // Check overflow after PostgreSQL widens SUM(bigint).
 }
 
 } // namespace refql::postgres::detail

@@ -442,6 +442,10 @@ Complete on SQLite and PostgreSQL. Other pending optimizations remain deferred.
 | C8c | [Both backend readers](docs/BACKENDS.md), [lifetime rules](docs/LIFETIMES.md#borrowed-projections), [shared tests](tests/shared/views.hpp) and [decision](docs/DECISIONS.md#d059--borrowing-text-and-binary-values-for-one-callback) |
 | C8d | [Small rows, BLOB inspection, hashing and selective retention](benchmarks/common/views.hpp) and [measurements](docs/VIEW_PERFORMANCE.md) |
 
+## C10 — Shared SQL builder
+
+Complete for SELECT, predicates, aggregates, CRUD and grouped writes on both backends. See the [builder](src/sql/builder.hpp) and [rendering tests](tests/query/sql_builder.cpp).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -492,3 +496,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B8 — Ordered bulk lookups | Complete ([guide](docs/CRUD.md#bulk-lookups)) |
 | B9 — Filtered updates and erases | Complete ([guide](docs/MUTATIONS.md)) |
 | C8 — Borrowed projections | Complete ([guide](docs/BORROWED_VIEWS.md), [measurements](docs/VIEW_PERFORMANCE.md)) |
+| C10 — Shared SQL builder | Complete |

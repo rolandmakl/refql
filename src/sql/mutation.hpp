@@ -5,7 +5,7 @@
 
 namespace refql::sql {
 
-inline result<std::string> mutation_sql(mutation_description query, std::string target,
+inline result<std::string> mutation_sql(mutation_description query, std::string_view schema,
                                         char prefix, std::size_t maximum, int invalid, int too_big)
 {
     const bool update = query.kind == crud_operation::update;
@@ -30,22 +30,23 @@ inline result<std::string> mutation_sql(mutation_description query, std::string 
         return std::unexpected(std::move(status.error()));
     }
 
-    auto sql = (update ? "UPDATE " : "DELETE FROM ") + target + " AS t";
+    builder sql(64 + 24 * query.assignments.size() + predicate_size(query.predicate));
+    sql.append(update ? "UPDATE " : "DELETE FROM ").append(schema).identifier(query.table.name).append(" AS t");
     std::size_t slot = 0;
     for (auto index : query.assignments) {
         if (index >= query.table.columns.size() || query.table.columns[index].primary_key
             || query.table.columns[index].generated || std::ranges::contains(query.assignments.first(slot), index))
             return fail("invalid or duplicate assignment");
-        sql += slot ? ", " : " SET ";
-        sql += quote_identifier(query.table.columns[index].name) + " = " + prefix + std::to_string(++slot);
+        sql.append(slot ? ", " : " SET ");
+        sql.identifier(query.table.columns[index].name).append(" = ").parameter(prefix, ++slot);
     }
     if (!query.all_rows) {
-        sql += " WHERE ";
+        sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, [&](projection_term term) {
-            return qualified(filter.sources, term.column);
+            append_column(sql, filter.sources, term.column);
         });
     }
-    return sql;
+    return std::move(sql).finish();
 }
 
 } // namespace refql::sql

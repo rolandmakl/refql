@@ -8,28 +8,6 @@
 
 namespace refql::sqlite {
 
-namespace detail {
-
-// Qualify reads to prevent a missing quoted column becoming a string literal
-// on SQLite builds that accept double-quoted strings. Target main like validation.
-std::string target(table_metadata table)
-{
-    return "main." + quote_identifier(table.name);
-}
-
-std::string select_sql(table_metadata table)
-{
-    const source_description root{table};
-    select_description query{};
-    query.sources = {&root, 1};
-    auto fields = sql::projection(query, [&](projection_term term) {
-        return sql::qualified({&root, 1}, term.column);
-    });
-    return "SELECT " + fields + " FROM " + target(table) + " AS t";
-}
-
-} // namespace detail
-
 namespace {
 
 std::unexpected<error> invalid_query(const char* message)
@@ -41,37 +19,19 @@ result<std::string> select_statement(select_description query, std::size_t max_s
 {
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
         return std::unexpected(std::move(status.error()));
-    auto expression = [&](projection_term term) {
-        if (term.aggregate == aggregate_kind::count_rows)
-            return detail::aggregate_sql(term, {});
-        auto field = sql::qualified(query.sources, term.column);
-        return term.aggregate == aggregate_kind::none ? field : detail::aggregate_sql(term, field);
-    };
-    auto statement = "SELECT " + sql::projection(query, expression) + sql::from(query, detail::target);
+    auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    if (!query.predicate.empty()) {
-        statement += " WHERE ";
-        sql::append_predicate(statement, query.predicate, slot, '?', expression);
-    }
-    statement += sql::group_by(query);
-    if (!query.having.empty()) {
-        statement += " HAVING ";
-        sql::append_predicate(statement, query.having, slot, '?', expression);
-    }
-    bool first = true;
-    for (const auto& sort : query.ordering) {
-        statement += first ? " ORDER BY " : ", ";
-        first = false;
-        statement += expression(sort.expression());
-        statement += sort.direction == sort_direction::ascending ? " ASC" : " DESC";
-    }
+    sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate,
+        [](sql::builder& out, sort_term sort) {
+            out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
+        });
     if (query.has_limit)
-        statement += " LIMIT ?" + std::to_string(++slot);
+        statement.append(" LIMIT ").parameter('?', ++slot);
     else if (query.has_offset)
-        statement += " LIMIT -1"; // SQLite requires LIMIT before a standalone offset.
+        statement.append(" LIMIT -1"); // SQLite requires LIMIT before a standalone offset.
     if (query.has_offset)
-        statement += " OFFSET ?" + std::to_string(++slot);
-    return statement;
+        statement.append(" OFFSET ").parameter('?', ++slot);
+    return std::move(statement).finish();
 }
 
 } // namespace

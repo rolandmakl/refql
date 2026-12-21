@@ -2,9 +2,10 @@
 
 #include <string>
 #include <refql/query/description.hpp>
+#include "../sql/builder.hpp"
 
 namespace refql::postgres::detail {
 
-std::string aggregate_sql(projection_term term, const std::string& column);
+void append_aggregate(sql::builder&, std::span<const source_description>, projection_term);
 
 } // namespace refql::postgres::detail

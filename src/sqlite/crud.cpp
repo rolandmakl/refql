@@ -3,6 +3,7 @@
 #include "identifier.hpp"
 #include "select.hpp"
 #include "../sql/find.hpp"
+#include "../sql/crud.hpp"
 #include "../sql/mutation.hpp"
 #include "reset.hpp"
 
@@ -10,51 +11,14 @@ namespace refql::sqlite {
 
 namespace {
 
-using detail::quote_identifier;
-using detail::select_sql;
-using detail::target;
-
-std::string key_name(table_metadata table)
-{
-    return quote_identifier(table.columns[table.key_index].name);
-}
-
-std::string predicate(table_metadata table)
-{
-    return " WHERE " + target(table) + "." + key_name(table) + " = ?";
-}
-
 std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
 {
-    std::string sql = "INSERT INTO " + target(table);
-    std::string names;
-    for (const auto& column : table.columns) {
-        if (column.generated)
-            continue;
-        if (!names.empty())
-            names += ", ";
-        names += quote_identifier(column.name);
-    }
-    if (names.empty()) {
-        sql += " DEFAULT VALUES";
-    } else {
-        sql += " (" + names + ") VALUES ";
-        const auto width = table.columns.size() - table.columns[table.key_index].generated;
-        for (std::size_t row = 0; row < count; ++row) {
-            if (row)
-                sql += ", ";
-            sql += '(';
-            for (std::size_t i = 0; i < width; ++i) {
-                if (i)
-                    sql += ", ";
-                sql += '?';
-            }
-            sql += ')';
-        }
-    }
-    if (output == bulk_output::count)
-        return sql;
-    return sql + " RETURNING " + quote_identifier(table.name) + "." + key_name(table);
+    return sql::insert(table, "main.", count,
+        [](sql::builder& out, std::size_t) { out.append("?"); },
+        [&](sql::builder& out) {
+            if (output == bulk_output::keys)
+                out.append(" RETURNING ").identifier(table.name).append(".").identifier(table.columns[table.key_index].name);
+        });
 }
 
 // Consume the statement through SQLITE_DONE. A first RETURNING row alone
@@ -79,17 +43,22 @@ result<void> read_one(statement& stmt, operation_callback<const row_view> read, 
     return decoded;
 }
 
-std::string update_sql(table_metadata table)
+std::string change_sql(table_metadata table, bool update)
 {
-    std::string assignments;
-    for (const auto& column : table.columns) {
-        if (column.primary_key)
-            continue;
-        if (!assignments.empty())
-            assignments += ", ";
-        assignments += quote_identifier(column.name) + " = ?";
+    sql::builder out(80 + table.columns.size() * 24);
+    out.append(update ? "UPDATE main." : "DELETE FROM main.").identifier(table.name);
+    if (update) {
+        bool first = true;
+        for (const auto& column : table.columns) {
+            if (column.primary_key)
+                continue;
+            out.append(first ? " SET " : ", ").identifier(column.name).append(" = ?");
+            first = false;
+        }
     }
-    return "UPDATE " + target(table) + " SET " + assignments + predicate(table);
+    out.append(" WHERE main.").identifier(table.name).append(".").identifier(table.columns[table.key_index].name);
+    out.append(" = ?");
+    return std::move(out).finish();
 }
 
 result<std::int64_t> modify(statement& stmt, operation_callback<statement> write)
@@ -137,7 +106,7 @@ result<statement> prepare_mutation_handle(connection& db, mutation_description q
     if (!db.handle())
         return detail::failure(SQLITE_MISUSE, "prepare", "connection is closed");
     auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
-    auto text = sql::mutation_sql(query, target(query.table), '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG);
+    auto text = sql::mutation_sql(query, "main.", '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG);
     if (!text)
         return std::unexpected(std::move(text.error()));
     return db.prepare(*text);
@@ -176,8 +145,7 @@ result<statement> prepare_bulk_change(connection& db, table_metadata table, crud
 {
     if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
         && table.key_index < table.columns.size()) {
-        return db.prepare(sql::bulk_find(table, target(table), count,
-            [](std::size_t slot) { return "?" + std::to_string(slot); }));
+        return db.prepare(sql::bulk_find(table, "main.", count, '?'));
     }
     if (count != 1 || (kind != crud_operation::update && kind != crud_operation::erase))
         return detail::failure(SQLITE_MISUSE, "prepare", "invalid bulk change");
@@ -261,10 +229,10 @@ result<statement> prepare_crud(connection& db, table_metadata table, crud_operat
 {
     switch (kind) {
     case crud_operation::insert: return db.prepare(insert_sql(table));
-    case crud_operation::find: return db.prepare(select_sql(table) + " WHERE t." + key_name(table) + " = ?");
-    case crud_operation::list: return db.prepare(select_sql(table));
-    case crud_operation::update: return db.prepare(update_sql(table));
-    case crud_operation::erase: return db.prepare("DELETE FROM " + target(table) + predicate(table));
+    case crud_operation::find: return db.prepare(sql::select_record(table, "main.", true, "?"));
+    case crud_operation::list: return db.prepare(sql::select_record(table, "main.", true, {}));
+    case crud_operation::update: return db.prepare(change_sql(table, true));
+    case crud_operation::erase: return db.prepare(change_sql(table, false));
     }
     return detail::failure(SQLITE_MISUSE, "prepare", "unknown CRUD operation");
 }

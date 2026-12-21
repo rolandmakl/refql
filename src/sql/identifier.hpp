@@ -5,19 +5,15 @@
 #include <utility>
 
 #include <refql/metadata.hpp>
+#include "builder.hpp"
 
 namespace refql::sql {
 
 inline std::string quote_identifier(std::string_view name)
 {
-    std::string sql = "\"";
-    for (char c : name) {
-        if (c == '"')
-            sql += '"';
-        sql += c;
-    }
-    sql += '"';
-    return sql;
+    builder sql(name.size() + 2);
+    sql.identifier(name);
+    return std::move(sql).finish();
 }
 
 constexpr std::string_view action_sql(referential_action action)

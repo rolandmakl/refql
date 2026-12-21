@@ -2,79 +2,48 @@
 
 #include "select.hpp"
 #include "../sql/find.hpp"
+#include "../sql/crud.hpp"
 #include "../sql/mutation.hpp"
 #include "state.hpp"
 
 namespace refql::postgres {
 namespace {
 
-using detail::quote_identifier;
-using detail::target;
-
-std::string key_name(table_metadata table)
-{
-    return quote_identifier(table.columns[table.key_index].name);
-}
-
 std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
 {
-    std::string sql = "INSERT INTO " + target(table);
-    std::string names;
-    for (const auto& column : table.columns) {
-        if (column.generated)
-            continue;
-        if (!names.empty())
-            names += ", ";
-        names += quote_identifier(column.name);
-    }
-    if (names.empty()) {
-        sql += " DEFAULT VALUES";
-    } else {
-        sql += " (" + names + ") VALUES ";
-        const auto width = table.columns.size() - table.columns[table.key_index].generated;
-        int slot = 0;
-        for (std::size_t row = 0; row < count; ++row) {
-            if (row)
-                sql += ", ";
-            sql += '(';
-            for (std::size_t i = 0; i < width; ++i) {
-                if (i)
-                    sql += ", ";
-                sql += "$" + std::to_string(++slot);
-            }
-            sql += ')';
-        }
-    }
-    if (output == bulk_output::count)
-        return sql;
-    return sql + " RETURNING " + key_name(table);
-}
-
-std::string update_sql(table_metadata table)
-{
-    std::string sql = "UPDATE " + target(table) + " SET ";
-    int slot = 0;
-    for (const auto& column : table.columns) {
-        if (column.primary_key)
-            continue;
-        if (slot)
-            sql += ", ";
-        sql += quote_identifier(column.name) + " = $" + std::to_string(++slot);
-    }
-    sql += " WHERE " + key_name(table) + " = $" + std::to_string(++slot);
-    return sql;
+    return sql::insert(table, "public.", count,
+        [](sql::builder& out, std::size_t slot) { out.parameter('$', slot); },
+        [&](sql::builder& out) {
+            if (output == bulk_output::keys)
+                out.append(" RETURNING ").identifier(table.columns[table.key_index].name);
+        });
 }
 
 std::string crud_sql(table_metadata table, crud_operation kind)
 {
     switch (kind) {
     case crud_operation::insert: return insert_sql(table);
-    case crud_operation::find: return detail::select_sql(table) + " WHERE t." + key_name(table) + " = $1";
-    case crud_operation::list: return detail::select_sql(table);
-    case crud_operation::update: return update_sql(table);
-    case crud_operation::erase: return "DELETE FROM " + target(table) + " WHERE " + key_name(table) + " = $1";
+    case crud_operation::find: return sql::select_record(table, "public.", false, "$1");
+    case crud_operation::list: return sql::select_record(table, "public.", false, {});
+    case crud_operation::update:
+    case crud_operation::erase: break;
+    default: return {};
     }
-    return {};
+    sql::builder out(80 + 24 * table.columns.size());
+    std::size_t slot = 0;
+    if (kind == crud_operation::update) {
+        out.append("UPDATE public.").identifier(table.name);
+        for (const auto& column : table.columns) {
+            if (column.primary_key)
+                continue;
+            out.append(slot ? ", " : " SET ").identifier(column.name).append(" = ");
+            out.parameter('$', ++slot);
+        }
+    } else {
+        out.append("DELETE FROM public.").identifier(table.name);
+    }
+    out.append(" WHERE ").identifier(table.columns[table.key_index].name).append(" = ").parameter('$', ++slot);
+    return std::move(out).finish();
 }
 
 result<result_buffer> submit(connection& db, table_metadata table, crud_operation kind,
@@ -166,7 +135,7 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 
 result<prepared_statement> prepare_mutation_handle(connection& db, mutation_description query)
 {
-    auto text = sql::mutation_sql(query, target(query.table), '$', 65535, -1, -1);
+    auto text = sql::mutation_sql(query, "public.", '$', 65535, -1, -1);
     if (!text)
         return std::unexpected(std::move(text.error()));
     return db.prepare(*text);
@@ -174,7 +143,7 @@ result<prepared_statement> prepare_mutation_handle(connection& db, mutation_desc
 
 result<std::int64_t> execute_mutation(connection& db, mutation_request<parameter_list> request)
 {
-    auto text = sql::mutation_sql(request.query, target(request.query.table), '$', 65535, -1, -1);
+    auto text = sql::mutation_sql(request.query, "public.", '$', 65535, -1, -1);
     if (!text)
         return std::unexpected(std::move(text.error()));
     parameter_list params;
@@ -209,59 +178,61 @@ result<prepared_statement> prepare_bulk_change(connection& db, table_definition 
     if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
         && table.key_index < table.columns.size() && table.key_index < table.types.size()) {
         const auto type = detail::type_name(table.types[table.key_index]);
-        return db.prepare(sql::bulk_find(table, target(table), count,
-            [type](std::size_t slot) { return "$" + std::to_string(slot) + "::" + std::string(type); }));
+        return db.prepare(sql::bulk_find(table, "public.", count, '$', type));
     }
     if (!count || count > bulk_change_limits(db, table, kind).maximum
         || (kind != crud_operation::update && kind != crud_operation::erase))
         return detail::failure("prepare", "invalid bulk change");
     if (count == 1)
         return prepare_crud(db, table, kind);
-    const auto key = key_name(table);
+    const auto key = table.columns[table.key_index].name;
     if (kind == crud_operation::erase) {
-        auto sql = "DELETE FROM " + target(table) + " WHERE " + key + " IN (";
+        sql::builder out(80 + 8 * count);
+        out.append("DELETE FROM public.").identifier(table.name).append(" WHERE ").identifier(key).append(" IN (");
         for (std::size_t i = 1; i <= count; ++i) {
             if (i > 1)
-                sql += ", ";
-            sql += "$" + std::to_string(i);
+                out.append(", ");
+            out.parameter('$', i);
         }
-        return db.prepare(sql + ")");
+        out.append(")");
+        return db.prepare(std::move(out).finish());
     }
 
-    // VALUES has no target type context. Cast the first tuple and all later
-    // placeholders explicitly, in the non-key-then-key order of record_writer.
-    auto sql = "UPDATE " + target(table) + " AS t SET ";
-    std::string aliases;
+    // VALUES has no target type context. Cast every placeholder explicitly,
+    // in the non-key-then-key order of record_writer.
+    sql::builder out(96 + table.columns.size() * (48 + 18 * count));
+    out.append("UPDATE public.").identifier(table.name).append(" AS t SET ");
+    bool first = true;
     for (const auto& column : table.columns) {
         if (column.primary_key)
             continue;
-        auto name = quote_identifier(column.name);
-        if (!aliases.empty())
-            sql += ", ";
-        sql += name + " = v." + name;
-        aliases += name + ", ";
+        if (!first)
+            out.append(", ");
+        out.identifier(column.name).append(" = v.").identifier(column.name);
+        first = false;
     }
-    sql += " FROM (VALUES ";
+    out.append(" FROM (VALUES ");
     std::size_t slot = 0;
     auto parameter = [&](std::size_t i) {
-        sql += "$" + std::to_string(++slot) + "::";
-        sql += detail::type_name(table.types[i]);
+        out.parameter('$', ++slot).append("::").append(detail::type_name(table.types[i]));
     };
     for (std::size_t row = 0; row < count; ++row) {
-        if (row)
-            sql += ", ";
-        sql += '(';
+        out.append(row ? ", (" : "(");
         for (std::size_t i = 0; i < table.columns.size(); ++i) {
             if (i == table.key_index)
                 continue;
             parameter(i);
-            sql += ", ";
+            out.append(", ");
         }
         parameter(table.key_index);
-        sql += ')';
+        out.append(")");
     }
-    sql += ") AS v(" + aliases + key + ") WHERE t." + key + " = v." + key;
-    return db.prepare(sql);
+    out.append(") AS v(");
+    for (const auto& column : table.columns)
+        if (!column.primary_key)
+            out.identifier(column.name).append(", ");
+    out.identifier(key).append(") WHERE t.").identifier(key).append(" = v.").identifier(key);
+    return db.prepare(std::move(out).finish());
 }
 
 std::size_t preferred_bulk_insert_size(connection&, table_metadata table, bulk_output)

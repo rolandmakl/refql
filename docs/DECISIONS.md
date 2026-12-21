@@ -1195,3 +1195,14 @@ the PostgreSQL drain on early termination. Raw spans and string views
 can escape the callback in C++. The caller must copy anything retained,
 using `refql::own` for a field, tuple or record. The
 [comparison](VIEW_PERFORMANCE.md) shows why borrowing remains opt-in.
+
+## D060 — Shared SQL builder
+
+Accepted for C10. The private [builder](../src/sql/builder.hpp) appends trusted
+syntax, escaped identifiers and generated numbers to one statement-local
+string. Reserving the final string alone left allocations in intermediate
+column and placeholder expressions. Shape estimates allow normal growth
+and never depend on the requested page size. Keep backend-specific
+aggregate checks, ordering, schema qualification and paging in the drivers.
+All user values still travel through bindings. Existing prepared handles
+continue to skip SQL construction on reuse.
