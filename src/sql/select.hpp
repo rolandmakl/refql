@@ -146,7 +146,12 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             ++depth;
             if (op == is_null || op == is_not_null || (op == in && !node.operand_count))
                 continue;
-            if (op != in && (comparison_sql(op).empty() || node.operand_count != 1))
+            if (op == after_order) {
+                if (having || grouped || sources.size() != 1 || query.has_offset
+                    || node.operand_count != query.ordering.size()
+                    || !refql::detail::comparable_order(sources.front().table, query.ordering))
+                    return invalid_query("invalid ordered boundary");
+            } else if (op != in && (comparison_sql(op).empty() || node.operand_count != 1))
                 return invalid_query("invalid comparison");
             if (node.operand_count > max_slots - slot)
                 return overflow();
@@ -174,7 +179,8 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
 // The validated postfix tree ends at its root. Index each subtree's first
 // node so we can traverse left-to-right without recursion or copying SQL.
 inline void append_predicate(builder& sql, std::span<const expression_node> nodes,
-                             std::size_t& slot, char prefix, auto expression)
+                             std::size_t& slot, char prefix, auto expression,
+                             std::span<const sort_term> ordering = {})
 {
     using enum expression_op;
     auto parameter = [&] {
@@ -182,6 +188,22 @@ inline void append_predicate(builder& sql, std::span<const expression_node> node
     };
     auto leaf = [&](const expression_node& node) {
         const auto op = node.operation;
+        if (op == after_order) {
+            sql.append("(");
+            for (std::size_t i = 0; i < ordering.size(); ++i) {
+                if (i)
+                    sql.append(", ");
+                expression(ordering[i].expression());
+            }
+            sql.append(ordering.front().direction == sort_direction::ascending ? ") > (" : ") < (");
+            for (std::size_t i = 0; i < ordering.size(); ++i) {
+                if (i)
+                    sql.append(", ");
+                parameter();
+            }
+            sql.append(")");
+            return;
+        }
         if (op == in && node.operand_count == 0) {
             sql.append("(1 = 0)");
             return;
@@ -306,7 +328,7 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     }
     if (!query.predicate.empty()) {
         sql.append(" WHERE ");
-        append_predicate(sql, query.predicate, slot, prefix, expression);
+        append_predicate(sql, query.predicate, slot, prefix, expression, query.ordering);
     }
     first = true;
     for (auto key : query.grouping) {

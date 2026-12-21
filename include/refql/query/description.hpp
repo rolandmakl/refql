@@ -60,6 +60,7 @@ enum class expression_op
     logical_and,
     logical_or,
     in,
+    after_order, // Strict lexicographic boundary on the entire ORDER BY list.
 };
 
 // Postfix order. Field indexes address persisted columns. Comparison slots
@@ -88,6 +89,25 @@ struct sort_term
     constexpr bool operator==(const sort_term&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
+
+namespace detail {
+
+// The final key makes the ordering unique. A single strict row comparison
+// is equivalent to the expanded predicate only under these conditions.
+constexpr bool comparable_order(table_metadata table, std::span<const sort_term> order)
+{
+    if (order.size() < 2 || order.back().column.field_index != table.key_index)
+        return false;
+    for (auto term : order) {
+        auto [source, field] = term.column;
+        if (source != 0 || field >= table.columns.size() || table.columns[field].nullable
+            || term.aggregate != aggregate_kind::none || term.direction != order.front().direction)
+            return false;
+    }
+    return true;
+}
+
+} // namespace detail
 
 struct select_description
 {

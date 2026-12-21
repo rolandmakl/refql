@@ -14,6 +14,13 @@ struct ticket
     std::optional<std::string> team;
     bool operator==(const ticket&) const = default;
 };
+struct triple
+{
+    int region;
+    std::string label;
+    [[=refql::primary_key{}]] int id;
+    bool operator==(const triple&) const = default;
+};
 struct keyless { int id; };
 
 constexpr auto id = refql::field<^^ticket::id>;
@@ -74,6 +81,15 @@ void run(auto& db)
         CHECK(collected == expected);
     };
 
+    require(refql::create_table<triple>(db));
+    const triple groups[] = {{2, "A", 4}, {1, "B", 3}, {1, "A", 2}, {1, "A", 1}};
+    require(refql::insert_many(db, groups, refql::without_keys));
+    auto three = refql::select<triple>().order_by(refql::field<^^triple::region>.ascending(),
+                                                  refql::field<^^triple::label>.ascending());
+    auto all = three.order_by(refql::field<^^triple::id>.ascending());
+    verify(three.keyset(), all);
+    verify(require(three.dynamic().keyset()), all);
+
     auto base = refql::select<ticket>();
     verify(base.keyset(), base.order_by(id.ascending()));
     verify(require(refql::dynamic_select<ticket>().keyset()), base.order_by(id.ascending()));
@@ -81,6 +97,43 @@ void run(auto& db)
     verify(scoped.keyset(), scoped.order_by(source.column<^^ticket::id>().ascending()));
     auto typed = base.order_by(name.descending(), id.ascending());
     verify(typed.keyset(), typed);
+    auto forward = base.where(id > 1 || name == "A").order_by(name.ascending());
+    auto pages = forward.keyset();
+    auto ordered = forward.order_by(id.ascending());
+    verify(pages, ordered);
+    auto backwards = base.order_by(name.descending(), id.descending());
+    verify(backwards.keyset(), backwards);
+    auto runtime = refql::dynamic_select<ticket>();
+    auto selected_name = require(runtime.resolve("display name"));
+    runtime.where(id.in({1, 2, 3, 5, 6, 8, 9})).order_by(selected_name.ascending());
+    auto boundaries = require(runtime.keyset());
+    verify(boundaries, runtime.order_by(id.ascending()));
+    verify(require(backwards.dynamic().keyset()), backwards);
+
+    // Prior filters, two ordered values (one copy each), then LIMIT.
+    auto sample = pages.after(rows[0]).limit(3);
+    auto nodes = sample.description().predicate;
+    CHECK(nodes.size() == 5 && nodes[3].operation == refql::expression_op::after_order);
+    CHECK(nodes[3].operand_index == 3 && nodes[3].operand_count == 2);
+    auto typed_plan = require(refql::prepare_select(db, sample));
+    auto another = pages.after(rows[5]).limit(4);
+    CHECK(require(typed_plan.execute(another)) == require(refql::execute(db, another)));
+    auto dynamic_sample = boundaries.after(rows[5]);
+    auto runtime_nodes = dynamic_sample.description().predicate;
+    CHECK(runtime_nodes[1].operation == refql::expression_op::after_order);
+    CHECK(runtime_nodes[1].operand_index == 8 && runtime_nodes[1].operand_count == 2);
+    auto dynamic_plan = require(refql::prepare_select(db, dynamic_sample));
+    CHECK(require(dynamic_plan.execute(boundaries.after(rows[4]))) ==
+          require(refql::execute(db, boundaries.after(rows[4]))));
+    auto projected = pages.after(rows[5]).limit(2).project(id);
+    auto stream = require(refql::stream(db, projected));
+    CHECK(require(stream.next()) == 2);
+    require(stream.close());
+
+    auto different_order = require(refql::dynamic_select<ticket>()
+        .where(id.in({1, 2, 3, 5, 6, 8, 9})).order_by(name.descending()).keyset());
+    CHECK(!dynamic_plan.execute(different_order.after(rows[4])));
+
     auto reverse = base.order_by(id.descending());
     verify(reverse.keyset(), reverse);
     auto mixed = base.where(id > 1).order_by(priority.ascending(), team.descending(), name.ascending());

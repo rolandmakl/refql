@@ -36,7 +36,7 @@ CMake discovery from versions actually tested.
 | Foreign-key inner and left joins, including self joins | Yes | Yes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [Keyset pagination](KEYSET.md) | Typed and dynamic single-source orders with a primary key | Same |
-| Ordered NULLs | First ascending, last descending | Same via explicit NULL ordering |
+| Ordered NULLs | First ascending, last descending | Same, with explicit placement on nullable expressions |
 | [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered or single-row execution |
 | [Borrowed views](BORROWED_VIEWS.md) | Checked TEXT and BLOB views from the current statement | Checked binary text and bytea views from the current single-row result |
 | Streaming | Statement stepping | Single-row mode, early close drains results |

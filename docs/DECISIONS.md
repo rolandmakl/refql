@@ -1251,3 +1251,18 @@ compile time and expose only column positions to the backends. Validate
 each full list independently of its physical name. Compatible validation
 allows additional ordinary non-unique indexes. Composite uniqueness,
 custom ordering and expression indexes remain outside the mapping.
+
+## D065 — Composite keyset comparisons
+
+Accepted for C6.1. A strict row comparison can use the entire ordered
+index to seek to a page boundary. Represent the comparison explicitly
+in the common predicate description. Each operand has one slot, with
+typed tuples or owned dynamic values in order. The SQL renderers take
+column identities from the validated order and bind each value once.
+Prepared queries check the order as well as predicate shape.
+
+Use the compact form only for two or more required fields sharing one
+direction. A NULL can make a row comparison unknown and a mixed order
+requires different operators on different fields. Retain the C6 expansion
+in both cases. Index availability affects the plan and never determines
+query semantics. See [measurements](ORDERED_PAGES.md).

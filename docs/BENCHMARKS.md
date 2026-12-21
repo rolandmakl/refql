@@ -43,6 +43,10 @@ for 308 per SQLite storage mode and 339 on PostgreSQL.
 The [C6 comparison](KEYSET.md#deep-page-benchmark) adds three workloads
 under `pagination/` for 311 cases per SQLite mode and 342 on PostgreSQL.
 
+The [ordered page comparison](ORDERED_PAGES.md) adds five workloads
+under `ordered_pages/` covering P5, C11 and C6.1. The suite now contains
+316 cases per SQLite mode and 347 for PostgreSQL.
+
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
 and [complete PostgreSQL results](benchmarks/postgres.md) for all 127

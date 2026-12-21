@@ -462,6 +462,10 @@ Complete for required columns of the root and inner-joined sources. See the [ord
 
 Complete for non-unique, ascending indexes. Both backends create, preview and verify ordered column lists. See the [annotation guide](docs/SCHEMA.md#composite-indexes) and [shared tests](tests/shared/indexes.hpp).
 
+## C6.1 — Composite keyset comparisons
+
+Complete for typed and runtime ordering on both backends. Mixed directions and nullable columns retain the expanded predicate. See the [guide](docs/KEYSET.md#composite-keyset-comparisons), [tests](tests/shared/keyset.hpp) and [P5, C11 and C6.1 measurements](docs/ORDERED_PAGES.md).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -517,3 +521,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C6 — Keyset pagination | Complete |
 | P5 — Index-friendly PostgreSQL ordering | Complete |
 | C11 — Composite indexes | Complete |
+| C6.1 — Composite keyset comparisons | Complete |

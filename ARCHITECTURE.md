@@ -276,7 +276,9 @@ owns a single-source SELECT with a fixed, unique order. Its `after(last)`
 operation adds a strict lexicographic predicate. Each term either moves
 past the corresponding value or matches it and defers to the next term.
 The primary key ends the comparison. Null tests follow the backends'
-shared ordering rules. Both builders use ordinary SELECT descriptions
+shared ordering rules. C6.1 represents a multi-column boundary with
+one `after_order` predicate when all fields are required and ordered
+in the same direction. Both builders use ordinary SELECT descriptions
 and binding, including for projections and prepared queries. See the
 [page contract](docs/KEYSET.md).
 

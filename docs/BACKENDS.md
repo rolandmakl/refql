@@ -237,6 +237,15 @@ starting at `operand_index`. An empty list has both fields zero and evaluates to
 Boolean operators take no slots. Paging values follow predicate operands,
 limit first. SQLite checks the total against the connection's variable limit.
 
+The C6.1 `after_order` predicate compares the ordered fields as a single
+row against `operand_count` consecutive values starting at `operand_index`.
+Get the columns from `select_description::ordering`. They belong to one
+ungrouped source and end with the primary key. Compare strictly greater
+for ascending order and strictly less for descending order. Both builders
+emit this node only for a uniform direction and non-nullable fields.
+Backends can implement the equivalent lexicographic test or reject the
+unsupported operation before execution. The ADL entry points are unchanged.
+
 Dynamic binding visits a variant containing each persisted field's
 underlying value type. The writer must support those types and signed
 64-bit paging values. The dynamic query owns its predicate and ordering

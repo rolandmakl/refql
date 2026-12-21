@@ -70,6 +70,31 @@ if (sort) {
   isolation level that preserve a snapshot if the application needs one.
   For a direct jump to a page number without a known boundary, use `offset`.
 
+## Composite keyset comparisons
+
+For the [indexed player](SCHEMA.md#composite-indexes), a typed query can
+continue after `last_player` using the team and primary key together.
+
+```cpp
+auto pages = refql::select<player>()
+    .order_by(refql::field<^^player::team>.ascending())
+    .keyset().limit(50);
+auto next = pages.after(last_player);
+```
+
+The dynamic builder uses the same boundary. Both backends can compare `(team, id)` to the last record's two values as
+a single row. The ID is the automatic ascending tie breaker. Each value
+is bound once, after any filter operands and before the limit. To page in
+reverse order, order both the team and ID fields descending.
+A descending team with the default ascending ID is a mixed order.
+
+The row comparison applies to orders of at least two fields when
+**all** order terms are non-nullable and have the same direction. A single
+key uses a scalar comparison. Mixed orders and nullable columns retain
+the expanded predicate, including explicit NULL tests. The query works
+without an index. An ordered index covering the same fields can let the
+engine seek directly to the boundary. See the [measurements](ORDERED_PAGES.md).
+
 ## Deep page benchmark
 
 The [pagination workloads](../benchmarks/common/workloads.hpp) verify the

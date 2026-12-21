@@ -23,6 +23,36 @@ int main()
                R"(ON t."id" = wanted.k ORDER BY wanted.pos)")
         return 2;
 
+    const source_description source{table};
+    sort_term order[] = {{{0, 1}, sort_direction::ascending}, {{0, 0}, sort_direction::ascending}};
+    expression_node boundary{expression_op::after_order, {}, 1, 2};
+    select_description query{{&boundary, 1}, order, true, false, {}, {&source, 1}};
+    if (!sql::validate(query, 3, -1, -2) || sql::validate(query, 2, -1, -2))
+        return 4;
+    auto render = [&](char prefix) {
+        sql::builder output(64);
+        std::size_t slot = 0;
+        sql::append_predicate(output, query.predicate, slot, prefix, [&](projection_term term) {
+            sql::append_column(output, query.sources, term.column);
+        }, order);
+        return std::move(output).finish();
+    };
+    if (render('?') != R"((t."x""y", t."id") > (?1, ?2))")
+        return 5;
+    order[0].direction = sort_direction::descending;
+    if (sql::validate(query, 3, -1, -2))
+        return 6;
+    order[1].direction = sort_direction::descending;
+    if (!sql::validate(query, 3, -1, -2) || render('$') != R"((t."x""y", t."id") < ($1, $2))")
+        return 7;
+    cols[1].nullable = true;
+    if (sql::validate(query, 3, -1, -2))
+        return 8;
+    cols[1].nullable = false;
+    boundary.operand_count = 1;
+    if (sql::validate(query, 3, -1, -2))
+        return 9;
+
     const std::size_t assignments[]{1};
     const expression_node predicate[] = {{expression_op::in, {0, 0}, 1, 3}};
     mutation_description edit{table, crud_operation::update, assignments, predicate, false};

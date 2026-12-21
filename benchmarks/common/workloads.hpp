@@ -2,6 +2,7 @@
 
 #include "application.hpp"
 #include "dynamic_results.hpp"
+#include "ordered_pages.hpp"
 #include "prepared.hpp"
 #include "group_sizes.hpp"
 #include "changes.hpp"
@@ -206,6 +207,7 @@ inline int run(int argc, char** argv) try
         dynamic_results(db);
         lookup_fixture::lookups();
         queries(db);
+        ordered_pages(db);
         pagination(db);
         prepared_queries(db);
 #ifdef REFQL_BENCH_PIPELINE

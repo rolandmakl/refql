@@ -11,6 +11,9 @@ namespace refql {
 
 namespace detail {
 
+template<class Query>
+auto dynamic_continuation(const Query& query, const typename Query::entity_type& last);
+
 // The outer variant identifies a source. The inner variant retains the
 // existing field index and owns the unwrapped operand.
 template<class... Sources>
@@ -26,6 +29,9 @@ class dynamic_predicate
                                        decltype(detail::scoped_operands(static_cast<Scope*>(nullptr)))>;
     std::vector<expression_node> nodes_;
     std::vector<operand> operands_;
+
+    template<class Query>
+    friend auto detail::dynamic_continuation(const Query&, const typename Query::entity_type&);
 
     dynamic_predicate() = default;
 

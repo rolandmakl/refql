@@ -76,6 +76,44 @@ consteval bool fixed_continuation()
     return false;
 }
 
+// One operand per sort field, retained in the same order as the SQL row.
+// Scope and order are frozen before this private predicate is constructed.
+template<class Query, std::size_t... I>
+struct ordered_boundary : predicate_tag
+{
+    using owner_type = typename Query::entity_type;
+    using role_type = typename Query::role_type;
+    template<std::size_t N>
+    static constexpr auto index = Query::ordering[N].column.field_index;
+
+    template<std::size_t N>
+    using field = field_expression<entity_descriptor<owner_type>::members[index<N>], role_type>;
+    std::tuple<member_at<owner_type, index<I>>...> values;
+
+    template<class Scope>
+    static consteval bool accepts() { return std::same_as<Scope, typename Query::scope_type>; }
+
+    template<class Scope>
+    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    {
+        nodes.push_back({expression_op::after_order, {}, slot + 1, sizeof...(I)});
+        slot += sizeof...(I);
+    }
+
+    void visit(auto& visitor) const
+    {
+        (visitor(std::type_identity<field<I>>{}, std::get<I>(values)), ...);
+    }
+};
+
+template<class Query, std::size_t... I>
+auto make_boundary(const typename Query::entity_type& last, std::index_sequence<I...>)
+{
+    using entity = entity_descriptor<typename Query::entity_type>;
+    using boundary = ordered_boundary<Query, I...>;
+    return boundary{{}, {last.[:entity::members[boundary::template index<I>]:]...}};
+}
+
 template<class Query, std::size_t Index = 0>
 auto typed_continuation(const typename Query::entity_type& last)
 {
@@ -102,8 +140,25 @@ auto dynamic_continuation(const Query& query, const typename Query::entity_type&
     using role = typename Query::role_type;
     using entity = entity_descriptor<T>;
     using predicate = dynamic_predicate<T, role, typename Query::scope_type>;
+    auto ordering = query_shape(query).ordering;
+    if (comparable_order(entity::metadata, ordering)) {
+        predicate result;
+        result.nodes_.push_back({expression_op::after_order, {}, 1, ordering.size()});
+        result.operands_.reserve(ordering.size());
+        for (auto order : ordering) {
+            template for (constexpr auto member : entity::members) {
+                using field = field_expression<member, role>;
+                if constexpr (!is_optional<typename field::member_type>
+                              && std::copy_constructible<typename field::member_type>) {
+                    if (order.column.field_index == field::index)
+                        result.operands_.emplace_back(std::in_place_index<field::index>, last.[:member:]);
+                }
+            }
+        }
+        return result;
+    }
     std::optional<predicate> tail;
-    for (const auto& order : query_shape(query).ordering | std::views::reverse) {
+    for (const auto& order : ordering | std::views::reverse) {
         template for (constexpr auto member : entity::members) {
             using field = field_expression<member, role>;
             if constexpr (std::copy_constructible<typename field::member_type>) {
@@ -140,10 +195,15 @@ public:
     [[nodiscard]] auto after(this auto self, const typename Query::entity_type& last) requires First
     {
         auto predicate = [&] {
-            if constexpr (fixed_continuation<Query>())
-                return typed_continuation<Query>(last);
-            else
+            if constexpr (fixed_continuation<Query>()) {
+                using entity = entity_descriptor<typename Query::entity_type>;
+                if constexpr (comparable_order(entity::metadata, Query::ordering))
+                    return make_boundary<Query>(last, std::make_index_sequence<Query::ordering.size()>{});
+                else
+                    return typed_continuation<Query>(last);
+            } else {
                 return dynamic_continuation(self.query_, last);
+            }
         }();
         auto next = std::move(self.query_).where(std::move(predicate));
         return keyset_page<decltype(next), false>(std::move(next));
