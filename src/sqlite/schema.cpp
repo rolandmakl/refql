@@ -39,6 +39,13 @@ std::vector<std::string> detail::schema_statements(table_definition table)
         }
     }
     statements.front() += ")";
+    std::size_t ordinal = 0;
+    for (auto index : table.composite_indexes) {
+        auto index_name = "refql_multi_" + std::to_string(name.size()) + "_" + std::string(name)
+                        + "_" + std::to_string(ordinal++);
+        statements.push_back("CREATE INDEX " + detail::quote_identifier(index_name)
+                             + " ON " + table_sql + " " + sql::index_columns(table, index));
+    }
     return statements;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <meta>
 #include <cstdint>
@@ -39,6 +40,22 @@ struct indexed {};
 struct not_null {};
 struct transient {};
 
+// A type-level annotation uses persisted names because the members have
+// not yet been declared. Resolve them once, while building the descriptor.
+struct composite_index
+{
+    const detail::identifier* names;
+    std::size_t size;
+
+    template<std::size_t... N>
+    consteval composite_index(const char (&...fields)[N])
+        : names(std::define_static_array(std::array<detail::identifier, sizeof...(N)>{
+              detail::identifier{fields}...}).data()), size(sizeof...(N))
+    {
+        static_assert(sizeof...(N) >= 2, "refql: a composite index needs at least two columns");
+    }
+};
+
 struct foreign_key
 {
     std::meta::info target;
@@ -75,12 +92,15 @@ consteval auto persisted_members()
     constexpr auto context = std::meta::access_context::unchecked();
     for (auto member : std::meta::members_of(^^T, context)) {
         if (std::meta::is_variable(member) && (has_column_attributes(member)
-            || annotation<transient>(member) || annotation<table>(member)))
+            || annotation<transient>(member) || annotation<table>(member)
+            || !std::meta::annotations_of_with_type(member, ^^composite_index).empty()))
             throw "refql: annotation on a static data member";
     }
 
     std::vector<std::meta::info> members;
     for (auto field : record_descriptor<T>::members) {
+        if (!std::meta::annotations_of_with_type(field, ^^composite_index).empty())
+            throw "refql: composite index belongs on the record type";
         if (annotation<table>(field))
             throw "refql: table annotation belongs on the record type";
         if (annotation<transient>(field)) {
@@ -204,7 +224,31 @@ struct entity_descriptor
         return columns.size();
     }();
 
-    static constexpr table_metadata metadata{table_name, columns, key_index};
+    static constexpr auto composite_indexes = [] consteval {
+        constexpr auto count = std::meta::annotations_of_with_type(^^T, ^^composite_index).size();
+        std::array<index_metadata, count> result{};
+        std::size_t n = 0;
+        for (auto attribute : std::meta::annotations_of_with_type(^^T, ^^composite_index)) {
+            auto index = std::meta::extract<composite_index>(attribute);
+            std::vector<std::size_t> positions;
+            for (auto name : std::span(index.names, index.size)) {
+                auto it = std::ranges::find(columns, std::string_view(name.text), &column_metadata::name);
+                if (it == columns.end())
+                    throw "refql: unknown composite index column";
+                auto position = static_cast<std::size_t>(it - columns.begin());
+                if (std::ranges::contains(positions, position))
+                    throw "refql: repeated composite index column";
+                positions.push_back(position);
+            }
+            for (std::size_t i = 0; i < n; ++i)
+                if (std::ranges::equal(positions, result[i].columns))
+                    throw "refql: duplicate composite index";
+            result[n++].columns = std::define_static_array(positions);
+        }
+        return result;
+    }();
+
+    static constexpr table_metadata metadata{table_name, columns, key_index, composite_indexes};
 
     static constexpr auto names = [] consteval {
         std::array<std::string_view, members.size()> result{};

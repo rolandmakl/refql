@@ -1,6 +1,7 @@
 #include <refql/sqlite/schema.hpp>
 
 #include "identifier.hpp"
+#include "../sql/indexes.hpp"
 #include "rowid.hpp"
 
 namespace refql::sqlite {
@@ -49,23 +50,6 @@ struct column_info
     int pk;
     bool has_default;
     int hidden;
-};
-
-struct index_info
-{
-    std::string name;
-    std::string origin;
-    bool is_unique;
-    bool partial;
-    int width;
-    std::optional<std::string> field;
-    bool descending;
-    std::optional<std::string> collation;
-
-    bool supported() const
-    {
-        return width == 1 && !partial && field && !descending && collation == "BINARY";
-    }
 };
 
 struct foreign_info
@@ -137,29 +121,24 @@ void compare_columns(schema_report& report, std::span<const column_metadata> col
 }
 
 void compare_indexes(schema_report& report, std::span<const column_metadata> columns,
-                     const std::vector<index_info>& indexes, validation_mode mode)
+                     const std::vector<sql::index_column>& indexes, validation_mode mode)
 {
     auto& issues = report.issues;
     for (const auto& index : indexes) {
-        if (!index.supported()) {
-            issues.push_back({issue::unsupported_definition, index.field.value_or(""),
-                              "single ascending BINARY column index", index.name});
+        if (index.pk)
             continue;
-        }
-        if (index.origin == "pk")
-            continue;
-        if (!std::ranges::contains(columns, *index.field, &column_metadata::name)
-            && (index.is_unique || mode == validation_mode::exact))
-            issues.push_back({issue::unexpected_index, *index.field, "absent", index.name});
+        if (!std::ranges::contains(columns, index.column_name, &column_metadata::name)
+            && (index.unique_key || mode == validation_mode::exact))
+            issues.push_back({issue::unexpected_index, index.column_name, "absent", index.name});
     }
 
     for (const auto& field : columns) {
         int unique_count = 0;
         int index_count = 0;
         for (const auto& index : indexes) {
-            if (index.origin == "pk" || index.field != field.name || !index.supported())
+            if (index.pk || index.column_name != field.name)
                 continue;
-            if (index.is_unique)
+            if (index.unique_key)
                 ++unique_count;
             else
                 ++index_count;
@@ -256,18 +235,19 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         return std::unexpected(std::move(fields.error()));
     compare_columns(report, columns, types, *fields, mode);
 
-    auto indexes = inspect<index_info>(db, R"(
-        SELECT i.name, i.origin, i."unique" AS is_unique, i.partial,
-               count(*) AS width, min(x.name) AS field, max(x."desc") AS descending,
-               min(x.coll) AS collation
+    auto indexes = inspect<sql::index_column>(db, R"(
+        SELECT i.name, coalesce(x.name, '') AS column_name, i.origin = 'pk' AS pk,
+               i."unique" AS unique_key, (i.partial = 0 AND x.name IS NOT NULL
+               AND x."desc" = 0 AND x.coll = 'BINARY') AS supported
         FROM pragma_index_list(?, 'main') i JOIN pragma_index_xinfo(i.name, 'main') x
-        WHERE x.key = 1 GROUP BY i.name, i.origin, i."unique", i.partial
+        WHERE x.key = 1 ORDER BY i.name, x.seqno
     )", table);
     if (!indexes)
         return std::unexpected(std::move(indexes.error()));
-    compare_indexes(report, columns, *indexes, mode);
+    auto singles = sql::compare_indexes(report, definition, mode, *indexes);
+    compare_indexes(report, columns, singles, mode);
     // INTEGER PRIMARY KEY DESC has a separate index and cannot generate rowids.
-    if (std::ranges::contains(*indexes, std::string_view{"pk"}, &index_info::origin)) {
+    if (std::ranges::any_of(*indexes, &sql::index_column::pk)) {
         for (const auto& column : columns)
             if (column.generated)
                 report.issues.push_back({issue::primary_key_mismatch, std::string(column.name),

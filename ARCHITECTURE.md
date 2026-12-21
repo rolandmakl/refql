@@ -83,7 +83,10 @@ sequence of persisted members. Table and column names default to C++ identifiers
 `table` and `column` provide stable SQL names. `transient` excludes a field
 before codec selection, binding, decoding and DDL generation. `std::optional`
 determines nullability. `primary_key`, `not_null`, `unique` and `indexed`
-declare single-column constraints and indexes.
+declare single-column constraints and indexes. Repeatable type-level
+`composite_index` annotations resolve ordered persisted names to static
+spans of column positions. Both schema validators group catalog rows by
+physical index and match complete lists before checking single columns.
 
 The [SQLite schema layer](include/refql/sqlite/schema.hpp) derives physical
 type names from the codecs at compile time. It formats quoted identifiers and

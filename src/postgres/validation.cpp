@@ -1,5 +1,6 @@
 #include <refql/postgres/schema.hpp>
 #include "identifier.hpp"
+#include "../sql/indexes.hpp"
 
 namespace refql::postgres {
 namespace {
@@ -19,15 +20,6 @@ struct field
     bool required;
     std::string identity;
     bool unsupported;
-};
-
-struct index_info
-{
-    std::string name;
-    std::string column_name;
-    bool pk;
-    bool unique_key;
-    bool supported;
 };
 
 struct reference
@@ -83,7 +75,7 @@ std::string describe(std::string_view parent, std::string_view target,
 }
 
 void compare(schema_report& report, table_definition table, validation_mode mode,
-             const std::vector<field>& fields, const std::vector<index_info>& indexes,
+             const std::vector<field>& fields, const std::vector<sql::index_column>& indexes,
              const std::vector<reference>& refs)
 {
     auto& issues = report.issues;
@@ -99,9 +91,7 @@ void compare(schema_report& report, table_definition table, validation_mode mode
                               "default, generated expression, modifier or nondefault collation"});
     }
     for (const auto& idx : indexes) {
-        if (!idx.supported)
-            issues.push_back({issue::unsupported_definition, idx.column_name, "simple btree index", idx.name});
-        else if (!known(idx.column_name) && (exact || idx.unique_key))
+        if (!known(idx.column_name) && (exact || idx.unique_key))
             issues.push_back({issue::unexpected_index, idx.column_name, "absent", idx.name});
     }
     for (const auto& fk : refs) {
@@ -133,7 +123,7 @@ void compare(schema_report& report, table_definition table, validation_mode mode
 
         int pk = 0, unique = 0, plain = 0;
         for (const auto& idx : indexes)
-            if (idx.supported && idx.column_name == name)
+            if (idx.column_name == name)
                 ++(idx.pk ? pk : idx.unique_key ? unique : plain);
         auto check = [&](issue kind, bool expected, int actual) {
             if (expected != actual)
@@ -189,18 +179,19 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
     if (!fields)
         return std::unexpected(std::move(fields.error()));
 
-    auto indexes = inspect<index_info>(db, params, R"(
+    auto indexes = inspect<sql::index_column>(db, params, R"(
         SELECT idx.relname::text AS name, coalesce(a.attname::text, '') AS column_name,
                i.indisprimary AS pk, i.indisunique AS unique_key,
-               (i.indisvalid AND i.indimmediate AND i.indnatts = 1 AND i.indpred IS NULL
-                AND i.indexprs IS NULL AND NOT i.indnullsnotdistinct AND i.indoption[0] = 0
-                AND m.amname = 'btree' AND op.opcdefault AND i.indcollation[0] = a.attcollation) AS supported
+               (i.indisvalid AND i.indimmediate AND i.indnatts = i.indnkeyatts AND i.indpred IS NULL
+                AND i.indexprs IS NULL AND NOT i.indnullsnotdistinct AND i.indoption[k.pos] = 0
+                AND m.amname = 'btree' AND op.opcdefault AND i.indcollation[k.pos] = a.attcollation) AS supported
         FROM tab JOIN pg_catalog.pg_index i ON i.indrelid = tab.oid
         JOIN pg_catalog.pg_class idx ON idx.oid = i.indexrelid
         JOIN pg_catalog.pg_am m ON m.oid = idx.relam
-        JOIN pg_catalog.pg_opclass op ON op.oid = i.indclass[0]
-        LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = i.indkey[0]
-        ORDER BY idx.relname)");
+        CROSS JOIN LATERAL pg_catalog.generate_series(0, i.indnkeyatts - 1) k(pos)
+        JOIN pg_catalog.pg_opclass op ON op.oid = i.indclass[k.pos]
+        LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = i.indkey[k.pos]
+        ORDER BY idx.relname, k.pos)");
     if (!indexes)
         return std::unexpected(std::move(indexes.error()));
 
@@ -220,7 +211,8 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         WHERE c.contype = 'f' ORDER BY c.conname)");
     if (!refs)
         return std::unexpected(std::move(refs.error()));
-    compare(report, table, mode, *fields, *indexes, *refs);
+    auto singles = sql::compare_indexes(report, table, mode, *indexes);
+    compare(report, table, mode, *fields, singles, *refs);
     return report;
 }
 

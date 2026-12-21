@@ -7,6 +7,11 @@ if(status EQUAL 0)
     message(FATAL_ERROR "Invalid schemas compiled successfully")
 endif()
 foreach(reason IN ITEMS
+        "a composite index needs at least two columns"
+        "unknown composite index column"
+        "repeated composite index column"
+        "duplicate composite index"
+        "composite index belongs on the record type"
         "incompatible foreign key types"
         "foreign key target must be primary or unique"
         "foreign key target is transient"

@@ -33,6 +33,8 @@ std::vector<std::string> detail::schema_statements(table_definition table)
         if (column.indexed)
             statements.push_back("CREATE INDEX ON " + name + " (" + quoted + ")");
     }
+    for (auto index : table.composite_indexes)
+        statements.push_back("CREATE INDEX ON " + name + " " + refql::sql::index_columns(table, index));
     statements.insert(statements.begin(), sql + ")");
     return statements;
 }

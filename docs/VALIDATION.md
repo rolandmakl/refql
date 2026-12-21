@@ -56,7 +56,7 @@ A simple unique index satisfies a single-column UNIQUE declaration.
 |---|---|---|
 | Declared type | Same spelling after uppercasing | Same SQLite affinity for non-key columns, exact spelling for primary keys |
 | Extra columns | Report all | Allow nullable non-key columns |
-| Extra simple non-unique indexes | Report all | Allow |
+| Extra supported non-unique indexes, including composite indexes | Report all | Allow |
 | Required columns, nullability, primary keys, uniqueness, declared indexes | Must match | Must match |
 | Foreign-key columns, explicit targets and actions | Must match | Must match |
 
@@ -71,8 +71,9 @@ columns. The codec checks on actual database values still apply.
 
 Both modes report unsupported definitions for views, virtual tables, STRICT
 and WITHOUT ROWID tables, hidden or generated columns, defaults on mapped
-columns, composite or repeated foreign keys on one column, and indexes other
-than simple ascending BINARY column indexes. If a relationship is expected or
+columns, composite or repeated foreign keys on one column, composite unique constraints, and indexes other
+than ascending BINARY column indexes. [Composite indexes](SCHEMA.md#composite-indexes)
+must have the declared columns in order in both validation modes. If a relationship is expected or
 declared, disabled enforcement on the connection is also an issue.
 
 ## Scope of verification

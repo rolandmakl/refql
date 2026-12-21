@@ -20,7 +20,7 @@ All I/O is explicit and synchronous.
 
 Use `[[=refql::table{"books"}]]` on a type and `[[=refql::column{"title"}]]`
 on a member to override names. Member policies include `primary_key`,
-`indexed`, `unique`, `not_null`, `foreign_key` and `transient`.
+`indexed`, [`composite_index`](SCHEMA.md#composite-indexes), `unique`, `not_null`, `foreign_key` and `transient`.
 Use `std::optional<T>` for nullable members. Schema operations come from
 `<refql/schema.hpp>`. Driver-specific operations are found through the
 backend header. See [mapping](MAPPING.md), [schema](SCHEMA.md),

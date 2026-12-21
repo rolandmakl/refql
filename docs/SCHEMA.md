@@ -64,6 +64,7 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | `primary_key{.generated = true}` | M5 opt-in for a generated `std::int64_t` key. |
 | `unique{}` | Add a single-column UNIQUE constraint. SQLite permits multiple NULLs. |
 | `indexed{}` | Generate a separate non-unique index on this column. |
+| `composite_index{"team", "id"}` | Declare an ordered, non-unique multi-column index on the record type. |
 | `foreign_key{^^user::id}` | Reference a persisted primary or unique member. |
 | `not_null{}` | Assert the default for a non-optional value. A conflict with `std::optional` is an error. |
 | `transient{}` | Skip the member for DDL, codec checks, binding and decoding. Its default initializer runs when reading a record. |
@@ -81,13 +82,43 @@ values.
 Names are nonempty literal identifiers without embedded NULs. Embedded double
 quotes are doubled. A dot is part of the name. SQLite column names must be
 distinct under ASCII case folding. Result matching still uses the **exact**
-persisted spelling. Generated index names use `refql_<table byte length>_<table>_<column>`.
+persisted spelling. Generated single-column index names use `refql_<table byte length>_<table>_<column>`.
 The length distinguishes pairs that would otherwise collide on underscores.
 
-Duplicate annotations, misplaced table or field annotations, multiple keys,
+Duplicate declarations of the same index, repeated single-use annotations, misplaced table or field annotations, multiple keys,
 optional keys, redundant indexes on keys or unique columns, and conflicting
 transient attributes fail at compile time. A record must have at least one
 persisted field. All [M3 structural requirements](MAPPING.md) still apply.
+
+## Composite indexes
+
+```cpp
+struct [[=refql::composite_index{"team", "id"},
+         =refql::composite_index{"team", "display name", "id"}]] player
+{
+    [[=refql::primary_key{}]] int id;
+    int team;
+    [[=refql::column{"display name"}]] std::string name;
+};
+```
+
+Specify **persisted names** in index order. At the point of the type
+annotation the members are still undeclared. During constant evaluation
+refql resolves each name to its persisted member position and rejects
+unknown or transient fields, repeated columns, duplicate lists and lists
+shorter than two columns. A primary key can participate as a tie breaker.
+PostgreSQL's supported build accepts up to 32 columns in an index.
+
+Both backends create ordinary ascending, non-unique indexes. SQLite uses
+`refql_multi_<table byte length>_<table>_<ordinal>` and PostgreSQL assigns
+its own names. Validation compares every column in order, ignoring the
+physical name. A composite index does not satisfy an `indexed{}` declaration
+on its first column. Both declarations create separate indexes and each
+adds work on writes. Create only those the workload needs.
+
+For [keyset pagination](KEYSET.md), include the final primary key in the
+index. An index on `(team, id)` supports pages ordered by team then ID.
+Validate the schema of existing tables and apply any DDL explicitly.
 
 ## Foreign keys
 

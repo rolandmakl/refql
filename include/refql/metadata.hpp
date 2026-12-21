@@ -35,11 +35,17 @@ struct column_metadata
     std::optional<reference_metadata> reference;
 };
 
+struct index_metadata
+{
+    std::span<const std::size_t> columns; // Ordered persisted column positions.
+};
+
 struct table_metadata
 {
     std::string_view name;
     std::span<const column_metadata> columns;
     std::size_t key_index; // columns.size() for a keyless table
+    std::span<const index_metadata> composite_indexes{};
 };
 
 } // namespace refql

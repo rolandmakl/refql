@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "../schema/relations.hpp"
+#include "../shared/indexes.hpp"
 
 using namespace fixtures;
 using test::require;
@@ -9,6 +10,7 @@ int main()
 {
     auto db = test::open();
     auto tx = require(db.begin_transaction());
+    index_tests::run(db, refql::postgres::schema_sql<index_tests::indexed_entry>());
     CHECK(require(refql::validate_table<group>(db)).issues.front().kind == issue::missing_table);
     require(refql::create_table<group>(db));
     require(refql::create_table<membership>(db));

@@ -110,3 +110,22 @@ void invalid_generation()
 {
     (void)refql::sqlite::schema_sql<generated_string>();
 }
+
+struct [[=refql::composite_index{"a"}]] short_index { int a; };
+struct [[=refql::composite_index{"a", "b"}]] missing_field {
+    int a;
+    [[=refql::transient{}]] int b;
+};
+struct [[=refql::composite_index{"a", "a"}]] duplicate_field { int a; };
+struct [[=refql::composite_index{"a", "b"}, =refql::composite_index{"a", "b"}]]
+    duplicate_index { int a, b; };
+struct misplaced_index { [[=refql::composite_index{"a", "b"}]] int a; int b; };
+
+void invalid_indexes()
+{
+    using refql::sqlite::schema_sql;
+    (void)schema_sql<missing_field>();
+    (void)schema_sql<duplicate_field>();
+    (void)schema_sql<duplicate_index>();
+    (void)schema_sql<misplaced_index>();
+}

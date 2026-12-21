@@ -1241,3 +1241,13 @@ NULL placement clause can force a separate sort on a required indexed
 column. As with primary keys, this relies on the mapped schema matching
 the database. Optional fields, left-joined columns and aggregates keep
 explicit NULL placement.
+
+## D064 — Composite indexes
+
+Accepted for C11. Declare an index on the record using persisted column
+names in order. At that location the fields cannot yet be reflected by
+member name. Resolve each name against the final persisted descriptor at
+compile time and expose only column positions to the backends. Validate
+each full list independently of its physical name. Compatible validation
+allows additional ordinary non-unique indexes. Composite uniqueness,
+custom ordering and expression indexes remain outside the mapping.

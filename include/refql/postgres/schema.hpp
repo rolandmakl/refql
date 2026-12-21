@@ -17,6 +17,9 @@ consteval auto types_for()
     static_assert(std::ranges::all_of(descriptor::columns, [](const auto& c) {
         return !c.reference || (c.reference->table.size() <= 63 && c.reference->column.size() <= 63);
     }), "refql: PostgreSQL foreign key identifiers exceed 63 bytes");
+    static_assert(std::ranges::all_of(descriptor::composite_indexes, [](auto index) {
+        return index.columns.size() <= 32;
+    }), "refql: PostgreSQL supports at most 32 index columns");
     std::array<data_type, descriptor::members.size()> types{};
     std::size_t index = 0;
     template for (constexpr auto field : descriptor::members) {

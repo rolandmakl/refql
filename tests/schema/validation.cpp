@@ -1,5 +1,6 @@
 #include "relations.hpp"
 #include "../sqlite/check.hpp"
+#include "../shared/indexes.hpp"
 
 using namespace fixtures;
 using namespace refql::sqlite;
@@ -100,7 +101,7 @@ void inspect_unsupported()
     require(db.execute("CREATE INDEX insensitive ON item(name COLLATE NOCASE)"));
     auto report = require(validate_table<item>(db, validation_mode::compatible));
     CHECK(has(report, issue::unsupported_definition, "hidden"));
-    for (auto index : {"filtered", "expression", "compound", "insensitive"})
+    for (auto index : {"filtered", "expression", "insensitive"})
         CHECK(std::ranges::contains(report.issues, index, &schema_issue::actual));
 }
 
@@ -161,6 +162,8 @@ void inspect_schema()
 
 int main()
 {
+    auto db = require(connection::open(":memory:"));
+    index_tests::run(db, schema_sql<index_tests::indexed_entry>());
     inspect_existing();
     inspect_drift();
     inspect_compatibility();
