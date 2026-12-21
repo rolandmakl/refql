@@ -195,6 +195,11 @@ The backend returns one match or miss per input in order. Both SQL
 implementations join the input positions to the table so database key
 equality decides matches. The common layer materializes owning optionals.
 
+For a one-shot lookup, update or erase fitting a single group, PostgreSQL
+provides a [direct execution handle](docs/BACKENDS.md#bulk-inserts-and-raw-decoding)
+through ADL. The same writers and readers run over one parameterized command.
+Explicit plans and multi-group operations still prepare statements.
+
 [Filtered updates and erases](docs/MUTATIONS.md) share the SELECT predicate
 builders and binding visitor. The common layer passes assignment indices
 and predicate nodes through ADL. Each backend chooses statement execution

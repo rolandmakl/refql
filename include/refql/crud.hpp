@@ -666,25 +666,29 @@ public:
     }
 };
 
-template<crud_entity T, crud_operation Kind, change_policy Policy>
-auto prepare_key_groups(auto& db, std::size_t count, const Policy& options)
+template<crud_operation Kind, change_policy Policy>
+result<std::size_t> key_group_width(std::size_t count, change_limits limits, const Policy& options)
 {
-    auto table = describe_table(db, std::type_identity<T>{});
-    using handle = typename decltype(prepare_bulk_change(db, table, Kind, count))::value_type;
-    using output = result<prepared_key_groups<T, Kind, handle>>;
     if (!count)
-        return output(change_error<Kind>("expected a positive count"));
-    const auto limits = bulk_change_limits(db, table, Kind);
+        return change_error<Kind>("expected a positive count");
     std::size_t requested = 128;
     if constexpr (std::same_as<Policy, batch_size>)
         requested = options.rows.value_or(limits.preferred);
     else if constexpr (!std::same_as<Policy, default_bulk>)
         requested = options.template get<batch_size>().rows.value_or(limits.preferred);
     if (!requested)
-        return output(change_error<Kind>("batch size must be positive"));
+        return change_error<Kind>("batch size must be positive");
     const auto width = std::min({count, requested, limits.maximum});
     if (!width)
-        return output(change_error<Kind>("no row fits the backend parameter limit"));
+        return change_error<Kind>("no row fits the backend parameter limit");
+    return width;
+}
+
+template<crud_entity T, crud_operation Kind>
+auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t width)
+{
+    using handle = typename decltype(prepare_bulk_change(db, table, Kind, count))::value_type;
+    using output = result<prepared_key_groups<T, Kind, handle>>;
     auto full = prepare_bulk_change(db, table, Kind, width);
     if (!full)
         return output(std::unexpected(std::move(full.error())));
@@ -696,6 +700,35 @@ auto prepare_key_groups(auto& db, std::size_t count, const Policy& options)
         tail.emplace(std::move(*stmt));
     }
     return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
+}
+
+template<crud_entity T, crud_operation Kind, change_policy Policy>
+auto prepare_key_groups(auto& db, std::size_t count, const Policy& options)
+{
+    auto table = describe_table(db, std::type_identity<T>{});
+    return key_group_width<Kind>(count, bulk_change_limits(db, table, Kind), options)
+        .and_then([&](std::size_t width) { return prepare_groups<T, Kind>(db, table, count, width); });
+}
+
+// A single-use backend handle can skip named statement setup. Keep preparation
+// for multiple groups so all statement shapes are checked before the first write.
+template<crud_entity T, crud_operation Kind, change_policy Policy>
+auto run_key_groups(auto& db, std::size_t count, const Policy& options, auto run)
+{
+    auto table = describe_table(db, std::type_identity<T>{});
+    return key_group_width<Kind>(count, bulk_change_limits(db, table, Kind), options)
+        .and_then([&](std::size_t width) {
+            if constexpr (requires { direct_bulk_change(db, table, Kind, count); }) {
+                if (width == count) {
+                    auto handle = direct_bulk_change(db, table, Kind, count);
+                    prepared_key_groups<T, Kind, decltype(handle)> group(
+                        std::move(handle), {}, table, count, count);
+                    return run(group);
+                }
+            }
+            auto plan = prepare_groups<T, Kind>(db, table, count, width);
+            return plan.and_then(run);
+        });
 }
 
 template<crud_entity T, class Plan, class R>
@@ -856,10 +889,8 @@ template<crud_entity T, class DB, std::ranges::contiguous_range R,
 {
     if (std::ranges::empty(keys))
         return std::vector<std::optional<T>>{};
-    auto plan = prepare_find_many<T>(db, std::ranges::size(keys), options);
-    if (!plan)
-        return std::unexpected(std::move(plan.error()));
-    return detail::execute_keys<T>(*plan, keys);
+    return detail::run_key_groups<T, crud_operation::find>(db, std::ranges::size(keys), options,
+        [&](auto& plan) { return detail::execute_keys<T>(plan, keys); });
 }
 
 /// Materialize all records in unspecified order. Use an ordered SELECT for stable pagination.
@@ -907,10 +938,8 @@ template<class DB, std::ranges::contiguous_range R, detail::change_policy Policy
     using T = std::ranges::range_value_t<R>;
     if (std::ranges::empty(objects))
         return 0;
-    auto plan = prepare_update_many<T>(db, std::ranges::size(objects), options);
-    if (!plan)
-        return std::unexpected(std::move(plan.error()));
-    return plan->execute(std::span<const T>(objects));
+    return detail::run_key_groups<T, crud_operation::update>(db, std::ranges::size(objects), options,
+        [&](auto& plan) { return plan.execute(std::span<const T>(objects)); });
 }
 
 template<detail::change_entity T, class DB, std::ranges::contiguous_range R,
@@ -920,10 +949,8 @@ template<detail::change_entity T, class DB, std::ranges::contiguous_range R,
 {
     if (std::ranges::empty(keys))
         return 0;
-    auto plan = prepare_erase_many<T>(db, std::ranges::size(keys), options);
-    if (!plan)
-        return std::unexpected(std::move(plan.error()));
-    return detail::execute_keys<T>(*plan, keys);
+    return detail::run_key_groups<T, crud_operation::erase>(db, std::ranges::size(keys), options,
+        [&](auto& plan) { return detail::execute_keys<T>(plan, keys); });
 }
 
 // These factories prepare immediately. The move-only result owns its

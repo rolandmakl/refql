@@ -144,6 +144,14 @@ The common writer numbers slots consecutively for each group. Each update
 binds non-key columns in persisted order followed by the key. An erase
 binds just keys.
 
+For a nonempty one-shot call fitting one group, an optional ADL
+`direct_bulk_change(db, definition, kind, count)` can return a synchronous
+handle. It borrows the connection and metadata and accepts the same
+`execute_bulk_find`, `execute_update` and `execute_erase` callbacks as
+a prepared handle. PostgreSQL uses this to send one parameterized request.
+Without the hook, for multiple groups, and for explicit preparation,
+the common layer uses `prepare_bulk_change`.
+
 [Bulk lookups](CRUD.md#bulk-lookups) use the same capacity and preparation
 hooks with `crud_operation::find`. ADL selects `execute_bulk_find` on
 the returned handle. Invoke the `bulk_find_request` writer once per group

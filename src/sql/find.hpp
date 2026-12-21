@@ -32,7 +32,7 @@ inline std::string bulk_find(table_metadata table, std::string_view schema, std:
 }
 
 template<class Writer, class Reader>
-result<void> read_matches(auto& handle, bulk_find_request<Writer, Reader> request)
+result<void> with_matches(bulk_find_request<Writer, Reader> request, auto consume)
 {
     auto read = [&](const Reader& row) -> result<void> {
         // The selected primary key is required on every actual match.
@@ -42,7 +42,13 @@ result<void> read_matches(auto& handle, bulk_find_request<Writer, Reader> reques
         const lookup_row<Reader> match{*missing ? nullptr : &row};
         return request.read(match);
     };
-    return execute_select(handle, {{}, request.write, read});
+    return consume(read);
+}
+
+template<class Writer, class Reader>
+result<void> read_matches(auto& handle, bulk_find_request<Writer, Reader> request)
+{
+    return with_matches(request, [&](auto& read) { return execute_select(handle, {{}, request.write, read}); });
 }
 
 } // namespace refql::sql

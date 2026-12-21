@@ -446,6 +446,10 @@ Complete on SQLite and PostgreSQL. Other pending optimizations remain deferred.
 
 Complete for SELECT, predicates, aggregates, CRUD and grouped writes on both backends. See the [builder](src/sql/builder.hpp) and [rendering tests](tests/query/sql_builder.cpp).
 
+## B11 — Direct PostgreSQL bulk execution
+
+Complete for one-shot lookups, updates and erases fitting one group. [Driver](src/postgres/crud.cpp) and [dispatch tests](tests/postgres/changes.cpp).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -497,3 +501,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B9 — Filtered updates and erases | Complete ([guide](docs/MUTATIONS.md)) |
 | C8 — Borrowed projections | Complete ([guide](docs/BORROWED_VIEWS.md), [measurements](docs/VIEW_PERFORMANCE.md)) |
 | C10 — Shared SQL builder | Complete |
+| B11 — Direct PostgreSQL bulk execution | Complete |

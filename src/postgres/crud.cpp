@@ -172,19 +172,23 @@ change_limits bulk_change_limits(connection&, table_metadata table, crud_operati
     return {65535 / columns, std::clamp<std::size_t>(4096 / columns, 1, 512)};
 }
 
-result<prepared_statement> prepare_bulk_change(connection& db, table_definition table, crud_operation kind,
-                                                std::size_t count)
+namespace {
+
+result<std::string> change_statement(connection& db, table_definition table, crud_operation kind,
+                                     std::size_t count)
 {
-    if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
-        && table.key_index < table.columns.size() && table.key_index < table.types.size()) {
+    if (table.key_index >= table.columns.size() || table.types.size() != table.columns.size())
+        return detail::failure("prepare", "invalid bulk table definition");
+    if (!count || count > bulk_change_limits(db, table, kind).maximum)
+        return detail::failure("prepare", "invalid bulk count");
+    if (kind == crud_operation::find) {
         const auto type = detail::type_name(table.types[table.key_index]);
-        return db.prepare(sql::bulk_find(table, "public.", count, '$', type));
+        return sql::bulk_find(table, "public.", count, '$', type);
     }
-    if (!count || count > bulk_change_limits(db, table, kind).maximum
-        || (kind != crud_operation::update && kind != crud_operation::erase))
+    if (kind != crud_operation::update && kind != crud_operation::erase)
         return detail::failure("prepare", "invalid bulk change");
     if (count == 1)
-        return prepare_crud(db, table, kind);
+        return crud_sql(table, kind);
     const auto key = table.columns[table.key_index].name;
     if (kind == crud_operation::erase) {
         sql::builder out(80 + 8 * count);
@@ -195,7 +199,7 @@ result<prepared_statement> prepare_bulk_change(connection& db, table_definition 
             out.parameter('$', i);
         }
         out.append(")");
-        return db.prepare(std::move(out).finish());
+        return std::move(out).finish();
     }
 
     // VALUES has no target type context. Cast every placeholder explicitly,
@@ -232,7 +236,49 @@ result<prepared_statement> prepare_bulk_change(connection& db, table_definition 
         if (!column.primary_key)
             out.identifier(column.name).append(", ");
     out.identifier(key).append(") WHERE t.").identifier(key).append(" = v.").identifier(key);
-    return db.prepare(std::move(out).finish());
+    return std::move(out).finish();
+}
+
+result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
+                                   operation_callback<parameter_list> write)
+{
+    auto statement = change_statement(group.db, group.table, kind, group.count);
+    if (!statement)
+        return std::unexpected(std::move(statement.error()));
+    const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : 1);
+    parameter_list params;
+    params.reserve(slots);
+    if (auto status = write(params); !status)
+        return std::unexpected(std::move(status.error()));
+    if (params.size() != slots)
+        return detail::failure("bind", "wrong bulk parameter count");
+    return group.db.execute(*statement, params);
+}
+
+} // namespace
+
+result<prepared_statement> prepare_bulk_change(connection& db, table_definition table, crud_operation kind,
+                                                std::size_t count)
+{
+    return change_statement(db, table, kind, count).and_then([&](const auto& text) { return db.prepare(text); });
+}
+
+result<void> execute_bulk_find(direct_key_group& group, bulk_find_request<parameter_list, row_view> request)
+{
+    auto rows = submit_group(group, crud_operation::find, request.write);
+    if (!rows)
+        return std::unexpected(std::move(rows.error()));
+    return sql::with_matches(request, [&](auto& read) { return detail::read_all(*rows, read); });
+}
+
+result<std::int64_t> execute_update(direct_key_group& group, update_request<parameter_list> request)
+{
+    return submit_group(group, crud_operation::update, request.write).and_then(&result_buffer::affected_rows);
+}
+
+result<std::int64_t> execute_erase(direct_key_group& group, erase_request<parameter_list> request)
+{
+    return submit_group(group, crud_operation::erase, request.write_key).and_then(&result_buffer::affected_rows);
 }
 
 std::size_t preferred_bulk_insert_size(connection&, table_metadata table, bulk_output)

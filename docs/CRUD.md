@@ -266,6 +266,11 @@ PostgreSQL. `batch_size{n}` sets a positive maximum. The backend parameter
 limit also applies, with one parameter per key. A plan prepares at most
 two statements, one for full groups and one for any remainder.
 
+PostgreSQL sends a one-shot lookup, update or erase fitting one group
+as a single parameterized command. The same SQL and input checks apply.
+Explicit plans retain their named statements. Calls spanning multiple
+groups still prepare the full group and any shorter tail up front.
+
 Groups run in sequence without an implicit transaction. When all groups
 must share a snapshot, choose a transaction and isolation level that
 provide one. See the [lookup measurements](LOOKUP_AND_MUTATION_PERFORMANCE.md).

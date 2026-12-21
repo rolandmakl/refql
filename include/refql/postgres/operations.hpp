@@ -71,6 +71,24 @@ public:
 [[nodiscard]] result<prepared_statement> prepare_mutation_handle(connection&, mutation_description);
 [[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<parameter_list>);
 [[nodiscard]] result<std::int64_t> execute_mutation(prepared_statement&, mutation_request<parameter_list>);
+// A synchronous one-shot operation borrows the connection and metadata.
+struct direct_key_group
+{
+    connection& db;
+    table_definition table;
+    std::size_t count;
+};
+
+[[nodiscard]] inline direct_key_group direct_bulk_change(connection& db, table_definition table,
+                                                         crud_operation, std::size_t count)
+{
+    return {db, table, count};
+}
+
+[[nodiscard]] result<void> execute_bulk_find(direct_key_group&, bulk_find_request<parameter_list, row_view>);
+[[nodiscard]] result<std::int64_t> execute_update(direct_key_group&, update_request<parameter_list>);
+[[nodiscard]] result<std::int64_t> execute_erase(direct_key_group&, erase_request<parameter_list>);
+
 [[nodiscard]] result<void> execute_bulk_find(prepared_statement&, bulk_find_request<parameter_list, row_view>);
 [[nodiscard]] change_limits bulk_change_limits(connection&, table_metadata, crud_operation);
 [[nodiscard]] result<prepared_statement> prepare_bulk_change(connection&, table_definition, crud_operation, std::size_t);

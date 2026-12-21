@@ -1206,3 +1206,15 @@ and never depend on the requested page size. Keep backend-specific
 aggregate checks, ordering, schema qualification and paging in the drivers.
 All user values still travel through bindings. Existing prepared handles
 continue to skip SQL construction on reuse.
+
+## D061 — Direct PostgreSQL bulk execution
+
+Accepted for B11. For one statement, named preparation, description and close
+incur extra PostgreSQL round trips. An optional ADL hook creates a
+synchronous handle for a single group. It reuses the same statement
+renderer, checked input writer, duplicate checks, lookup ordering and
+affected counts as the prepared path. libpq sends typed binary parameters
+with the SQL. Explicitly prepared plans and calls spanning multiple groups
+still prepare every shape before execution. This preserves reuse and avoids
+a late preparation error after earlier groups have committed. No additional
+transactions, automatic retries or changes to group sizing are involved.
