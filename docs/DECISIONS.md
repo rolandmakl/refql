@@ -1138,3 +1138,36 @@ For each consequential future decision, append an entry containing ID, date if k
 ## Initial Codex handoff
 
 Read `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `ROADMAP.md` and this file. Continue from the baseline above rather than repeating the entire design discussion. Start M0 with a compiler feature probe and reproducible minimal build. Explain the unfamiliar language mechanisms as they are introduced. Do not implement the entire ORM in one pass.
+
+## D057 — Ordered bulk lookups
+
+Accepted for B8. [`find_many`](CRUD.md#bulk-lookups) is the bulk equivalent
+of repeated `find`. A vector of owning optionals preserves misses and
+duplicates, including across statement boundaries. A plain IN predicate
+loses those distinctions. Reconstructing the order with a client hash
+table would also require C++ equality and hashing to agree with database
+collations. Both SQL backends left join indexed input positions to the
+target, order by position and use the required key to detect a miss.
+
+Reuse D054's fixed-count group planner with one binding per key and a
+separate ADL read callback. Accept the cost of ordering and decoding
+duplicates for predictable semantics. A caller needing a shared snapshot
+across groups chooses the transaction isolation. See the
+[lookup comparison](LOOKUP_AND_MUTATION_PERFORMANCE.md).
+
+## D058 — Explicit scope for single-table mutations
+
+Accepted for B9. [UPDATE and DELETE builders](MUTATIONS.md) share SELECT
+predicate semantics, runtime resolution and the binding visitor. A distinct
+builder limits the available operations to single-table changes. Requiring
+either a predicate or `all_rows()` catches accidentally omitted optional
+filters. Failed dynamic assignments invalidate the builder to avoid partial
+writes. This guard cannot detect a tautology.
+
+A typed chain encodes ordered target indices in its type. Dynamic changes
+keep checked indices alongside owned member values, retaining optional
+types for NULL binding. Bind assignments before predicate operands.
+Prepared operations compare target order and predicate shape before
+dispatch through ADL. One statement yields one direct count. Existing
+key-based CRUD and per-key bulk changes retain their transaction and
+duplicate handling rules.

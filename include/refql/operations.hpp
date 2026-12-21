@@ -101,6 +101,21 @@ struct bulk_insert_request
     operation_callback<const Reader> read_key;
 };
 
+// One callback per requested key, in input order. A null match is a miss.
+template<class Reader>
+struct lookup_row
+{
+    const Reader* match;
+};
+
+template<class Writer, class Reader>
+struct bulk_find_request
+{
+    table_metadata table;
+    operation_callback<Writer> write;
+    operation_callback<const lookup_row<Reader>> read;
+};
+
 template<class Writer, class Reader>
 struct find_request
 {
@@ -138,6 +153,23 @@ struct list_request
     table_metadata table;
     operation_callback<const Reader> read;
     row_reservation reserve{};
+};
+
+// Assignments bind first, in builder order. Predicate slots are local to WHERE.
+struct mutation_description
+{
+    table_metadata table;
+    crud_operation kind;
+    std::span<const std::size_t> assignments;
+    std::span<const expression_node> predicate;
+    bool all_rows;
+};
+
+template<class Writer>
+struct mutation_request
+{
+    mutation_description query;
+    operation_callback<Writer> write;
 };
 
 template<class Writer>

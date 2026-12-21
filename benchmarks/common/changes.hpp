@@ -4,22 +4,59 @@
 
 namespace bench {
 
-enum class change_mode { loop, once, reuse };
+enum class change_mode { loop, once, reuse, uniform, predicate };
+
+inline void find_batches(benchmark::State& state, db_type& db, change_mode mode)
+{
+    std::vector<int> keys;
+    for (int i = 0; i < 256; ++i)
+        keys.push_back(1 + (i * 197 % 256) * 389);
+    keys[1] = -1;
+    keys[2] = keys[0];
+    auto single = prepare_if(mode == change_mode::loop, [&] { return refql::prepare_find<entry>(db); });
+    auto many = prepare_if(mode == change_mode::reuse, [&] {
+        return refql::prepare_find_many<entry>(db, keys.size(), refql::batch_size{});
+    });
+    auto read = [&] {
+        if (single) {
+            std::vector<std::optional<entry>> rows;
+            rows.reserve(keys.size());
+            for (int key : keys)
+                rows.push_back(take(single->execute(key)));
+            return rows;
+        }
+        return take(many ? many->execute(keys) : refql::find_many<entry>(db, keys, refql::batch_size{}));
+    };
+    {
+        auto rows = read();
+        check(rows.size() == keys.size());
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            int k = keys[i];
+            check(k < 0 ? !rows[i] : rows[i] == entry{k, (k - 1) % 10 + 1, payload});
+        }
+    }
+    for (auto _ : state) {
+        auto rows = read();
+        benchmark::DoNotOptimize(rows);
+    }
+    state.SetItemsProcessed(state.iterations() * keys.size());
+}
 
 inline void change_batches(benchmark::State& state, db_type& db, int n, bool erase, change_mode mode)
 {
+    const bool uniform = mode == change_mode::uniform || mode == change_mode::predicate;
     std::vector<given> rows;
     std::vector<int> keys;
     rows.reserve(n);
     keys.reserve(n);
     for (int i = 1; i <= n; ++i) {
-        rows.push_back({payload + std::to_string(i), i});
+        rows.push_back({uniform ? payload : payload + std::to_string(i), i});
         keys.push_back(i);
     }
 
     auto update_one = prepare_if(!erase && mode == change_mode::loop, [&] { return refql::prepare_update<given>(db); });
     auto erase_one = prepare_if(erase && mode == change_mode::loop, [&] { return refql::prepare_erase<given>(db); });
-    auto update_many = prepare_if(!erase && mode == change_mode::reuse, [&] {
+    auto update_many = prepare_if(!erase && (mode == change_mode::reuse || mode == change_mode::uniform), [&] {
         return refql::prepare_update_many<given>(db, n, refql::batch_size{});
     });
     auto erase_many = prepare_if(erase && mode == change_mode::reuse, [&] {
@@ -34,7 +71,14 @@ inline void change_batches(benchmark::State& state, db_type& db, int n, bool era
         state.ResumeTiming();
         auto tx = take(db.begin_transaction());
         std::int64_t affected = 0;
-        if (mode == change_mode::loop) {
+        if (mode == change_mode::predicate) {
+            constexpr auto key = refql::field<^^given::id>;
+            if (erase)
+                affected = take(refql::execute(db, refql::erase<given>().where(key <= n)));
+            else
+                affected = take(refql::execute(db, refql::update<given>()
+                    .set(refql::field<^^given::label>, payload).where(key <= n)));
+        } else if (mode == change_mode::loop) {
             for (const auto& row : rows)
                 affected += take(erase ? erase_one->execute(row.id) : update_one->execute(row));
         } else if (erase) {
@@ -61,6 +105,13 @@ inline void change_batches(benchmark::State& state, db_type& db, int n, bool era
 
 inline void changes(db_type& db)
 {
+    auto lookup = [&](std::string mode, change_mode strategy) {
+        benchmark::RegisterBenchmark("changes/find/" + mode + "/256", find_batches,
+                                     std::ref(db), strategy)->UseRealTime()->Iterations(5);
+    };
+    lookup("loop", change_mode::loop);
+    lookup("once", change_mode::once);
+    lookup("reuse", change_mode::reuse);
     for (int n : {100, 1000, 10000}) {
         for (bool erase : {false, true}) {
             auto add = [&](std::string mode, change_mode strategy) {
@@ -71,6 +122,11 @@ inline void changes(db_type& db)
             add("loop", change_mode::loop);
             add("once", change_mode::once);
             add("reuse", change_mode::reuse);
+            if (n == 10000) {
+                if (!erase)
+                    add("uniform", change_mode::uniform);
+                add("predicate", change_mode::predicate);
+            }
         }
     }
 }

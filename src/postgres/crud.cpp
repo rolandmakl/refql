@@ -1,6 +1,8 @@
 #include <algorithm>
 
 #include "select.hpp"
+#include "../sql/find.hpp"
+#include "../sql/mutation.hpp"
 #include "state.hpp"
 
 namespace refql::postgres {
@@ -162,15 +164,54 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 
 } // namespace
 
+result<prepared_statement> prepare_mutation_handle(connection& db, mutation_description query)
+{
+    auto text = sql::mutation_sql(query, target(query.table), '$', 65535, -1, -1);
+    if (!text)
+        return std::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
+
+result<std::int64_t> execute_mutation(connection& db, mutation_request<parameter_list> request)
+{
+    auto text = sql::mutation_sql(request.query, target(request.query.table), '$', 65535, -1, -1);
+    if (!text)
+        return std::unexpected(std::move(text.error()));
+    parameter_list params;
+    if (auto bound = request.write(params); !bound)
+        return std::unexpected(std::move(bound.error()));
+    return db.execute(*text, params).and_then(&result_buffer::affected_rows);
+}
+
+result<std::int64_t> execute_mutation(prepared_statement& stmt, mutation_request<parameter_list> request)
+{
+    parameter_list params;
+    params.reserve(stmt.parameter_count());
+    if (auto bound = request.write(params); !bound)
+        return std::unexpected(std::move(bound.error()));
+    return stmt.execute(params).and_then(&result_buffer::affected_rows);
+}
+
+result<void> execute_bulk_find(prepared_statement& stmt, bulk_find_request<parameter_list, row_view> request)
+{
+    return sql::read_matches(stmt, request);
+}
+
 change_limits bulk_change_limits(connection&, table_metadata table, crud_operation kind)
 {
-    const auto columns = kind == crud_operation::erase ? 1 : table.columns.size();
+    const auto columns = kind == crud_operation::update ? table.columns.size() : 1;
     return {65535 / columns, std::clamp<std::size_t>(4096 / columns, 1, 512)};
 }
 
 result<prepared_statement> prepare_bulk_change(connection& db, table_definition table, crud_operation kind,
                                                 std::size_t count)
 {
+    if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
+        && table.key_index < table.columns.size() && table.key_index < table.types.size()) {
+        const auto type = detail::type_name(table.types[table.key_index]);
+        return db.prepare(sql::bulk_find(table, target(table), count,
+            [type](std::size_t slot) { return "$" + std::to_string(slot) + "::" + std::string(type); }));
+    }
     if (!count || count > bulk_change_limits(db, table, kind).maximum
         || (kind != crud_operation::update && kind != crud_operation::erase))
         return detail::failure("prepare", "invalid bulk change");

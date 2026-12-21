@@ -68,6 +68,10 @@ public:
     return prepare_ordered_insert(db, table, options.get<pipelined>(), use);
 }
 
+[[nodiscard]] result<prepared_statement> prepare_mutation_handle(connection&, mutation_description);
+[[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<parameter_list>);
+[[nodiscard]] result<std::int64_t> execute_mutation(prepared_statement&, mutation_request<parameter_list>);
+[[nodiscard]] result<void> execute_bulk_find(prepared_statement&, bulk_find_request<parameter_list, row_view>);
 [[nodiscard]] change_limits bulk_change_limits(connection&, table_metadata, crud_operation);
 [[nodiscard]] result<prepared_statement> prepare_bulk_change(connection&, table_definition, crud_operation, std::size_t);
 [[nodiscard]] std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output);

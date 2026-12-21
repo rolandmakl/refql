@@ -144,6 +144,22 @@ The common writer numbers slots consecutively for each group. Each update
 binds non-key columns in persisted order followed by the key. An erase
 binds just keys.
 
+[Bulk lookups](CRUD.md#bulk-lookups) use the same capacity and preparation
+hooks with `crud_operation::find`. ADL selects `execute_bulk_find` on
+the returned handle. Invoke the `bulk_find_request` writer once per group
+and the reader once per key, in input order. Pass a `lookup_row` containing
+a borrowed row pointer for a hit or a null pointer for a miss. Propagate
+the first failure. The common layer checks the result count.
+
+For [mutations](MUTATIONS.md), the common layer calls `execute_mutation`
+on the connection, or `prepare_mutation_handle` on the connection and
+`execute_mutation` on its returned handle. A `mutation_description` borrows
+the table, ordered target indices and predicate nodes and records the
+operation and explicit whole-table choice. A `mutation_request` adds the
+writer. Bind target values first, then consume predicate values in SELECT
+order. Return a direct affected count. No backend retains these borrowed
+spans or callbacks. See the [non-SQL dispatch test](../tests/query/range.cpp).
+
 For [streamed inserts](BINARY_COPY.md), ADL finds
 `prepare_streamed_insert(db, definition, policies)` and
 `execute_streamed_insert(handle, request)`. The common indexed writer

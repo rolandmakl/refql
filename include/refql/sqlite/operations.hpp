@@ -43,6 +43,10 @@ public:
     return prepare_ordered_insert(db, table, options.get<rowid_keys>(), use);
 }
 
+[[nodiscard]] result<statement> prepare_mutation_handle(connection&, mutation_description);
+[[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<statement>);
+[[nodiscard]] result<std::int64_t> execute_mutation(statement&, mutation_request<statement>);
+[[nodiscard]] result<void> execute_bulk_find(statement&, bulk_find_request<statement, row_view>);
 [[nodiscard]] change_limits bulk_change_limits(connection&, table_metadata, crud_operation);
 [[nodiscard]] result<statement> prepare_bulk_change(connection&, table_metadata, crud_operation, std::size_t);
 [[nodiscard]] std::size_t preferred_bulk_insert_size(connection&, table_metadata, bulk_output);

@@ -278,7 +278,7 @@ for the cache threshold and the decision to defer P4 (row-view reuse).
 | S4a | Shared checked primitive extraction with a compact status for built-in codecs |
 | S4b | Direct eager row callbacks with the same statement advancement as manual and lazy reads |
 
-S3 (caching the column count) is deferred based on the
+S3 (caching the column count) is omitted based on the
 [stepping measurements](docs/SQLITE_MATERIALIZATION.md#s3-reassessment).
 S4c (decoding into vector elements) remains deferred. See the
 [S4 comparison](docs/SQLITE_MATERIALIZATION.md#s4-checked-extraction-and-eager-reads).
@@ -415,6 +415,27 @@ Changing statement boundaries can affect triggers and autocommit failures.
 | B7d | Complete. [Integration tests](tests/postgres/copy.cpp) for types, large fields, triggers, savepoints, schema changes and recovery |
 | B7e | Complete. [Import guide](docs/BINARY_COPY.md), [benchmarks](benchmarks/postgres/copy.hpp) and [comparison with grouped inserts](docs/BULK_WRITE_PERFORMANCE.md) |
 
+## B8 — Ordered bulk lookups
+
+Complete on both backends. [One-shot and reusable lookups](docs/CRUD.md#bulk-lookups)
+preserve duplicate keys, misses and input order across bounded groups.
+See [D057](docs/DECISIONS.md#d057--ordered-bulk-lookups),
+[shared coverage](tests/shared/changes.hpp) and
+[measurements](docs/LOOKUP_AND_MUTATION_PERFORMANCE.md).
+
+## B9 — Filtered updates and erases
+
+Complete on both backends. [Typed and dynamic chains](docs/MUTATIONS.md)
+support checked assignments, SELECT predicates, explicit whole-table changes
+and reusable plans. See [D058](docs/DECISIONS.md#d058--explicit-scope-for-single-table-mutations),
+[shared coverage](tests/shared/mutation.hpp) and
+[measurements](docs/LOOKUP_AND_MUTATION_PERFORMANCE.md).
+
+## C8 — Borrowed projections
+
+Discussion only. Evaluate [callback lifetimes and potential savings](docs/LIFETIMES.md#borrowed-projections-under-discussion)
+before deciding whether to add this API. Other pending optimizations remain deferred.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -462,3 +483,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B5 — Bulk result policies and group sizing | Complete ([guide](docs/CRUD.md#choosing-a-group-size), [measurements](docs/GROUP_PERFORMANCE.md)) |
 | B6 — Bulk updates and erases | Complete ([guide](docs/CRUD.md#bulk-updates-and-erases), [measurements](docs/BULK_WRITE_PERFORMANCE.md)) |
 | B7 — PostgreSQL binary COPY | Complete ([guide](docs/BINARY_COPY.md), [measurements](docs/BULK_WRITE_PERFORMANCE.md)) |
+| B8 — Ordered bulk lookups | Complete ([guide](docs/CRUD.md#bulk-lookups)) |
+| B9 — Filtered updates and erases | Complete ([guide](docs/MUTATIONS.md)) |

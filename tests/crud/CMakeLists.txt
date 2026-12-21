@@ -28,6 +28,11 @@ target_link_libraries(sqlite_changes PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_changes PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.changes COMMAND sqlite_changes)
 
+add_executable(sqlite_mutation mutation.cpp)
+target_link_libraries(sqlite_mutation PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_mutation PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.mutation COMMAND sqlite_mutation)
+
 add_executable(sqlite_rowid rowid.cpp)
 target_link_libraries(sqlite_rowid PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_rowid PRIVATE -Wall -Wextra -Wpedantic)

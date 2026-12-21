@@ -2,6 +2,8 @@
 
 #include "identifier.hpp"
 #include "select.hpp"
+#include "../sql/find.hpp"
+#include "../sql/mutation.hpp"
 #include "reset.hpp"
 
 namespace refql::sqlite {
@@ -130,18 +132,53 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 
 } // namespace
 
+result<statement> prepare_mutation_handle(connection& db, mutation_description query)
+{
+    if (!db.handle())
+        return detail::failure(SQLITE_MISUSE, "prepare", "connection is closed");
+    auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
+    auto text = sql::mutation_sql(query, target(query.table), '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG);
+    if (!text)
+        return std::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
+
+result<std::int64_t> execute_mutation(connection& db, mutation_request<statement> request)
+{
+    return prepare_mutation_handle(db, request.query).and_then(
+        [&](statement&& stmt) { return modify(stmt, request.write); });
+}
+
+result<std::int64_t> execute_mutation(statement& stmt, mutation_request<statement> request)
+{
+    detail::reset_guard reset{stmt};
+    return modify(stmt, request.write);
+}
+
+result<void> execute_bulk_find(statement& stmt, bulk_find_request<statement, row_view> request)
+{
+    return sql::read_matches(stmt, request);
+}
+
 change_limits bulk_change_limits(connection& db, table_metadata table, crud_operation kind)
 {
     if (!db.handle())
         return {};
     const auto columns = kind == crud_operation::erase ? 1 : table.columns.size();
     const auto limit = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
+    if (kind == crud_operation::find)
+        return {static_cast<std::size_t>(limit), 128};
     // Rebinding one statement avoids constructing a VALUES table in SQLite.
     return {columns <= static_cast<std::size_t>(limit) ? 1u : 0u, 1};
 }
 
 result<statement> prepare_bulk_change(connection& db, table_metadata table, crud_operation kind, std::size_t count)
 {
+    if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
+        && table.key_index < table.columns.size()) {
+        return db.prepare(sql::bulk_find(table, target(table), count,
+            [](std::size_t slot) { return "?" + std::to_string(slot); }));
+    }
     if (count != 1 || (kind != crud_operation::update && kind != crud_operation::erase))
         return detail::failure(SQLITE_MISUSE, "prepare", "invalid bulk change");
     return prepare_crud(db, table, kind);

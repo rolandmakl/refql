@@ -43,6 +43,12 @@ concept has_stream = requires(P& p, Q q) { p.stream(q); };
 
 int main()
 {
+    numbers::connection target{{2, 4, 6}};
+    auto assigned = refql::field<^^summary::number>;
+    auto change = refql::update<summary>().where(assigned > 3).set(assigned, 8);
+    if (refql::execute(target, change.dynamic()).value() != 2
+        || target.data != std::vector<std::int64_t>{2, 8, 8})
+        return 3;
     auto value = refql::field<^^sample::value>;
     auto query = refql::select<sample>().where(value >= 3 && value < 7).limit(2);
     numbers::connection db{{1, 7, 4, 3, 5}};

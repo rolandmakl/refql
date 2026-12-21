@@ -15,6 +15,8 @@ blocking I/O.
 | SQLite row view | Borrowed until the next step, reset, finalization or statement destruction. |
 | Raw record decoder | Copyable. Tracks one layout through a weak source reference. Each decoded record owns its values. |
 | Prepared bulk insert | Move-constructible. Retains the session and at most two statements. Only the synchronous call borrows input. Returns owning keys or a count. |
+| [Prepared bulk lookup](CRUD.md#bulk-lookups) | Move-constructible. Retains the session and up to two statements. Execution borrows the keys and returns owning optionals. |
+| [Prepared mutation](MUTATIONS.md) | Move-constructible. Owns the handle and shape. Each call borrows its query for synchronous execution. |
 | [Prepared bulk update or erase](CRUD.md#bulk-updates-and-erases) | Move-constructible. Retains the session and up to two statements. Only execution borrows inputs. |
 | [Binary COPY plan](BINARY_COPY.md) | Move-constructible. Retains its session and command. Each synchronous execution reserves the session through protocol cleanup. |
 | Prepared CRUD operation | Move-constructible. Retains the backend session and statement. Only execution borrows each input object or key. |
@@ -52,3 +54,43 @@ transaction.
 
 See the [streaming example](../examples/streaming/main.cpp),
 [range semantics](STREAMING.md) and [PostgreSQL lifetime tests](../tests/postgres/streaming.cpp).
+
+## Borrowed projections under discussion
+
+C8 is a design question. The current `stream` already bounds how many
+records the application keeps, but each decoded record still owns its
+strings and byte vectors. Passing that same record by `const T&` to a
+callback would leave those allocations and copies in place.
+
+One option is an opt-in synchronous callback with a typed projection.
+Reflection can map text to `std::string_view`, binary data to
+`std::span<const std::byte>` and nullable columns to optional views.
+Scalars can stay values. Custom codecs may need owned results. The
+decoder must still validate types, encoding and ranges and distinguish
+NULL from zero-length data. A view can only avoid a copy when the native
+representation is already suitable.
+
+The difficult part is what happens after access. Consider a consumer
+of a hypothetical borrowed text column.
+
+```cpp
+std::string_view saved;
+auto consume = [&](std::string_view text) {
+    saved = text;  // Compiles. The bytes can expire after this callback.
+};
+```
+
+A noncopyable row wrapper and generation checks can protect calls to the
+row. Neither controls a raw view already copied out of it. SQLite may
+invalidate bytes on a conversion, step, reset or finalization. PostgreSQL
+keeps them in the current result, which may be released as a stream
+advances. A portable contract would limit access to the callback, forbid
+reentering that cursor and require an owning copy before retention or
+asynchronous work. Early termination and errors must still release the
+cursor and drain PostgreSQL results.
+
+The useful experiment would compare immediate processing of large text
+and blobs with owning streams, measuring allocations and elapsed time.
+Include short strings, nullable values and a consumer that keeps some
+rows. Server work and transfer still happen. If most consumers copy
+everything to keep it, this extra lifetime contract buys little.

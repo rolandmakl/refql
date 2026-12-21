@@ -24,8 +24,9 @@ Different categories can still be incompatible. For example, a pipeline
 window counts outstanding single-row statements. Combining `pipelined{}`
 with `batch_size{}` or `without_keys` fails at operation selection.
 
-[Bulk updates and erases](CRUD.md#bulk-updates-and-erases) accept
-`batch_size` alone or in a singleton set. Both already return a count.
+[Bulk lookups](CRUD.md#bulk-lookups) and [bulk updates and erases](CRUD.md#bulk-updates-and-erases)
+accept `batch_size` alone or in a singleton set. Lookups preserve input
+positions. Updates and erases always return a count.
 
 ## Using PostgreSQL
 

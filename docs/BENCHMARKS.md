@@ -32,7 +32,10 @@ The [B5 group size sweep](GROUP_PERFORMANCE.md) adds 49 workloads to
 each suite, for 272 per SQLite storage mode and 279 on PostgreSQL.
 The [B6 and B7 comparison](BULK_WRITE_PERFORMANCE.md) adds 18 update
 and erase cases on both backends and 24 PostgreSQL import cases.
-This brings the total to 290 per SQLite storage mode and 321 on PostgreSQL.
+That brought the total to 290 per SQLite storage mode and 321 on PostgreSQL.
+The [B8 and B9 comparison](LOOKUP_AND_MUTATION_PERFORMANCE.md) adds three
+lookup cases, two updates and one erase per suite, for 296 per SQLite
+storage mode and 327 on PostgreSQL.
 
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)

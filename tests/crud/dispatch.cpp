@@ -144,15 +144,30 @@ refql::change_limits bulk_change_limits(bulk&, refql::table_metadata, refql::cru
     return {3, 2};
 }
 
-struct erase_handle { std::size_t count; };
+struct key_handle { std::size_t count; };
 
-refql::result<erase_handle> prepare_bulk_change(bulk&, refql::table_metadata, refql::crud_operation,
+refql::result<key_handle> prepare_bulk_change(bulk&, refql::table_metadata, refql::crud_operation,
                                                 std::size_t count)
 {
-    return erase_handle{count};
+    return key_handle{count};
 }
 
-refql::result<std::int64_t> execute_erase(erase_handle& plan, refql::erase_request<sink> request)
+refql::result<void> execute_bulk_find(key_handle& plan, refql::bulk_find_request<sink, reader> request)
+{
+    sink out;
+    if (auto status = request.write(out); !status)
+        return status;
+    if (plan.count != out.keys.size())
+        return std::unexpected(refql::error{1, 1, "wrong shape", "find"});
+    for (auto key : out.keys) {
+        const reader row{key, "body"};
+        if (auto status = request.read({key % 2 ? &row : nullptr}); !status)
+            return status;
+    }
+    return {};
+}
+
+refql::result<std::int64_t> execute_erase(key_handle& plan, refql::erase_request<sink> request)
 {
     sink out;
     if (auto status = request.write_key(out); !status)
@@ -291,6 +306,9 @@ int main()
     const std::int64_t ids[] = {7, 4, 3, 5, 6};
     if (refql::erase_many<supplied>(backend, ids, refql::batch_size{}).value() != 3)
         return 12;
+    auto found = refql::find_many<note>(backend, ids, refql::batch_size{}).value();
+    if (found.size() != 5 || found[0]->id != 7 || found[1] || found[3]->id != 5 || found[4])
+        return 13;
     const supplied inputs[] = {{9}, {3}, {7}, {4}, {8}, {1}, {6}};
     if (refql::insert_many(backend, inputs).value() != std::vector<std::int64_t>{9, 3, 7, 4, 8, 1, 6})
         return 2;

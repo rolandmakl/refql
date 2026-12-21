@@ -107,18 +107,17 @@ auto open_rows(DB& db, Projection&& projection,
     return result<rows>{std::in_place, std::move(*cursor), decoder_for(std::forward<Projection>(projection))};
 }
 
-// The same visitor and collectors run on a connection or a prepared handle.
-template<retrieval Mode, class DB, class Query, class Projection>
-auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description)
+// SET, WHERE and SELECT values share the same one-based binding contract.
+auto query_writer(const auto& query, const char* operation)
 {
-    auto write = [&](auto& writer) -> result<void> {
+    return [&query, operation](auto& writer) -> result<void> {
         result<void> status;
         int slot = 0;
         auto bind = [&](const auto& value) {
             if (!status)
                 return;
             if (slot == std::numeric_limits<int>::max()) {
-                status = std::unexpected(error{-1, -1, "too many parameters", "select"});
+                status = std::unexpected(error{-1, -1, "too many parameters", operation});
                 return;
             }
             status = bind_value(writer, ++slot, value);
@@ -126,6 +125,13 @@ auto dispatch_select(DB& db, const Query& query, Projection&& projection, select
         query.visit(bind);
         return status;
     };
+}
+
+// The same visitor and collectors run on a connection or a prepared handle.
+template<retrieval Mode, class DB, class Query, class Projection>
+auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description)
+{
+    auto write = query_writer(query, "select");
 
     if constexpr (Mode == retrieval::lazy)
         return open_rows(db, std::forward<Projection>(projection), description, write);

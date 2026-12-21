@@ -10,6 +10,28 @@ refql::result<void> bind_value(writer& out, int index, std::int64_t value)
     return {};
 }
 
+// Only support "set number = value where number > minimum" in this fixture.
+refql::result<std::int64_t> execute_mutation(connection& db, refql::mutation_request<writer> request)
+{
+    auto& query = request.query;
+    writer out;
+    if (auto bound = request.write(out); !bound)
+        return std::unexpected(std::move(bound.error()));
+    if (query.kind != refql::crud_operation::update || query.assignments.size() != 1
+        || query.assignments[0] != 0 || query.all_rows || query.predicate.size() != 1
+        || query.predicate[0] != refql::expression_node{refql::expression_op::greater, {0, 0}, 1, 1}
+        || out.values.size() != 2)
+        return std::unexpected(refql::error{1, 1, "unsupported change", "update"});
+    std::int64_t changed = 0;
+    for (auto& number : db.data) {
+        if (number > out.values[1]) {
+            number = out.values[0];
+            ++changed;
+        }
+    }
+    return changed;
+}
+
 refql::result<void> execute_select(connection& db, refql::select_request<writer, reader> request)
 {
     using enum refql::expression_op;

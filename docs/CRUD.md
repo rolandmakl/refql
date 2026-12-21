@@ -236,7 +236,45 @@ transaction for atomicity and [measure sizing on your workload](GROUP_PERFORMANC
 For large PostgreSQL imports in an explicit transaction, [binary COPY](BINARY_COPY.md)
 accepts `without_keys | postgres::binary_copy{}` and sends one stream of rows.
 
+## Bulk lookups
+
+Use `find_many` when positions matter. For example, if only note 7 exists,
+the result contains two independent copies of it with an empty slot between.
+
+```cpp
+std::array<std::int64_t, 3> ids{7, 42, 7};
+auto rows = refql::find_many<note>(db, ids, refql::batch_size{});
+auto plan = refql::prepare_find_many<note>(db, ids.size(), refql::batch_size{});
+if (plan) {
+    auto next = plan->execute(ids);
+}
+```
+
+The one-shot call accepts a sized contiguous range with the same key
+conversion rules as `find`. Empty input succeeds without I/O. Both forms
+return `result<std::vector<std::optional<T>>>`. A missing key is a successful
+lookup. Binding, execution or decoding errors discard the whole result.
+The database compares keys, including any column collation. A filter
+using `where(id.in(ids))` has different semantics. It selects matching
+rows once and does not provide a slot for each input.
+
+A move-only plan takes a positive count and accepts exactly that many
+keys as `std::span<const key_type_t<T>>` per execution. It retains the
+backend session and never retains the keys. Omit the sizing policy for groups
+of up to 128 keys. `batch_size{}` selects 128 on SQLite and 512 on
+PostgreSQL. `batch_size{n}` sets a positive maximum. The backend parameter
+limit also applies, with one parameter per key. A plan prepares at most
+two statements, one for full groups and one for any remainder.
+
+Groups run in sequence without an implicit transaction. When all groups
+must share a snapshot, choose a transaction and isolation level that
+provide one. See the [lookup measurements](LOOKUP_AND_MUTATION_PERFORMANCE.md).
+
 ## Bulk updates and erases
+
+For one change across all rows matching a filter, use a
+[typed or dynamic update or erase](MUTATIONS.md). These builders also
+support records without a primary key.
 
 ```cpp
 // parts is a contiguous range of part records. ids contains part keys.

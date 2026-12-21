@@ -23,6 +23,8 @@ CMake discovery from versions actually tested.
 | [Bulk inserts](CRUD.md#bulk-inserts) and [raw record decoder](MAPPING.md#reusing-a-raw-record-decoder) | Yes | Yes |
 | [Automatic group sizing](CRUD.md#choosing-a-group-size) | Up to 128 rows | Up to 512 rows with a 4,096-parameter target |
 | [Count-only bulk inserts](CRUD.md#when-only-the-count-matters) | Direct changes from `sqlite3_changes64` | Affected rows from the command result |
+| [Bulk lookups](CRUD.md#bulk-lookups) | Ordered left join with bound keys | Ordered left join with typed parameters |
+| [Filtered updates and erases](MUTATIONS.md) | Typed, dynamic and prepared | Typed, dynamic and prepared |
 | [Bulk updates and erases](CRUD.md#bulk-updates-and-erases) | Reused single-row statement | Grouped VALUES or IN |
 | [Binary COPY](BINARY_COPY.md) | Unsupported | Count only, explicit transaction, checked binary types |
 | [Pipelined generated keys](PIPELINED_INSERTS.md) | Unsupported | Explicit transaction, configurable window, one-shot or prepared |

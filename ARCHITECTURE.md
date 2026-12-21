@@ -190,6 +190,17 @@ capacity and prepares each shape. The common layer binds the full group
 through the existing update or erase callback, then sums affected counts.
 SQLite reuses one statement per key. PostgreSQL groups multiple keys.
 
+[Bulk lookups](docs/CRUD.md#bulk-lookups) use the same group planner.
+The backend returns one match or miss per input in order. Both SQL
+implementations join the input positions to the table so database key
+equality decides matches. The common layer materializes owning optionals.
+
+[Filtered updates and erases](docs/MUTATIONS.md) share the SELECT predicate
+builders and binding visitor. The common layer passes assignment indices
+and predicate nodes through ADL. Each backend chooses statement execution
+and affected counts. Preparing a mutation fixes the ordered targets and
+predicate shape while allowing values to change.
+
 [PostgreSQL binary COPY](docs/BINARY_COPY.md) uses a separate count-only
 operation. The common templates dispatch on the complete policy set and
 then on the returned plan. An indexed callback supplies one encoded row

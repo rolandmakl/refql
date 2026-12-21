@@ -43,6 +43,7 @@ success values inside [refql::result](ERRORS.md).
 | [`refql::insert_many(db, objects, refql::postgres::pipelined{})`](PIPELINED_INSERTS.md) | Ordered generated keys in an explicit transaction. Pass `pipelined{32}` to change the default window of 64. `prepare_insert_many<T>(db, count, policy)` copies the window size |
 | [`refql::without_keys \| refql::postgres::binary_copy{}`](BINARY_COPY.md) | Count-only COPY for `insert_many` or `prepare_insert_many<T>` in an explicit transaction |
 | `refql::find<T>(db, key)` | `std::optional<T>`, empty on a miss |
+| [`refql::find_many<T>(db, keys)`, `prepare_find_many<T>(db, count)`](CRUD.md#bulk-lookups) | One owning optional per input key in order, preserving duplicates. Both accept `batch_size` |
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
 | `refql::erase<T>(db, key)` | Affected count, including zero |
@@ -65,6 +66,8 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 |---|---|---|
 | Filter, order and page | `select<T>()`, `field<^^T::member>`, `where`, `order_by`, `limit`, `offset` | [Typed expressions](QUERY.md) |
 | Compose at runtime | `dynamic_select<T>()`, `dynamic()`, `resolve`, `in` | [Dynamic fields](DYNAMIC.md) |
+| Update or erase matching rows | `update<T>()`, `erase<T>()`, `dynamic_update<T>()`, `dynamic_erase<T>()`, `set`, `where`, `all_rows`, `execute` | [Mutations](MUTATIONS.md) |
+| Reuse an UPDATE or DELETE | `prepare_update(db, query)`, `prepare_erase(db, query)`, then `execute(query)` on the handle | [Prepared mutations](MUTATIONS.md#reusing-a-statement) |
 | Select output | `project`, `project<R>`, `into` | [Typed](PROJECTIONS.md) and [runtime](DYNAMIC_PROJECTIONS.md) projections |
 | Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |
 | Combine tables | `inner_join`, `left_join`, `relationship` | [Joins](JOINS.md) and [joined output](JOINED_QUERIES.md) |

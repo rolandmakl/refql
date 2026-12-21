@@ -59,7 +59,10 @@ void run(auto& db)
     std::vector<int> keys;
     CHECK(require(refql::update_many(db, rows, batch_size{0})) == 0);
     CHECK(require(refql::erase_many<item>(db, keys)) == 0);
+    CHECK(require(refql::find_many<item>(db, keys, batch_size{0})).empty());
     require(refql::create_table<item>(db));
+    CHECK(!refql::prepare_find_many<item>(db, 0));
+    CHECK(!refql::prepare_find_many<item>(db, 2, batch_size{0}));
     CHECK(!refql::prepare_update_many<item>(db, 0));
     CHECK(!refql::prepare_erase_many<item>(db, 2, batch_size{0}));
     for (int i = 0; i < 259; ++i) {
@@ -67,6 +70,24 @@ void run(auto& db)
         keys.push_back(i);
     }
     CHECK(require(refql::insert_many(db, rows, refql::without_keys)) == 259);
+    const int lookups[] = {7, 7, -1, 0, 7, 258, 259};
+    auto lookup = require(refql::prepare_find_many<item>(db, 7, batch_size{2}));
+    static_assert(!std::copy_constructible<decltype(lookup)>);
+    CHECK(!lookup.execute(std::span(lookups).first(6)));
+    auto matches = require(lookup.execute(lookups));
+    CHECK(matches.size() == 7 && !matches[2] && !matches[6]);
+    CHECK(matches[0]->id == 7 && matches[1]->id == 7 && matches[4]->id == 7);
+    matches[0]->name.clear();
+    CHECK(matches[1]->name == "row 7" && matches[3]->id == 0 && matches[5]->id == 258);
+    CHECK(matches[3]->scratch == 7);
+    const int misses[] = {-1, -2, -3, -4, -5, -6, -7};
+    for (auto& miss : require(lookup.execute(misses)))
+        CHECK(!miss);
+    CHECK(require(lookup.execute(lookups))[0]->name == "row 7");
+    auto all = require(refql::find_many<item>(db, keys, refql::policy_set{batch_size{}}));
+    CHECK(all.size() == keys.size());
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        CHECK(all[i] && all[i]->id == keys[i]);
     auto edits = require(refql::prepare_update_many<item>(db, rows.size(), refql::policy_set{batch_size{64}}));
     auto deletes = require(refql::prepare_erase_many<item>(db, rows.size(), batch_size{64}));
     static_assert(!std::copy_constructible<decltype(edits)> && !std::copy_constructible<decltype(deletes)>);
@@ -113,16 +134,27 @@ void run(auto& db)
     for (int i = 0; i < 2; ++i)
         generated[i] = {ids[i], "changed"};
     CHECK(require(refql::update_many(db, generated)) == 2);
+    const int generated_keys[] = {int(ids[1]), int(ids[0])};
+    CHECK(require(refql::find_many<generated_edit>(db, generated_keys))[0]->id == ids[1]);
     CHECK(require(refql::find<generated_edit>(db, ids[1]))->label == "changed");
     CHECK(require(refql::erase_many<generated_edit>(db, ids, batch_size{1})) == 2);
 
     require(refql::create_table<token>(db));
     const std::string names[] = {"z", "x'--"};
     require(refql::insert(db, token{names[1]}));
+    auto tokens = require(refql::find_many<token>(db, names));
+    CHECK(!tokens[0] && tokens[1]->key == names[1]);
     CHECK(require(refql::erase_many<token>(db, names, batch_size{})) == 1);
     require(refql::create_table<checked_change>(db));
     checked_change values[] = {{1, 1}, {2, 2}};
     require(refql::insert_many(db, values, refql::without_keys));
+    auto reads = require(refql::prepare_find_many<checked_change>(db, 2, batch_size{1}));
+    const int pair[] = {1, 2};
+    require(db.execute("UPDATE checked_change SET number = -1 WHERE key = 2"));
+    auto bad_read = reads.execute(pair);
+    CHECK(!bad_read && bad_read.error().message.contains("number"));
+    require(db.execute("UPDATE checked_change SET number = 2 WHERE key = 2"));
+    CHECK(require(reads.execute(pair))[1]->number == 2);
     auto checked = require(refql::prepare_update_many<checked_change>(db, 2, batch_size{1}));
     values[0].number = 123;
     values[1].number = UINT64_MAX;

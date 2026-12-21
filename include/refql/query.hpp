@@ -1,6 +1,7 @@
 #pragma once
 
 #include <refql/query/prepared_select.hpp>
+#include <refql/query/mutation.hpp>
 
 namespace refql {
 
