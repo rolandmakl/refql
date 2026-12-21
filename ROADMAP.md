@@ -454,6 +454,10 @@ Complete for one-shot lookups, updates and erases fitting one group. [Driver](sr
 
 Complete for typed and runtime ordering on a single keyed source. See the [guide](docs/KEYSET.md), [shared tests](tests/shared/keyset.hpp) and [page benchmarks](benchmarks/common/workloads.hpp).
 
+## P5 — Index-friendly PostgreSQL ordering
+
+Complete for required columns of the root and inner-joined sources. See the [ordering contract](docs/POSTGRES.md) and [renderer tests](tests/postgres/grouping.cpp).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -507,3 +511,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C10 — Shared SQL builder | Complete |
 | B11 — Direct PostgreSQL bulk execution | Complete |
 | C6 — Keyset pagination | Complete |
+| P5 — Index-friendly PostgreSQL ordering | Complete |

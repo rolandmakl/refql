@@ -21,6 +21,14 @@ void ordering(refql::postgres::connection& db)
         .order_by(boss.ascending(), member.descending()).project(member);
     CHECK(render(inner).ends_with(R"(ORDER BY t."id" ASC, t1."id" DESC)"));
 
+    constexpr auto child_name = child.column<^^employee::name>();
+    auto names = refql::select(parent).inner_join(child, owner).dynamic()
+        .order_by(label.ascending(), child_name.descending(), owner.ascending()).project(label);
+    CHECK(render(names).ends_with(R"(ORDER BY t."name" ASC, t1."name" DESC, t1."manager" ASC NULLS FIRST)"));
+    auto outer = joined.order_by(child_name.descending()).project(child_name);
+    CHECK(render(outer).ends_with(R"(ORDER BY t1."name" DESC NULLS LAST)"));
+    CHECK(!require(refql::execute(db, outer)).back());
+
     auto mixed = joined.dynamic().order_by(boss.descending(), member.ascending()).project(member);
     CHECK(render(mixed).ends_with(R"(ORDER BY t."id" DESC, t1."id" ASC NULLS FIRST)"));
     auto asc = joined.order_by(member.ascending()).project(member);

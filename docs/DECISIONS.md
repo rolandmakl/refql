@@ -1232,3 +1232,12 @@ nullable values use the existing dynamic predicate representation to handle
 changes in NULL tests and binding counts. Both use the same SELECT operations
 through ADL. The application owns the continuation record and chooses any
 transaction or snapshot needed for consistent reads across pages.
+
+## D063 — Index-friendly PostgreSQL ordering
+
+Accepted for P5. Use native PostgreSQL index ordering for all
+required fields unless a left join can introduce NULLs. A redundant
+NULL placement clause can force a separate sort on a required indexed
+column. As with primary keys, this relies on the mapped schema matching
+the database. Optional fields, left-joined columns and aggregates keep
+explicit NULL placement.

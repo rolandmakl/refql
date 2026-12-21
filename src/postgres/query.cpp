@@ -6,16 +6,16 @@
 namespace refql::postgres {
 namespace {
 
-// A plain primary key can use the index's native ordering. A left join
-// can introduce NULLs even for a key on the newly added source.
-bool non_null_key(const select_description& query, const sort_term& sort)
+// A required column can use the index's native ordering. A left join
+// can introduce NULLs even for a required field on the newly added source.
+bool non_null_column(const select_description& query, const sort_term& sort)
 {
     if (sort.aggregate != aggregate_kind::none)
         return false;
     const auto [source, field] = sort.column;
     if (source != 0 && query.joins[source - 1].kind == join_kind::left)
         return false;
-    return query.sources[source].table.columns[field].primary_key;
+    return !query.sources[source].table.columns[field].nullable;
 }
 
 } // namespace
@@ -30,7 +30,7 @@ result<std::string> detail::select_statement(select_description query, parameter
         [&](sql::builder& out, sort_term sort) {
             bool ascending = sort.direction == sort_direction::ascending;
             out.append(ascending ? " ASC" : " DESC");
-            if (!non_null_key(query, sort))
+            if (!non_null_column(query, sort))
                 out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
         });
     if (query.has_limit)

@@ -197,11 +197,11 @@ Typed and dynamic queries, runtime selection, projections, inner and left
 joins, grouping, HAVING, ordering and paging use the common API. PostgreSQL
 binds `$1`, `$2` and subsequent operands in WHERE, HAVING, limit, offset order.
 Ascending order puts NULL first and descending order puts NULL last.
-For a primary key on the root or an inner-joined source, refql emits
+For any required column on the root or an inner-joined source, refql emits
 just the direction so PostgreSQL can use normal index order. This assumes
-the mapped key matches the database. Validate pre-existing tables explicitly.
-Keys introduced by a left join, other columns and aggregates retain explicit
-NULL placement. Text order depends on collation.
+the mapped nullability matches the database. Validate pre-existing tables explicitly.
+Fields introduced by a left join, optional columns and aggregates retain
+explicit NULL placement. Text order depends on collation.
 
 Integral sums return checked `bigint`, floating
 sums and averages return double precision. Counts measure presence.
