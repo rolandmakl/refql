@@ -1,16 +1,14 @@
 #include "../../examples/maintenance/catalog.hpp"
 #include "../sqlite/check.hpp"
-
-#include <filesystem>
+#include "../shared/temporary_directory.hpp"
 
 using refql::sqlite::connection;
 using test::require;
 
 int main()
 {
-    auto dir = (std::filesystem::temp_directory_path() / "refql-catalog-XXXXXX").string();
-    CHECK(mkdtemp(dir.data()) != nullptr);
-    auto path = dir + "/catalog.db";
+    test::temporary_directory dir;
+    auto path = dir.file("catalog.db");
     {
         auto db = require(connection::open(path));
         require(db.execute("CREATE TABLE books(id INT NOT NULL PRIMARY KEY, title TEXT NOT NULL)"));
@@ -45,7 +43,6 @@ int main()
         CHECK(require(row.text(0)) == "A title" && require(row.is_null(1)));
         CHECK(require(row.text(2)) == "A title" && !require(stmt.step()));
     }
-    std::filesystem::remove_all(dir);
 
     // Rebuilding from a missing source must roll back the cache drop.
     auto db = require(connection::open(":memory:"));

@@ -1,8 +1,8 @@
 #include <refql/crud.hpp>
 #include "../sqlite/check.hpp"
 #include "../schema/relations.hpp"
+#include "../shared/temporary_directory.hpp"
 
-#include <filesystem>
 #include <limits>
 
 using test::require;
@@ -174,10 +174,8 @@ void existing()
 
 void persistence()
 {
-    namespace fs = std::filesystem;
-    auto dir = (fs::temp_directory_path() / "refql-crud-XXXXXX").string();
-    CHECK(mkdtemp(dir.data()) != nullptr);
-    auto path = (fs::path(dir) / "notes.db").string();
+    test::temporary_directory dir;
+    auto path = dir.file("notes.db");
     std::int64_t key;
     {
         auto db = require(connection::open(path));
@@ -198,7 +196,6 @@ void persistence()
         require(db.close());
         CHECK(!refql::insert(db, note{}));
     }
-    fs::remove_all(dir);
 }
 
 } // namespace

@@ -1,8 +1,8 @@
 #include "../sqlite/check.hpp"
+#include "../shared/temporary_directory.hpp"
 #include <refql/crud.hpp>
 
 #include <array>
-#include <filesystem>
 
 using namespace refql::sqlite;
 using test::require;
@@ -223,8 +223,6 @@ int main()
     recovery();
     incompatible();
     reentry();
-    auto dir = (std::filesystem::temp_directory_path() / "refql-rowid-XXXXXX").string();
-    CHECK(mkdtemp(dir.data()) != nullptr);
-    stale_plan(dir + "/rowid.db");
-    std::filesystem::remove_all(dir);
+    test::temporary_directory dir;
+    stale_plan(dir.file("rowid.db"));
 }

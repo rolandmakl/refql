@@ -1,9 +1,10 @@
 #pragma once
 
+#include "../../tests/shared/temporary_directory.hpp"
+
 #include <refql/sqlite.hpp>
 #include <sqlite3.h>
-#include <cstdio>
-#include <unistd.h>
+#include <optional>
 
 namespace bench {
 
@@ -14,11 +15,12 @@ constexpr auto p2 = "?";
 
 struct database
 {
-    std::string path;
+    // The connection must close before the directory is removed.
+    std::optional<test::temporary_directory> directory;
     db_type db;
 
     explicit database(std::string_view storage)
-        : path(storage == "memory" ? ":memory:" : temporary()), db(take(db_type::open(path)))
+        : db(take(db_type::open(storage == "memory" ? ":memory:" : directory.emplace().file("bench.db"))))
     {
         benchmark::AddCustomContext("sqlite", sqlite3_libversion());
         for (auto pragma : {"journal_mode", "synchronous"}) {
@@ -27,23 +29,6 @@ struct database
             check(row.has_value());
             benchmark::AddCustomContext(pragma, reinterpret_cast<const char*>(sqlite3_column_text(stmt.handle(), 0)));
         }
-    }
-
-    static std::string temporary()
-    {
-        char file[] = "/tmp/refql-bench-XXXXXX";
-        int fd = mkstemp(file);
-        if (fd < 0)
-            throw std::runtime_error("mkstemp failed");
-        close(fd);
-        return file;
-    }
-
-    ~database()
-    {
-        (void)db.close();
-        if (path != ":memory:")
-            std::remove(path.c_str());
     }
 };
 

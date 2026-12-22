@@ -1,11 +1,10 @@
 #include "check.hpp"
+#include "../shared/temporary_directory.hpp"
 
-#include <filesystem>
 #include <type_traits>
 
 using namespace refql::sqlite;
 using test::require;
-namespace fs = std::filesystem;
 
 static_assert(!std::is_copy_constructible_v<connection>);
 static_assert(!std::is_copy_assignable_v<connection>);
@@ -52,13 +51,10 @@ int main()
     require(owner.close());
     CHECK(require(test::next(old_query).integer(0)) == 8);
 
-    // Allocate an isolated directory for the file and SQLite sidecar files.
-    auto pattern = (fs::temp_directory_path() / "refql-XXXXXX").string();
-    CHECK(mkdtemp(pattern.data()) != nullptr);
-    fs::path dir(pattern);
-    auto missing = connection::open((dir / "missing" / "data.db").string());
+    test::temporary_directory dir;
+    auto missing = connection::open(dir.file("missing/data.db"));
     CHECK(!missing && missing.error().code == SQLITE_CANTOPEN);
-    auto path = (dir / "data.db").string();
+    auto path = dir.file(u8"notes café.db");
     {
         auto file = require(connection::open(path));
         require(file.execute("CREATE TABLE notes(body TEXT)"));
@@ -74,5 +70,4 @@ int main()
         CHECK(require(test::next(query).text(0)) == "persisted");
         CHECK(!require(query.step()));
     }
-    fs::remove_all(dir);
 }

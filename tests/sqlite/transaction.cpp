@@ -1,6 +1,6 @@
 #include "check.hpp"
+#include "../shared/temporary_directory.hpp"
 
-#include <filesystem>
 #include <type_traits>
 
 using namespace refql::sqlite;
@@ -54,10 +54,8 @@ static void locking(const std::string& path)
 
 int main()
 {
-    auto pattern = (std::filesystem::temp_directory_path() / "refql-locking-XXXXXX").string();
-    CHECK(mkdtemp(pattern.data()) != nullptr);
-    locking(pattern + "/locking.db");
-    std::filesystem::remove_all(pattern);
+    test::temporary_directory dir;
+    locking(dir.file("locking.db"));
 
     auto db = require(connection::open(":memory:"));
     CHECK(!db.begin_transaction(static_cast<transaction_mode>(99)));
