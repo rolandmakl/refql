@@ -1298,3 +1298,38 @@ lookup-specific ADL hooks. The common planner still sizes groups and
 checks the number of results. A limit of two rows per key exposes an
 invalid second match to this check. A limit of one would hide it.
 Only lookup operations accept this strategy, with an optional `batch_size`.
+
+## D068 — PostgreSQL chunked streaming
+
+Accepted for P7. The [scan measurements](CHUNKED_STREAMING.md) show that
+amortizing result allocation across small rows can reduce client CPU
+time. Larger chunks can delay the first row, increase memory use and
+reduce the number of rows delivered before a server error. Keep single-row
+mode as the default. Callers opt in per execution with
+[`postgres::chunked{n}`](STREAMING.md#postgresql-chunked-streaming).
+A prepared SELECT can change chunk size without changing its shape.
+
+The common layer passes the complete policy to `open_select` via ADL.
+Only the PostgreSQL cursor handles chunk boundaries. It retains one
+result at a time and stores the current position at a stable address
+across moves. A checked row tests its weak result owner before consulting
+that position. This expires previous rows even within one result and
+prevents an old row becoming valid again in the next chunk. Borrowed
+bytes remain valid only through the synchronous callback. Early close
+still drains the exchange before deferred session cleanup.
+
+## D069 — Optional active waiting between PostgreSQL chunks
+
+Accepted for P7f. A fast consumer of small records can repeatedly catch up
+with the local PostgreSQL sender and sleep waiting for socket input. The
+[wait budget comparison](CHUNKED_STREAMING.md#p7f--active-waiting) measures
+the trade-off between elapsed time and client CPU. Leave both single-row
+and ordinary chunked execution unchanged by default.
+
+Combine `postgres::active_wait` with `postgres::chunked` per execution.
+The PostgreSQL overload validates the budget and keeps it with the cursor.
+Only when advancing past a consumed chunk does the driver check libpq
+for available input. It uses a steady clock and spaces repeated probes
+by 2 µs to limit empty reads. At expiry the existing blocking path
+continues. `PQgetResult` still delivers rows, completion and server errors.
+The first fetch, explicit close and destructor never initiate active waits.

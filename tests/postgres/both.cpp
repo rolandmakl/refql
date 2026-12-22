@@ -33,6 +33,20 @@ static_assert(ordered_backend<refql::sqlite::connection, rowid_options>);
 static_assert(!ordered_backend<refql::postgres::connection, refql::sqlite::rowid_keys>);
 static_assert(!ordered_backend<refql::postgres::connection, rowid_options>);
 
+template<class DB, class Policy = refql::postgres::chunked>
+concept chunk_backend = requires(DB& db, Policy options) {
+    refql::stream(db, refql::select<sample>(), options);
+    refql::for_each_view(db, refql::select<sample>(), [](const auto&) {}, options);
+};
+
+static_assert(chunk_backend<refql::postgres::connection>);
+static_assert(!chunk_backend<refql::sqlite::connection>);
+
+using wait_options = decltype(refql::postgres::chunked{} | refql::postgres::active_wait{});
+static_assert(chunk_backend<refql::postgres::connection, wait_options>);
+static_assert(!chunk_backend<refql::sqlite::connection, wait_options>);
+static_assert(!ordered_backend<refql::postgres::connection, wait_options>);
+
 using lateral = refql::postgres::lateral_lookup;
 
 template<class DB, class Policy>

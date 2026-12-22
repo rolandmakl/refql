@@ -30,6 +30,10 @@ class row_view
     const unsigned* binary_types_;
     int columns_;
     int row_;
+    // A chunk can outlive one step. Consult its position only while its
+    // result owner is alive. Buffered and single-row reads omit this check.
+    const int* position_ = nullptr;
+    friend class cursor;
     friend class result_buffer;
     friend bool change_record_source(const row_view& row, refql::detail::record_source& source)
     {
@@ -37,6 +41,10 @@ class row_view
     }
     row_view(const std::shared_ptr<pg_result>& owner, const unsigned* binary_types, int columns, int row)
         : lifetime_(owner), data_(owner.get()), binary_types_(binary_types), columns_(columns), row_(row) {}
+    bool valid() const noexcept
+    {
+        return !lifetime_.expired() && (!position_ || *position_ == row_);
+    }
     bool valid_column(int index) const noexcept;
     template<class Value>
     result<Value> read_binary(int index, unsigned type) const;

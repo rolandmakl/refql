@@ -52,6 +52,21 @@ def postgres_lookups(tree):
                 f"--benchmark_out={tree / f'lookup-{rows}.json'}")
 
 
+def postgres_streams(tree):
+    command("cmake", "--build", tree, "--parallel", "3", "--target", "bench_postgres_stream")
+    exe = tree / "benchmarks" / "bench_postgres_stream"
+    for shape in ("small", "blob"):
+        command(exe, shape, "--benchmark_enable_random_interleaving=true", "--benchmark_repetitions=9",
+                "--benchmark_report_aggregates_only=true", "--benchmark_out_format=json",
+                f"--benchmark_out={tree / f'stream-{shape}.json'}")
+        memory = {}
+        for mode in ("own", "view"):
+            for setting in (1, 16, 64, 256, 1024, "64-wait12us"):
+                name = f"prepared/{mode}/{setting}"
+                memory[name] = measured(tree, exe, shape, f"--benchmark_filter=^stream/{name}/")
+        report(tree / f"stream-{shape}-memory.json", memory)
+
+
 def runtime(tree, backend):
     command("cmake", "--build", tree, "--parallel", "3", "--target", f"bench_{backend}")
     exe = tree / "benchmarks" / f"bench_{backend}"
@@ -86,5 +101,7 @@ if __name__ == "__main__":
         compilation(tree, backend)
     elif action == "benchmark-lookup":
         postgres_lookups(tree)
+    elif action == "benchmark-stream":
+        postgres_streams(tree)
     else:
         runtime(tree, backend)

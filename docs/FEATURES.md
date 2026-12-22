@@ -37,9 +37,9 @@ CMake discovery from versions actually tested.
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [Keyset pagination](KEYSET.md) | Typed and dynamic single-source orders with a primary key | Same |
 | Ordered NULLs | First ascending, last descending | Same, with explicit placement on nullable expressions |
-| [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered or single-row execution |
-| [Borrowed views](BORROWED_VIEWS.md) | Checked TEXT and BLOB views from the current statement | Checked binary text and bytea views from the current single-row result |
-| Streaming | Statement stepping | Single-row mode, early close drains results |
+| [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered, single-row or chunked execution |
+| [Borrowed views](BORROWED_VIEWS.md) | Checked TEXT and BLOB views from the current statement | Checked binary text and bytea views from the current row |
+| Streaming | Statement stepping | Single-row or [chunked mode](STREAMING.md#postgresql-chunked-streaming), early close drains results |
 | Multiple open streams per connection | Yes, serialize calls | One active stream |
 | Transaction guard | Deferred, immediate or exclusive | Explicit BEGIN, failed transaction requires rollback |
 | Native diagnostics | Primary and extended codes | Result status and SQLSTATE where available |

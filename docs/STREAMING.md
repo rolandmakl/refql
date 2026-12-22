@@ -97,6 +97,65 @@ A [prepared SELECT](PREPARED_SELECT.md) also offers `prepared->stream(query)`.
 The result owns its decoder and retains the resources it needs until
 close. Finish one stream before executing the same operation again.
 
+## PostgreSQL chunked streaming
+
+PostgreSQL normally returns one row per libpq result. For a scan that
+consumes many rows, pass `refql::postgres::chunked{n}` to receive up to
+`n` rows per result. The application still receives one row at a time.
+
+```cpp
+auto options = refql::postgres::chunked{64};
+auto rows = refql::stream(db, query, options);
+if (!rows)
+    return std::unexpected(rows.error());
+
+for (auto& row : *rows) {
+    if (!row)
+        return std::unexpected(row.error());
+    consume(*row);
+}
+```
+
+The same policy can be passed last to `for_each_view(db, query, visitor, options)`,
+`plan->stream(query, options)` and `plan->for_each_view(query, visitor, options)`.
+It is selected per execution. `chunked{}` requests 64 rows. Size 1 uses
+the original single-row path. Zero and values above `INT_MAX` fail before
+sending the query. The policy changes no SQL, parameter or prepared shape.
+
+This bounds rows per result. Byte usage still depends on row width.
+A larger chunk can delay the first row and increase memory use for BLOBs.
+If a server error interrupts a chunk, fewer rows may reach the caller
+before the error than with single-row mode. A callback can already have
+processed earlier chunks. Use explicit transactions for any associated
+database changes. See [measurements](CHUNKED_STREAMING.md).
+
+### Active waiting between chunks
+
+To reduce repeated socket sleeps during a fast scan, combine `chunked`
+with `active_wait` in either order. The budget is a runtime
+`std::chrono::microseconds` value. Both `stream` and `for_each_view`
+accept it on one-shot and prepared calls.
+
+```cpp
+using namespace std::chrono_literals;
+auto options = refql::postgres::chunked{64} | refql::postgres::active_wait{12us};
+auto status = refql::for_each_view(db, query, visitor, options);
+```
+
+Without `active_wait`, libpq blocks normally. `active_wait{}` requests
+12 µs of active waiting per chunk boundary. Zero disables it. A negative
+budget or a positive budget with `chunked{1}` fails before sending SQL.
+The cursor copies the budget when it opens. The first result and cleanup
+use the usual blocking path.
+
+Between chunks the driver checks for a buffered result, then briefly
+checks for new input. When the budget expires, it resumes blocking.
+It never cancels or retries a query. The budget limits the active phase
+only. A single libpq call or scheduling delay can exceed it. The driver
+can spend more CPU time on each scan, especially if the server is remote
+or the client shares a busy core. Compare [timings](CHUNKED_STREAMING.md#p7f--active-waiting)
+on representative data before enabling it.
+
 ## Range and lifetime rules
 
 - A result set is a synchronous, single-pass C++20 input range. Each

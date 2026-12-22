@@ -67,11 +67,11 @@ class prepared_select
     [[no_unique_address]] selection selection_;
 
     template<retrieval Mode>
-    auto run(const Base& base, auto&& projection, auto&... visitor)
+    auto run(const Base& base, auto&& projection, auto&... args)
     {
         return with_description(base, projection, sources_, [&](select_description d) {
             auto dispatch = [&] {
-                return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d, visitor...);
+                return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d, args...);
             };
             if (!clauses_.matches(d) || !selection_.matches(d))
                 return decltype(dispatch())(std::unexpected(error{-1, -1,
@@ -81,12 +81,12 @@ class prepared_select
     }
 
     template<retrieval Mode>
-    auto invoke(auto&& query, auto&... visitor)
+    auto invoke(auto&& query, auto&... args)
     {
         if constexpr (std::same_as<Query, Base>)
-            return run<Mode>(query, Projection{}, visitor...);
+            return run<Mode>(query, Projection{}, args...);
         else
-            return run<Mode>(query.base, std::forward<decltype(query)>(query).projection, visitor...);
+            return run<Mode>(query.base, std::forward<decltype(query)>(query).projection, args...);
     }
 
 public:
@@ -108,20 +108,23 @@ public:
         return invoke<retrieval::batch>(query);
     }
 
-    template<class Visitor> requires cursor_backend<Handle> && view_visitor<Visitor, Projection>
-    [[nodiscard]] result<void> for_each_view(const Query& query, Visitor&& visit)
+    template<class Visitor, class... Options>
+        requires cursor_backend<Handle, Options...> && view_visitor<Visitor, Projection>
+    [[nodiscard]] result<void> for_each_view(const Query& query, Visitor&& visit, const Options&... options)
     {
-        return invoke<retrieval::borrowed>(query, visit);
+        return invoke<retrieval::borrowed>(query, visit, options...);
     }
 
-    [[nodiscard]] auto stream(const Query& query) requires cursor_backend<Handle>
+    template<class... Options> requires cursor_backend<Handle, Options...>
+    [[nodiscard]] auto stream(const Query& query, const Options&... options)
     {
-        return invoke<retrieval::lazy>(query);
+        return invoke<retrieval::lazy>(query, options...);
     }
 
-    [[nodiscard]] auto stream(Query&& query) requires cursor_backend<Handle>
+    template<class... Options> requires cursor_backend<Handle, Options...>
+    [[nodiscard]] auto stream(Query&& query, const Options&... options)
     {
-        return invoke<retrieval::lazy>(std::move(query));
+        return invoke<retrieval::lazy>(std::move(query), options...);
     }
 };
 

@@ -71,7 +71,9 @@ auto consume = [&](std::string_view text) {
 
 An escaped `std::string_view` or `std::span` has no generation check.
 SQLite can invalidate bytes on conversion, step, reset or finalization.
-PostgreSQL releases the current single-row result as the stream advances.
+PostgreSQL invalidates a cursor row on every advance, even inside
+a [chunk](STREAMING.md#postgresql-chunked-streaming). A chunk can keep
+the underlying bytes allocated longer. The callback lifetime still applies.
 Use owning values across callback boundaries, including for asynchronous
 work. The cursor stays private and blocks reuse of the prepared statement.
 PostgreSQL also reserves the session until cleanup finishes.

@@ -152,13 +152,29 @@ class cursor
 {
     std::shared_ptr<detail::connection_state> state_;
     std::optional<result_buffer> current_;
+    // Stable across cursor moves. A new result expires the previous
+    // weak owner before this position is reused.
+    struct chunk_position
+    {
+        int index = 0;
+        int count = 0;
+        std::chrono::microseconds wait{};
+    };
+    std::unique_ptr<chunk_position> chunk_;
     explicit cursor(const std::shared_ptr<detail::connection_state>& state) : state_(state) {}
-    static result<cursor> start(auto& target, const parameter_list&, const char* sql = nullptr);
+    static result<cursor> start(auto& target, const parameter_list&, chunked, active_wait,
+                                const char* sql = nullptr);
+    result<row_view> chunk_row();
     pg_result* drain() noexcept;
-    void accept(pg_result* data) { current_ = result_buffer(data); }
+    void accept(pg_result* data)
+    {
+        current_ = result_buffer(data);
+        if (chunk_)
+            current_->cache_binary_types();
+    }
 
-    friend result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>);
-    friend result<cursor> open_select(connection&, open_select_request<parameter_list>);
+    friend result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>, chunked, active_wait);
+    friend result<cursor> open_select(connection&, open_select_request<parameter_list>, chunked, active_wait);
     friend result<std::optional<row_view>> next_row(cursor&);
     friend result<void> close_cursor(cursor&);
 
@@ -171,6 +187,28 @@ public:
 
 [[nodiscard]] result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>);
 [[nodiscard]] result<cursor> open_select(connection&, open_select_request<parameter_list>);
+[[nodiscard]] result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>, chunked);
+[[nodiscard]] result<cursor> open_select(prepared_statement&, open_select_request<parameter_list>, chunked, active_wait);
+[[nodiscard]] result<cursor> open_select(connection&, open_select_request<parameter_list>, chunked);
+[[nodiscard]] result<cursor> open_select(connection&, open_select_request<parameter_list>, chunked, active_wait);
+
+template<class Target> requires (std::same_as<Target, connection> || std::same_as<Target, prepared_statement>)
+[[nodiscard]] result<cursor> open_select(Target& target, open_select_request<parameter_list> request,
+                                          const policy_set<chunked>& options)
+{
+    return open_select(target, request, options.get<chunked>());
+}
+
+template<class Target, class... P>
+    requires (std::same_as<Target, connection> || std::same_as<Target, prepared_statement>)
+          && (sizeof...(P) == 2) && policy_set<P...>::template contains<chunked>
+          && policy_set<P...>::template contains<active_wait>
+[[nodiscard]] result<cursor> open_select(Target& target, open_select_request<parameter_list> request,
+                                          const policy_set<P...>& options)
+{
+    return open_select(target, request, options.template get<chunked>(), options.template get<active_wait>());
+}
+
 [[nodiscard]] result<std::optional<row_view>> next_row(cursor&);
 [[nodiscard]] result<void> close_cursor(cursor&);
 

@@ -30,6 +30,12 @@ positions. Updates and erases always return a count.
 
 ## Using PostgreSQL
 
+[`postgres::chunked{n}`](STREAMING.md#postgresql-chunked-streaming) is an
+execution strategy for `stream` and `for_each_view` only. Use it alone,
+in a singleton set, or with [`postgres::active_wait{budget}`](STREAMING.md#active-waiting-between-chunks)
+in either order on a connection or a prepared SELECT. The wait policy
+requires `chunked`.
+
 For [bulk lookups](CRUD.md#bulk-lookups), `postgres::lateral_lookup{}`
 works alone, in a singleton set or with `batch_size` in either order.
 It shares the execution strategy category with `pipelined` and `binary_copy`.

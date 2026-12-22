@@ -18,9 +18,10 @@ struct open_request_probe
     operator open_select_request<Writer>() const;
 };
 
-template<class DB>
-concept cursor_backend = requires(DB& db, open_request_probe request) {
-    open_select(db, request);
+template<class DB, class... Options>
+concept cursor_backend = sizeof...(Options) <= 1 && requires(DB& db, open_request_probe request,
+                                                             const Options&... options) {
+    open_select(db, request, options...);
 };
 
 template<class Scope, class Projection>
@@ -96,9 +97,9 @@ result<std::vector<typename Projection::row_type>> collect_rows(
 
 template<class DB, class Projection, class Write>
 auto open_rows(DB& db, Projection&& projection,
-               select_description description, Write& write)
+               select_description description, Write& write, const auto&... options)
 {
-    auto cursor = open_select(db, {description, write});
+    auto cursor = open_select(db, {description, write}, options...);
     using decoder = std::remove_cvref_t<decltype(decoder_for(projection))>;
     using row_type = typename std::remove_cvref_t<Projection>::row_type;
     using rows = result_set<row_type, typename decltype(cursor)::value_type, decoder>;
@@ -130,14 +131,14 @@ auto query_writer(const auto& query, const char* operation)
 // The same visitor and collectors run on a connection or a prepared handle.
 template<retrieval Mode, class DB, class Query, class Projection>
 auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description,
-                     auto&... visitor)
+                     auto&... args)
 {
     auto write = query_writer(query, "select");
 
     if constexpr (Mode == retrieval::borrowed)
-        return visit_rows<std::remove_cvref_t<Projection>>(db, description, write, visitor...);
+        return visit_rows<std::remove_cvref_t<Projection>>(db, description, write, args...);
     else if constexpr (Mode == retrieval::lazy)
-        return open_rows(db, std::forward<Projection>(projection), description, write);
+        return open_rows(db, std::forward<Projection>(projection), description, write, args...);
     else if constexpr (Mode == retrieval::batch)
         return collect_batch(db, projection, description, write);
     else
@@ -158,10 +159,10 @@ auto with_description(const Query& query, const Projection& projection, const So
 }
 
 template<retrieval Mode, class Projection, class DB, class Query>
-auto execute_query(DB& db, const Query& query, Projection&& projection, auto&... visitor)
+auto execute_query(DB& db, const Query& query, Projection&& projection, auto&... args)
 {
     return with_description(query, projection, Query::scope_type::describe_sources(db), [&](auto description) {
-        return dispatch_select<Mode>(db, query, std::forward<Projection>(projection), description, visitor...);
+        return dispatch_select<Mode>(db, query, std::forward<Projection>(projection), description, args...);
     });
 }
 

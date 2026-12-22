@@ -51,6 +51,10 @@ Run `./dev postgres benchmark-lookup` for the separate
 [B12 comparison](LATERAL_LOOKUPS.md). It varies table size independently
 of the standard suite and records generic plans and timings for 240 cases.
 
+Run `./dev postgres benchmark-stream` for the separate
+[P7 and P7f comparison](CHUNKED_STREAMING.md) of wall time, process CPU time,
+first-row delay and peak client memory for owning and borrowed streams.
+
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
 and [complete PostgreSQL results](benchmarks/postgres.md) for all 127

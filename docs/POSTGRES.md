@@ -225,7 +225,11 @@ use a guarded conversion that reports SQLSTATE `22P02` for invalid input.
 PostgreSQL arithmetic and rounding can differ from SQLite.
 
 `execute` buffers the result. `stream` sends the query immediately and
-uses [libpq single-row mode](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
+uses [libpq single-row mode](https://www.postgresql.org/docs/17/libpq-single-row-mode.html)
+by default. [`postgres::chunked{n}`](STREAMING.md#postgresql-chunked-streaming)
+requests up to `n` rows per result for `stream` or `for_each_view`.
+The optional [`postgres::active_wait`](STREAMING.md#active-waiting-between-chunks)
+policy lets the client check for input briefly before blocking between chunks.
 The connection is busy until exhaustion or close. Each `next()` decodes
 an owning row. A server error may arrive after earlier rows or during
 explicit close. Early close and destruction **drain the remaining results**

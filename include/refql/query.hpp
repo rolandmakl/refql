@@ -28,42 +28,48 @@ template<class DB, class Query, class T, class Scope>
 }
 
 /// Open a single-pass result set. Bound values are consumed during opening. Later reads and close can fail.
-template<detail::cursor_backend DB, detail::entity_query Query>
-[[nodiscard]] auto stream(DB& db, const Query& query)
+template<class DB, detail::entity_query Query, class... Options>
+    requires detail::cursor_backend<DB, Options...>
+[[nodiscard]] auto stream(DB& db, const Query& query, const Options&... options)
 {
     return detail::execute_query<detail::retrieval::lazy>(
-        db, query, detail::record_projection<typename Query::entity_type>{});
+        db, query, detail::record_projection<typename Query::entity_type>{}, options...);
 }
 
 /// Open a single-pass result set. Bound values are consumed during opening. Later reads and close can fail.
-template<detail::cursor_backend DB, class Query, class Projection>
-[[nodiscard]] auto stream(DB& db, const projected_query<Query, Projection>& query)
+template<class DB, class Query, class Projection, class... Options>
+    requires detail::cursor_backend<DB, Options...>
+[[nodiscard]] auto stream(DB& db, const projected_query<Query, Projection>& query, const Options&... options)
 {
-    return detail::execute_query<detail::retrieval::lazy>(db, query.base, query.projection);
+    return detail::execute_query<detail::retrieval::lazy>(db, query.base, query.projection, options...);
 }
 
 /// Transfer the projection after successful opening when the query is disposable.
-template<detail::cursor_backend DB, class Query, class Projection>
-[[nodiscard]] auto stream(DB& db, projected_query<Query, Projection>&& query)
+template<class DB, class Query, class Projection, class... Options>
+    requires detail::cursor_backend<DB, Options...>
+[[nodiscard]] auto stream(DB& db, projected_query<Query, Projection>&& query, const Options&... options)
 {
-    return detail::execute_query<detail::retrieval::lazy>(db, query.base, std::move(query.projection));
+    return detail::execute_query<detail::retrieval::lazy>(db, query.base, std::move(query.projection), options...);
 }
 
 /// Visit each row synchronously. Borrowed data expires on return from the callback.
 /// Return false to stop, or return a checked result to propagate failures.
-template<detail::cursor_backend DB, detail::entity_query Query, class Visitor>
-    requires detail::view_visitor<Visitor, detail::record_projection<typename Query::entity_type>>
-[[nodiscard]] result<void> for_each_view(DB& db, const Query& query, Visitor&& visit)
+template<class DB, detail::entity_query Query, class Visitor, class... Options>
+    requires detail::cursor_backend<DB, Options...>
+          && detail::view_visitor<Visitor, detail::record_projection<typename Query::entity_type>>
+[[nodiscard]] result<void> for_each_view(DB& db, const Query& query, Visitor&& visit, const Options&... options)
 {
     return detail::execute_query<detail::retrieval::borrowed>(
-        db, query, detail::record_projection<typename Query::entity_type>{}, visit);
+        db, query, detail::record_projection<typename Query::entity_type>{}, visit, options...);
 }
 
-template<detail::cursor_backend DB, class Query, class Projection, class Visitor>
-    requires detail::view_visitor<Visitor, Projection>
-[[nodiscard]] result<void> for_each_view(DB& db, const projected_query<Query, Projection>& query, Visitor&& visit)
+template<class DB, class Query, class Projection, class Visitor, class... Options>
+    requires detail::cursor_backend<DB, Options...>
+          && detail::view_visitor<Visitor, Projection>
+[[nodiscard]] result<void> for_each_view(DB& db, const projected_query<Query, Projection>& query,
+                                         Visitor&& visit, const Options&... options)
 {
-    return detail::execute_query<detail::retrieval::borrowed>(db, query.base, query.projection, visit);
+    return detail::execute_query<detail::retrieval::borrowed>(db, query.base, query.projection, visit, options...);
 }
 
 } // namespace refql

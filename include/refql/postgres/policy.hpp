@@ -2,6 +2,7 @@
 
 #include <refql/policy.hpp>
 
+#include <chrono>
 #include <cstddef>
 
 namespace refql::postgres {
@@ -9,6 +10,20 @@ namespace refql::postgres {
 using refql::operator|;
 
 struct execution_strategy {};
+
+/// Maximum result rows buffered together by libpq for a streaming SELECT.
+struct chunked
+{
+    using policy_category = execution_strategy;
+    std::size_t rows = 64;
+};
+
+/// Opt into a bounded active wait between chunks before blocking in libpq.
+struct active_wait
+{
+    using policy_category = active_wait;
+    std::chrono::microseconds budget{12};
+};
 
 /// Look up each key with a correlated LEFT JOIN LATERAL in the grouped statement.
 struct lateral_lookup

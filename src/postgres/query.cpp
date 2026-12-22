@@ -3,6 +3,9 @@
 #include "state.hpp"
 #include "../sql/select.hpp"
 
+#include <chrono>
+#include <limits>
+
 namespace refql::postgres {
 namespace {
 
@@ -112,12 +115,24 @@ result<void> execute_select(prepared_statement& stmt, select_request<parameter_l
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
-result<cursor> cursor::start(auto& target, const parameter_list& params, const char* sql)
+result<cursor> cursor::start(auto& target, const parameter_list& params, chunked options,
+                             active_wait wait, const char* sql)
 {
+    if (!options.rows || options.rows > std::numeric_limits<int>::max())
+        return detail::failure("stream", "chunk size must be in [1, INT_MAX]");
+    if (wait.budget.count() < 0)
+        return detail::failure("stream", "active wait budget must be nonnegative");
+    if (options.rows == 1 && wait.budget.count())
+        return detail::failure("stream", "active waiting requires a chunk size greater than one");
     const auto& state = target.state_;
     if (!state || !state->db || state->busy)
         return detail::failure("stream", "connection unavailable");
     auto* db = state->db.get();
+    cursor stream(state);
+    if (options.rows > 1) {
+        stream.chunk_ = std::make_unique<chunk_position>();
+        stream.chunk_->wait = wait.budget;
+    }
     detail::arguments args(params);
     int sent;
     if constexpr (std::same_as<decltype(target), prepared_statement&>) {
@@ -131,23 +146,48 @@ result<cursor> cursor::start(auto& target, const parameter_list& params, const c
     }
     if (!sent)
         return detail::native_error(db, nullptr, "stream");
-    cursor stream(state);
     state->busy = true;
-    if (!PQsetSingleRowMode(db))
+    if (stream.chunk_) {
+        if (!PQsetChunkedRowsMode(db, static_cast<int>(options.rows)))
+            return detail::failure("stream", "cannot enable chunked mode");
+    } else if (!PQsetSingleRowMode(db)) {
         return detail::failure("stream", "cannot enable single-row mode");
+    }
     return stream;
 }
 
 result<cursor> open_select(prepared_statement& stmt, open_select_request<parameter_list> request)
 {
+    return open_select(stmt, request, chunked{1});
+}
+
+result<cursor> open_select(prepared_statement& stmt, open_select_request<parameter_list> request, chunked options)
+{
+    return open_select(stmt, request, options, active_wait{std::chrono::microseconds::zero()});
+}
+
+result<cursor> open_select(prepared_statement& stmt, open_select_request<parameter_list> request,
+                           chunked options, active_wait wait)
+{
     parameter_list params;
     params.reserve(stmt.parameter_count());
     if (auto bound = request.write(params); !bound)
         return std::unexpected(std::move(bound.error()));
-    return cursor::start(stmt, params);
+    return cursor::start(stmt, params, options, wait);
 }
 
 result<cursor> open_select(connection& db, open_select_request<parameter_list> request)
+{
+    return open_select(db, request, chunked{1});
+}
+
+result<cursor> open_select(connection& db, open_select_request<parameter_list> request, chunked options)
+{
+    return open_select(db, request, options, active_wait{std::chrono::microseconds::zero()});
+}
+
+result<cursor> open_select(connection& db, open_select_request<parameter_list> request,
+                           chunked options, active_wait wait)
 {
     parameter_list params;
     auto sql = detail::select_statement(request.query, params);
@@ -155,7 +195,7 @@ result<cursor> open_select(connection& db, open_select_request<parameter_list> r
         return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
         return std::unexpected(std::move(bound.error()));
-    return cursor::start(db, params, sql->c_str());
+    return cursor::start(db, params, options, wait, sql->c_str());
 }
 
 // PQgetResult must reach the final null even after early termination or
@@ -170,8 +210,8 @@ PGresult* cursor::drain() noexcept
     PGresult* error = nullptr;
     while (auto* data = PQgetResult(db)) {
         auto status = PQresultStatus(data);
-        if (!error && status != PGRES_SINGLE_TUPLE && status != PGRES_TUPLES_OK
-            && status != PGRES_COMMAND_OK)
+        if (!error && status != PGRES_SINGLE_TUPLE && status != PGRES_TUPLES_CHUNK
+            && status != PGRES_TUPLES_OK && status != PGRES_COMMAND_OK)
             error = data;
         else
             PQclear(data);
@@ -192,12 +232,53 @@ result<void> close_cursor(cursor& stream)
     return {};
 }
 
+result<row_view> cursor::chunk_row()
+{
+    auto row = current_->row(chunk_->index);
+    if (row)
+        row->position_ = &chunk_->index;
+    return row;
+}
+
+// An available result (including a server error) belongs to PQgetResult.
+// If the budget expires, let that same call block normally. Measure elapsed
+// time so even the largest microsecond budget cannot overflow a deadline.
+static bool wait_for_chunk(PGconn* db, std::chrono::microseconds budget)
+{
+    using namespace std::chrono;
+    if (!PQisBusy(db))
+        return true;
+    const auto start = steady_clock::now();
+    auto next_check = start;
+    for (auto now = start; duration_cast<microseconds>(now - start) < budget; now = steady_clock::now()) {
+        // Space out empty reads instead of issuing a syscall on every spin.
+        if (now < next_check)
+            continue;
+        if (!PQconsumeInput(db))
+            return false;
+        if (!PQisBusy(db))
+            break;
+        next_check = now + microseconds{2};
+    }
+    return true;
+}
+
 result<std::optional<row_view>> next_row(cursor& stream)
 {
-    stream.current_.reset();
     if (!stream.state_)
         return std::nullopt;
+    if (stream.chunk_ && stream.chunk_->index + 1 < stream.chunk_->count) {
+        ++stream.chunk_->index;
+        return stream.chunk_row();
+    }
+    stream.current_.reset();
     auto* db = stream.state_->db.get();
+    if (stream.chunk_ && stream.chunk_->count && stream.chunk_->wait.count()
+        && !wait_for_chunk(db, stream.chunk_->wait)) {
+        auto error = detail::native_error(db, nullptr, "next_row");
+        (void)close_cursor(stream);
+        return error;
+    }
     auto* data = PQgetResult(db);
     if (!data)
         return detail::failure("next_row", "missing final query result");
@@ -205,6 +286,12 @@ result<std::optional<row_view>> next_row(cursor& stream)
     switch (PQresultStatus(data)) {
     case PGRES_SINGLE_TUPLE:
         return stream.current_->row(0);
+    case PGRES_TUPLES_CHUNK:
+        if (!stream.chunk_ || !stream.current_->row_count())
+            return detail::failure("next_row", "invalid result chunk");
+        stream.chunk_->index = 0;
+        stream.chunk_->count = stream.current_->row_count();
+        return stream.chunk_row();
     case PGRES_TUPLES_OK:
         if (auto closed = close_cursor(stream); !closed)
             return std::unexpected(std::move(closed.error()));

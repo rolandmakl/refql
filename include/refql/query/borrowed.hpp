@@ -109,9 +109,10 @@ result<bool> visit_view(Visitor& visit, const Row& row)
 // Keep the cursor private. next() cannot advance until the visitor returns.
 // Reuse the same exhaustion, error and close handling as owning streams.
 template<class Projection>
-result<void> visit_rows(auto& db, select_description description, auto& write, auto& visit)
+result<void> visit_rows(auto& db, select_description description, auto& write, auto& visit,
+                        const auto&... options)
 {
-    auto cursor = open_select(db, {description, write});
+    auto cursor = open_select(db, {description, write}, options...);
     if (!cursor)
         return std::unexpected(std::move(cursor.error()));
     using decoder = view_decoder<Projection>;

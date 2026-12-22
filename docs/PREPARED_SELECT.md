@@ -86,6 +86,10 @@ transaction, follow the backend's normal recovery rules.
   wrapper and query. Passing a disposable projected query with `std::move`
   transfers its projection after a successful open.
 
+On PostgreSQL, `stream` and `for_each_view` also accept
+[`postgres::chunked{n}`](STREAMING.md#postgresql-chunked-streaming)
+as the final argument. The same plan can use a different size on each call.
+
 A prepared operation is move-constructible and owns its native handle.
 Serialize access to it and its session. An active stream blocks another
 execution on that handle until exhaustion, close, failure or destruction.
@@ -120,7 +124,7 @@ flowchart TB
     end
     subgraph postgres["librefql-postgres · compiled C++23"]
         pgPrep["Render SQL and prepare named statement"]
-        pgRun["Execute prepared or send in single-row mode"]
+        pgRun["Execute prepared or stream single rows or chunks"]
     end
     prepADL --> sqPrep
     prepADL --> pgPrep

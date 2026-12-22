@@ -380,6 +380,12 @@ and the [sequence backend](../tests/query/sequence.cpp) only streaming.
 | `next_row(Cursor&)` | Return `result<std::optional<Reader>>`. An empty optional means completion. |
 | `close_cursor(Cursor&)` | Release the cursor and return `result<void>`, including cleanup failures. |
 
+If a caller supplies a stream policy, the common layer requires
+`open_select(target, request, options)` through ADL on the connection
+or prepared handle and the whole policy. Store any settings needed for
+later steps in the cursor. The two-argument opening operation still
+handles calls without a policy.
+
 The opening request contains the same SELECT description and write
 callback as eager SELECT. It has no read callback. Consume the writer
 synchronously and own any required data before returning. The cursor must
@@ -414,7 +420,8 @@ same callback for the inserted key. A PostgreSQL `table_definition`
 adds physical types to the common metadata for DDL and inspection.
 
 The [PostgreSQL SELECT overloads](../src/postgres/query.cpp) buffer eager
-results or use libpq single-row mode for a cursor. The cursor holds the
+results or use libpq single-row or [chunked mode](STREAMING.md#postgresql-chunked-streaming)
+for a cursor. The cursor holds the
 session and one result at a time. Its opening call copies operands into
 libpq before returning. Closing drains unread results, releases the session
 and performs deferred cleanup. Server errors can surface on a later read

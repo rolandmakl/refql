@@ -334,6 +334,12 @@ a result. Both paths release the cursor on exhaustion or failure. Early
 exit supports continuation, explicit cleanup or RAII destruction.
 See the [streaming contract](docs/STREAMING.md).
 
+[PostgreSQL chunked streaming](docs/STREAMING.md#postgresql-chunked-streaming)
+uses a policy-aware `open_select` overload selected by the common layer.
+The cursor advances inside one libpq result before fetching another.
+A checked row requires both a live result and the current position in
+that result. Owning and borrowed decoders still see one row at a time.
+
 **Borrowed views (C8).** [`for_each_view`](docs/BORROWED_VIEWS.md)
 uses the same cursor and prepared shape checks with a private decoder.
 [`view_t<T>`](include/refql/view.hpp) uses `std::meta::define_aggregate`

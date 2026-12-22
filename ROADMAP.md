@@ -490,6 +490,27 @@ remain unchanged by default. See [D067](docs/DECISIONS.md#d067--opt-in-postgresq
 | B12d | [Dispatch, ordering, ownership, errors and rollback](tests/postgres/lateral.cpp) and [backend exclusions](tests/postgres/both.cpp) |
 | B12e | [Benchmark](benchmarks/postgres/lookups.cpp) and [plans and timings](docs/LATERAL_LOOKUPS.md) across five table sizes |
 
+## C12 — C++ branch prediction
+
+Profile hot paths on SQLite and PostgreSQL and benchmark whether C++
+`[[likely]]` and `[[unlikely]]` hints improve performance on consistently
+skewed branches.
+
+## P7 — PostgreSQL chunked streaming
+
+Complete for one-shot and prepared SELECTs. The default stays single-row.
+See [D068](docs/DECISIONS.md#d068--postgresql-chunked-streaming) and
+[D069](docs/DECISIONS.md#d069--optional-active-waiting-between-postgresql-chunks).
+
+| Step | Delivered |
+|---|---|
+| P7a | [`postgres::chunked{n}`](docs/STREAMING.md#postgresql-chunked-streaming) and constrained ADL dispatch |
+| P7b | [Cursor](src/postgres/query.cpp) with one libpq result per chunk for owning and borrowed reads |
+| P7c | Per-step row expiration, error propagation and draining on close |
+| P7d | [Boundary, lifetime, prepared reuse and error tests](tests/postgres/chunked.cpp) |
+| P7e | [Scan benchmarks](benchmarks/postgres/stream.cpp) and [CPU, elapsed time, latency and memory results](docs/CHUNKED_STREAMING.md) |
+| P7f | Complete. Optional [active waiting between chunks](docs/STREAMING.md#active-waiting-between-chunks), [tests](tests/postgres/chunked.cpp) and [wait budget comparison](docs/CHUNKED_STREAMING.md#p7f--active-waiting). Existing waits remain blocking by default. |
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -548,3 +569,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C6.1 — Composite keyset comparisons | Complete |
 | P6 — PostgreSQL index bounds for expanded page predicates | Complete |
 | B12 — PostgreSQL lateral lookups | Complete ([measurements](docs/LATERAL_LOOKUPS.md)) |
+| C12 — C++ branch prediction | Proposed |
+| P7 — PostgreSQL chunked streaming | P7a–P7f complete ([measurements](docs/CHUNKED_STREAMING.md)) |

@@ -116,7 +116,7 @@ result<std::int64_t> result_buffer::affected_rows() const
 
 result<int> row_view::column_count() const
 {
-    if (lifetime_.expired())
+    if (!valid())
         return detail::failure("row", "expired row");
     return columns_;
 }
@@ -124,7 +124,7 @@ result<int> row_view::column_count() const
 bool row_view::valid_column(int index) const noexcept
 {
     // Access to the result and destruction of its owner are serialized.
-    return !lifetime_.expired() && index >= 0 && index < columns_;
+    return valid() && index >= 0 && index < columns_;
 }
 
 static std::unexpected<error> invalid_column()

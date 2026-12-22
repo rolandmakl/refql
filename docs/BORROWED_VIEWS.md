@@ -82,6 +82,8 @@ fields cannot determine a C++ aggregate's member names and types.
 
 A [prepared SELECT](PREPARED_SELECT.md) also offers
 `plan->for_each_view(query, callback)` with the usual shape checks.
+PostgreSQL also accepts [`postgres::chunked{n}`](STREAMING.md#postgresql-chunked-streaming)
+after the callback. Borrowed text and bytes still expire when the callback returns.
 The visitor runs synchronously as an lvalue with a const row. It can return
 
 | Return type | Behavior |
