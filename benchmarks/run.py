@@ -43,13 +43,14 @@ def compilation(tree, backend):
     report(tree / "compilation.json", results)
 
 
-def postgres_lookups(tree):
-    command("cmake", "--build", tree, "--parallel", "3", "--target", "bench_postgres_lookup")
+def postgres_key_groups(tree, operation):
+    target = f"bench_postgres_{operation}"
+    command("cmake", "--build", tree, "--parallel", "3", "--target", target)
     for rows in (1000, 10000, 50000, 100000, 1000000):
-        command(tree / "benchmarks" / "bench_postgres_lookup", str(rows),
+        command(tree / "benchmarks" / target, str(rows),
                 "--benchmark_enable_random_interleaving=true", "--benchmark_repetitions=7",
                 "--benchmark_report_aggregates_only=true", "--benchmark_out_format=json",
-                f"--benchmark_out={tree / f'lookup-{rows}.json'}")
+                f"--benchmark_out={tree / f'{operation}-{rows}.json'}")
 
 
 def postgres_streams(tree):
@@ -99,8 +100,8 @@ if __name__ == "__main__":
            compiler=subprocess.check_output(["c++", "--version"], text=True).splitlines()[0], flags=flags))
     if action == "benchmark-compile":
         compilation(tree, backend)
-    elif action == "benchmark-lookup":
-        postgres_lookups(tree)
+    elif action in ("benchmark-lookup", "benchmark-change"):
+        postgres_key_groups(tree, action.removeprefix("benchmark-"))
     elif action == "benchmark-stream":
         postgres_streams(tree)
     else:

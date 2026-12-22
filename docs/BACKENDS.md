@@ -152,6 +152,13 @@ a prepared handle. PostgreSQL uses this to send one parameterized request.
 Without the hook, for multiple groups, and for explicit preparation,
 the common layer uses `prepare_bulk_change`.
 
+A backend-specific update strategy requires an ADL overload of
+`prepare_bulk_update(db, definition, count, options, std::type_identity<Key>{})`.
+The key type lets the backend constrain the strategy at compile time.
+The common layer applies the group size and forwards the complete policy
+for each shape. An optional `direct_bulk_update` with the same arguments
+serves one-shot calls fitting a single group. Both use `execute_update`.
+
 [Bulk lookups](CRUD.md#bulk-lookups) use the same capacity and preparation
 hooks with `crud_operation::find`. ADL selects `execute_bulk_find` on
 the returned handle. Invoke the `bulk_find_request` writer once per group

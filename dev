@@ -13,7 +13,7 @@ if [ "${1:-}" = postgres ]; then
 fi
 action=${1:-help}
 case "$action" in
-    benchmark|benchmark-lookup|benchmark-stream|benchmark-compile|benchmark-report|tools-image|docs)
+    benchmark|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|benchmark-report|tools-image|docs)
         image=refql-tools:16.2-benchmark-1.9.1
         prefix="$prefix/tools"
         tools=ON
@@ -31,13 +31,13 @@ preset=${2:-debug}
 usage() {
     echo 'Usage: ./dev [postgres] image | shell | {configure|build|test|clean|examples} [debug|release]'
     echo '       ./dev [postgres] benchmark | benchmark-compile | benchmark-report | docs | tools-image'
-    echo '       ./dev postgres benchmark-lookup | benchmark-stream'
+    echo '       ./dev postgres benchmark-lookup | benchmark-change | benchmark-stream'
 }
 
 case "$action" in
     help|-h|--help) usage; exit 0 ;;
     image|tools-image) build_image; exit ;;
-    benchmark-lookup|benchmark-stream)
+    benchmark-lookup|benchmark-change|benchmark-stream)
         [ "$postgres" = ON ] || { usage >&2; exit 2; }
         preset=release ;;
     benchmark|benchmark-compile|benchmark-report|docs) preset=release ;;
@@ -59,7 +59,8 @@ output="$PWD/build/$prefix"
 mkdir -p "$output"
 set -- docker run --rm
 if [ "$postgres" = ON ] && { [ "$action" = test ] || [ "$action" = examples ] ||
-    [ "$action" = benchmark ] || [ "$action" = benchmark-lookup ] || [ "$action" = benchmark-stream ]; }; then
+    [ "$action" = benchmark ] || [ "$action" = benchmark-lookup ] ||
+    [ "$action" = benchmark-change ] || [ "$action" = benchmark-stream ]; }; then
     # The server and test runner share only an isolated loopback interface.
     server_image=postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
     server=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
@@ -91,7 +92,7 @@ case "$action" in
     benchmark-report)
         "$@" python3 benchmarks/report.py "$output"
         exit 0 ;;
-    benchmark|benchmark-lookup|benchmark-stream|benchmark-compile|docs)
+    benchmark|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|docs)
         tree="$output/$action"
         if [ "$action" = docs ]; then
             "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF

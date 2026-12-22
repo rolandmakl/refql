@@ -192,6 +192,9 @@ key uniqueness before the first write. The backend sets the statement
 capacity and prepares each shape. The common layer binds the full group
 through the existing update or erase callback, then sums affected counts.
 SQLite reuses one statement per key. PostgreSQL groups multiple keys.
+For [prefiltered updates](docs/KEY_PREFILTER.md), common templates pass
+the complete policy and key type through ADL. PostgreSQL constrains the
+key type and reuses the existing key slots in the target predicate.
 
 [Bulk lookups](docs/CRUD.md#bulk-lookups) use the same group planner.
 The backend returns one match or miss per input in order. Both SQL

@@ -60,6 +60,20 @@ static_assert(!lookup_backend<refql::sqlite::connection, lateral>);
 static_assert(!lookup_backend<refql::sqlite::connection, decltype(refql::batch_size{} | lateral{})>);
 static_assert(!ordered_backend<refql::postgres::connection, lateral>);
 
+using prefilter = refql::postgres::key_prefilter;
+
+template<class DB, class Policy>
+concept update_backend = requires(DB& db, std::vector<sample>& rows, Policy options) {
+    refql::update_many(db, rows, options);
+    refql::prepare_update_many<sample>(db, rows.size(), options);
+};
+
+static_assert(update_backend<refql::postgres::connection, prefilter>);
+static_assert(!update_backend<refql::sqlite::connection, prefilter>);
+static_assert(!update_backend<refql::sqlite::connection, decltype(prefilter{} | refql::batch_size{})>);
+static_assert(!ordered_backend<refql::postgres::connection, prefilter>);
+static_assert(!lookup_backend<refql::postgres::connection, prefilter>);
+
 int main()
 {
     using test::require;

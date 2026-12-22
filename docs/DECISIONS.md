@@ -1333,3 +1333,17 @@ for available input. It uses a steady clock and spaces repeated probes
 by 2 µs to limit empty reads. At expiry the existing blocking path
 continues. `PQgetResult` still delivers rows, completion and server errors.
 The first fetch, explicit close and destructor never initiate active waits.
+
+## D070 — Optional PostgreSQL update key prefilter
+
+Accepted for B13. The [group-size comparison](KEY_PREFILTER.md) shows that
+a wider VALUES join can make PostgreSQL scan the target table. The tipping
+point varies with the data and planner estimates. Keep existing defaults
+and avoid hidden catalog queries or planner changes.
+
+For built-in integer keys, `postgres::key_prefilter{}` adds a target
+`IN` restriction to multi-row updates. The equality join still associates
+each target with its own values. Both predicates share key parameters.
+ADL selects the direct or prepared path after common sizing. Key checks,
+affected counts and caller transaction boundaries stay the same. Erases
+already restrict the target keys directly and retain their existing SQL.

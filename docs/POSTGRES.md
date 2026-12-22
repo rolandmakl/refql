@@ -168,7 +168,10 @@ For indexed keys, [`postgres::lateral_lookup{}`](LATERAL_LOOKUPS.md) requests
 a correlated lookup per key within each statement.
 
 [Bulk updates and erases](CRUD.md#bulk-updates-and-erases) group distinct keys
-into bounded statements. [Binary COPY](BINARY_COPY.md) imports supplied or
+into bounded statements. [`postgres::key_prefilter{}`](KEY_PREFILTER.md)
+can help integer-key updates use the primary key index.
+
+[Binary COPY](BINARY_COPY.md) imports supplied or
 generated-key entities in one count-only command per call. It locks and
 checks the target in the caller's transaction before transmission.
 

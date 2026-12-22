@@ -511,6 +511,18 @@ See [D068](docs/DECISIONS.md#d068--postgresql-chunked-streaming) and
 | P7e | [Scan benchmarks](benchmarks/postgres/stream.cpp) and [CPU, elapsed time, latency and memory results](docs/CHUNKED_STREAMING.md) |
 | P7f | Complete. Optional [active waiting between chunks](docs/STREAMING.md#active-waiting-between-chunks), [tests](tests/postgres/chunked.cpp) and [wait budget comparison](docs/CHUNKED_STREAMING.md#p7f--active-waiting). Existing waits remain blocking by default. |
 
+## B13 — PostgreSQL bulk update and erase plans
+
+Complete. Keep ordinary updates, erases and group sizes as the defaults.
+See [D070](docs/DECISIONS.md#d070--optional-postgresql-update-key-prefilter).
+
+| Step | Delivered |
+|---|---|
+| B13a | [Target key restriction](src/postgres/crud.cpp) reusing the typed VALUES parameters |
+| B13b | [`postgres::key_prefilter{}`](docs/CRUD.md#bulk-updates-and-erases) for integer keys, optional `batch_size`, direct and prepared ADL paths |
+| B13c | [SQL shape, key validation, reuse and rollback tests](tests/postgres/prefilter.cpp) and [backend exclusions](tests/postgres/both.cpp) |
+| B13d | [Update and erase benchmark](benchmarks/postgres/changes.cpp) and [plans and timings](docs/KEY_PREFILTER.md) across five table sizes |
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -571,3 +583,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B12 — PostgreSQL lateral lookups | Complete ([measurements](docs/LATERAL_LOOKUPS.md)) |
 | C12 — C++ branch prediction | Proposed |
 | P7 — PostgreSQL chunked streaming | P7a–P7f complete ([measurements](docs/CHUNKED_STREAMING.md)) |
+| B13 — PostgreSQL bulk update and erase plans | Complete ([measurements](docs/KEY_PREFILTER.md)) |

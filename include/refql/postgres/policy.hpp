@@ -31,6 +31,12 @@ struct lateral_lookup
     using policy_category = execution_strategy;
 };
 
+/// Restrict multi-row UPDATE targets to the integer keys already bound in VALUES.
+struct key_prefilter
+{
+    using policy_category = execution_strategy;
+};
+
 /// Use binary COPY FROM STDIN with refql::without_keys in a caller-owned transaction.
 struct binary_copy
 {

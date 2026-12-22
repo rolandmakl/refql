@@ -41,6 +41,10 @@ works alone, in a singleton set or with `batch_size` in either order.
 It shares the execution strategy category with `pipelined` and `binary_copy`.
 Only the PostgreSQL lookup overloads accept it.
 
+[`postgres::key_prefilter{}`](KEY_PREFILTER.md) belongs to the same category
+and accepts the same sizing combinations. Only PostgreSQL bulk updates
+with built-in integer keys accept this strategy.
+
 [Binary COPY](BINARY_COPY.md) requires exactly `without_keys` and
 `postgres::binary_copy{}` in either order. The shared execution strategy
 category rejects composition with `postgres::pipelined{}`. One import

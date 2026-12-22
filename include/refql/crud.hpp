@@ -504,11 +504,17 @@ template<class P>
 concept change_policy = std::same_as<P, default_bulk> || std::same_as<P, batch_size>
     || std::same_as<P, policy_set<batch_size>>;
 
-// Only a lookup backend accepting the complete policy can opt into a
-// different strategy. Common size-only calls keep the B8 dispatch.
+// A backend must accept the complete policy for the requested operation.
+// Size-only calls keep the common dispatch.
 template<class T, class DB, class Policy>
 concept lookup_policy = change_policy<Policy> || requires(DB& db, const Policy& options, std::size_t count) {
     prepare_bulk_find(db, describe_table(db, std::type_identity<T>{}), count, options);
+};
+
+template<class T, class DB, class Policy>
+concept update_policy = change_policy<Policy> || requires(DB& db, const Policy& options, std::size_t count) {
+    prepare_bulk_update(db, describe_table(db, std::type_identity<T>{}), count, options,
+                        std::type_identity<key_type_t<T>>{});
 };
 
 template<class T>
@@ -697,6 +703,8 @@ auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t 
     auto prepare = [&](std::size_t size) {
         if constexpr (Kind == crud_operation::find && !change_policy<Policy>)
             return prepare_bulk_find(db, table, size, options);
+        else if constexpr (Kind == crud_operation::update && !change_policy<Policy>)
+            return prepare_bulk_update(db, table, size, options, std::type_identity<key_type_t<T>>{});
         else
             return prepare_bulk_change(db, table, Kind, size);
     };
@@ -740,6 +748,10 @@ auto run_key_groups(auto& db, std::size_t count, const Policy& options, auto run
                 if constexpr (Kind == crud_operation::find && !change_policy<Policy>) {
                     if constexpr (requires { direct_bulk_find(db, table, count, options); })
                         return direct(direct_bulk_find(db, table, count, options));
+                } else if constexpr (Kind == crud_operation::update && !change_policy<Policy>) {
+                    constexpr std::type_identity<key_type_t<T>> key{};
+                    if constexpr (requires { direct_bulk_update(db, table, count, options, key); })
+                        return direct(direct_bulk_update(db, table, count, options, key));
                 } else if constexpr (requires { direct_bulk_change(db, table, Kind, count); }) {
                     return direct(direct_bulk_change(db, table, Kind, count));
                 }
@@ -937,8 +949,8 @@ template<crud_entity T, class DB, class K>
 }
 
 /// Change distinct keys and report the sum of direct changes. Missing keys contribute zero.
-template<detail::change_entity T, class DB, detail::change_policy Policy = detail::default_bulk>
-    requires (entity_descriptor<T>::columns.size() > 1)
+template<detail::change_entity T, class DB, class Policy = detail::default_bulk>
+    requires (entity_descriptor<T>::columns.size() > 1) && detail::update_policy<T, DB, Policy>
 [[nodiscard]] auto prepare_update_many(DB& db, std::size_t count, Policy options = {})
 {
     return detail::prepare_key_groups<T, crud_operation::update>(db, count, options);
@@ -950,9 +962,10 @@ template<detail::change_entity T, class DB, detail::change_policy Policy = detai
     return detail::prepare_key_groups<T, crud_operation::erase>(db, count, options);
 }
 
-template<class DB, std::ranges::contiguous_range R, detail::change_policy Policy = detail::default_bulk>
+template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
     requires std::ranges::sized_range<R> && detail::change_entity<std::ranges::range_value_t<R>>
           && (entity_descriptor<std::ranges::range_value_t<R>>::columns.size() > 1)
+          && detail::update_policy<std::ranges::range_value_t<R>, DB, Policy>
 [[nodiscard]] result<std::int64_t> update_many(DB& db, R&& objects, Policy options = {})
 {
     using T = std::ranges::range_value_t<R>;

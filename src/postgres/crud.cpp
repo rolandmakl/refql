@@ -192,7 +192,7 @@ std::string lateral_find(table_metadata table, std::size_t count, std::string_vi
 }
 
 result<std::string> change_statement(connection& db, table_definition table, crud_operation kind,
-                                     std::size_t count, detail::lookup_method method = detail::lookup_method::join)
+                                     std::size_t count, detail::group_method method = detail::group_method::ordinary)
 {
     if (table.key_index >= table.columns.size() || table.types.size() != table.columns.size())
         return detail::failure("prepare", "invalid bulk table definition");
@@ -200,7 +200,7 @@ result<std::string> change_statement(connection& db, table_definition table, cru
         return detail::failure("prepare", "invalid bulk count");
     if (kind == crud_operation::find) {
         const auto type = detail::type_name(table.types[table.key_index]);
-        if (method == detail::lookup_method::lateral)
+        if (method == detail::group_method::lateral)
             return lateral_find(table, count, type);
         return sql::bulk_find(table, "public.", count, '$', type);
     }
@@ -209,21 +209,26 @@ result<std::string> change_statement(connection& db, table_definition table, cru
     if (count == 1)
         return crud_sql(table, kind);
     const auto key = table.columns[table.key_index].name;
-    if (kind == crud_operation::erase) {
-        sql::builder out(80 + 8 * count);
-        out.append("DELETE FROM public.").identifier(table.name).append(" WHERE ").identifier(key).append(" IN (");
-        for (std::size_t i = 1; i <= count; ++i) {
-            if (i > 1)
+    auto key_list = [&](sql::builder& out, std::size_t stride) {
+        out.identifier(key).append(" IN (");
+        for (std::size_t row = 1; row <= count; ++row) {
+            if (row > 1)
                 out.append(", ");
-            out.parameter('$', i);
+            out.parameter('$', row * stride);
         }
         out.append(")");
+    };
+    if (kind == crud_operation::erase) {
+        sql::builder out(80 + 8 * count);
+        out.append("DELETE FROM public.").identifier(table.name).append(" WHERE ");
+        key_list(out, 1);
         return std::move(out).finish();
     }
 
     // VALUES has no target type context. Cast every placeholder explicitly,
     // in the non-key-then-key order of record_writer.
-    sql::builder out(96 + table.columns.size() * (48 + 18 * count));
+    const bool prefilter = method == detail::group_method::prefilter;
+    sql::builder out(96 + table.columns.size() * (48 + 18 * count) + (prefilter ? 8 * count + 16 : 0));
     out.append("UPDATE public.").identifier(table.name).append(" AS t SET ");
     bool first = true;
     for (const auto& column : table.columns) {
@@ -255,6 +260,12 @@ result<std::string> change_statement(connection& db, table_definition table, cru
         if (!column.primary_key)
             out.identifier(column.name).append(", ");
     out.identifier(key).append(") WHERE t.").identifier(key).append(" = v.").identifier(key);
+    if (prefilter) {
+        // Each VALUES row ends with its key. Reuse those slots to expose
+        // an indexable restriction on the target without binding twice.
+        out.append(" AND t.");
+        key_list(out, table.columns.size());
+    }
     return std::move(out).finish();
 }
 
@@ -284,7 +295,13 @@ result<prepared_statement> prepare_bulk_change(connection& db, table_definition 
 
 result<prepared_statement> detail::prepare_lateral_find(connection& db, table_definition table, std::size_t count)
 {
-    return change_statement(db, table, crud_operation::find, count, lookup_method::lateral)
+    return change_statement(db, table, crud_operation::find, count, group_method::lateral)
+        .and_then([&](const auto& text) { return db.prepare(text); });
+}
+
+result<prepared_statement> detail::prepare_prefiltered_update(connection& db, table_definition table, std::size_t count)
+{
+    return change_statement(db, table, crud_operation::update, count, group_method::prefilter)
         .and_then([&](const auto& text) { return db.prepare(text); });
 }
 

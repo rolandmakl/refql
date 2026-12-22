@@ -74,13 +74,14 @@ public:
 
 namespace detail {
 
-template<class P>
-concept lateral_options = std::same_as<P, lateral_lookup> || std::same_as<P, policy_set<lateral_lookup>>
-    || std::same_as<P, policy_set<lateral_lookup, batch_size>>
-    || std::same_as<P, policy_set<batch_size, lateral_lookup>>;
+template<class P, class Strategy>
+concept group_options = std::same_as<P, Strategy> || std::same_as<P, policy_set<Strategy>>
+    || std::same_as<P, policy_set<Strategy, batch_size>>
+    || std::same_as<P, policy_set<batch_size, Strategy>>;
 
-enum class lookup_method { join, lateral };
+enum class group_method { ordinary, lateral, prefilter };
 
+result<prepared_statement> prepare_prefiltered_update(connection&, table_definition, std::size_t);
 result<prepared_statement> prepare_lateral_find(connection&, table_definition, std::size_t);
 
 } // namespace detail
@@ -91,7 +92,7 @@ struct direct_key_group
     connection& db;
     table_definition table;
     std::size_t count;
-    detail::lookup_method method = detail::lookup_method::join;
+    detail::group_method method = detail::group_method::ordinary;
 };
 
 [[nodiscard]] inline direct_key_group direct_bulk_change(connection& db, table_definition table,
@@ -102,16 +103,32 @@ struct direct_key_group
 
 // The common group planner has already applied the optional batch size.
 [[nodiscard]] inline direct_key_group direct_bulk_find(connection& db, table_definition table, std::size_t count,
-                                                        const detail::lateral_options auto&)
+                                                        const detail::group_options<lateral_lookup> auto&)
 {
-    return {db, table, count, detail::lookup_method::lateral};
+    return {db, table, count, detail::group_method::lateral};
 }
 
 [[nodiscard]] inline result<prepared_statement> prepare_bulk_find(connection& db, table_definition table,
                                                                   std::size_t count,
-                                                                  const detail::lateral_options auto&)
+                                                                  const detail::group_options<lateral_lookup> auto&)
 {
     return detail::prepare_lateral_find(db, table, count);
+}
+
+template<refql::detail::integer_value Key>
+[[nodiscard]] inline direct_key_group direct_bulk_update(
+    connection& db, table_definition table, std::size_t count,
+    const detail::group_options<key_prefilter> auto&, std::type_identity<Key>)
+{
+    return {db, table, count, detail::group_method::prefilter};
+}
+
+template<refql::detail::integer_value Key>
+[[nodiscard]] inline result<prepared_statement> prepare_bulk_update(
+    connection& db, table_definition table, std::size_t count,
+    const detail::group_options<key_prefilter> auto&, std::type_identity<Key>)
+{
+    return detail::prepare_prefiltered_update(db, table, count);
 }
 
 [[nodiscard]] result<void> execute_bulk_find(direct_key_group&, bulk_find_request<parameter_list, row_view>);

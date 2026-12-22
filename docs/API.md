@@ -47,8 +47,8 @@ success values inside [refql::result](ERRORS.md).
 | `refql::list<T>(db)` | `std::vector<T>` in unspecified order |
 | `refql::update(db, object)` | Affected count after writing all non-key persisted members |
 | `refql::erase<T>(db, key)` | Affected count, including zero |
-| [`refql::update_many(db, objects)`, `refql::erase_many<T>(db, keys)`](CRUD.md#bulk-updates-and-erases) | Total affected count for distinct input keys. Both accept optional `batch_size` |
-| [`prepare_update_many<T>`, `prepare_erase_many<T>`](CRUD.md#bulk-updates-and-erases) | Reusable plans for a positive input count, with optional `batch_size` |
+| [`refql::update_many(db, objects)`, `refql::erase_many<T>(db, keys)`](CRUD.md#bulk-updates-and-erases) | Total affected count for distinct input keys. Both accept optional `batch_size`. PostgreSQL integer-key updates also accept [`postgres::key_prefilter{}`](KEY_PREFILTER.md) |
+| [`prepare_update_many<T>`, `prepare_erase_many<T>`](CRUD.md#bulk-updates-and-erases) | Reusable plans for a positive input count with the same options as their one-shot calls |
 
 For repeated operations use [prepared CRUD](CRUD.md#preparing-an-operation-for-reuse).
 The factories `prepare_insert<T>`, `prepare_find<T>`, `prepare_list<T>`,

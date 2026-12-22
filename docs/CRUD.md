@@ -330,13 +330,28 @@ An empty one-shot range returns zero without accessing the connection.
 | SQLite | Rebind one prepared UPDATE or DELETE per input, in input order |
 | PostgreSQL | UPDATE FROM a typed VALUES list, or DELETE using IN. One-row groups use ordinary CRUD SQL |
 
-The only optional setting is `batch_size`, accepted alone or in a singleton
+Both operations accept `batch_size` alone or in a singleton
 policy set. Omission caps groups at 128 inputs. `batch_size{}` requests
 the backend preference and `batch_size{n}` supplies a positive maximum.
 PostgreSQL automatically targets 512 rows and 4,096 parameters. Each
 update binds every persisted field, including the key, and each erase
 binds just the key. SQLite always uses one row per statement. Backend
 limits apply even with an explicit maximum.
+
+PostgreSQL also accepts `postgres::key_prefilter{}` for updates with
+built-in integer keys, including generated keys. Use it alone, in a
+singleton policy set or with a batch size in either order.
+
+```cpp
+auto options = refql::postgres::key_prefilter{} | refql::batch_size{512};
+auto changed = refql::update_many(db, parts, options);
+auto plan = refql::prepare_update_many<part>(db, parts.size(), options);
+```
+
+For groups of two or more, the extra `IN` predicate reuses the key
+parameters from `VALUES`. It can help PostgreSQL use the primary key
+index when the ordinary join scans the table. Compare with a smaller
+ordinary group on representative data. See [plans and timings](KEY_PREFILTER.md).
 
 The caller controls transactions. A later constraint or encoding failure
 may follow successful writes. There is no partial count or retry.
