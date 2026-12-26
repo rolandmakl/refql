@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_KEYSET_H
+#define REFQL_TEST_KEYSET_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -206,3 +207,5 @@ void run(auto& db)
 }
 
 } // namespace keyset_tests
+
+#endif // REFQL_TEST_KEYSET_H

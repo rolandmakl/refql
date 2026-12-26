@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_SELECT_H
+#define REFQL_SQL_SELECT_H
 
 #include <algorithm>
 #include <bit>
@@ -376,3 +377,5 @@ inline void append_select(builder& sql, select_description query, std::string_vi
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_SELECT_H

@@ -1,7 +1,7 @@
 # Executable examples
 
-Run `./dev examples release` for SQLite or `./dev postgres examples release`
-for both backends. Use `debug` for debugging. Docker creates a separate
+Run `./dev sqlite examples release` for SQLite or `./dev postgres examples release`
+for PostgreSQL. Use `debug` for debugging. Docker creates a separate
 build tree under the selected prefix, for example
 `build/docker/postgres-gcc-16.2/examples-release/examples/`.
 
@@ -24,6 +24,10 @@ The [shared runner](common.hpp) opens a database and rolls back an explicit
 transaction after the example. It turns unexpected failures into exceptions
 at the application boundary. [Catalog setup](catalog.hpp) supplies the same
 books and shelves on both backends.
+
+To include the dual-backend example, configure CMake with both database
+development libraries available and set `REFQL_BUILD_SQLITE=ON`,
+`REFQL_BUILD_POSTGRES=ON` and `REFQL_BUILD_EXAMPLES=ON`.
 
 For an existing CLion profile enable `REFQL_BUILD_EXAMPLES` and
 `BUILD_TESTING`. Run targets such as `example_sqlite_streaming` or

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_METADATA_H
+#define REFQL_METADATA_H
 
 #include <optional>
 #include <span>
@@ -58,3 +59,5 @@ struct table_metadata
 };
 
 } // namespace refql
+
+#endif // REFQL_METADATA_H

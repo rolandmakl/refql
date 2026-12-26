@@ -78,9 +78,9 @@ Follow the [benchmark guide](BENCHMARKS.md#running-the-suite) and run
 the following sequentially.
 
 ```sh
-./dev benchmark
+./dev sqlite benchmark
 ./dev postgres benchmark
-python3 benchmarks/report.py build/docker/gcc-16.2/tools --runtime-only
+python3 benchmarks/report.py build/docker/sqlite-gcc-16.2/tools --runtime-only
 python3 benchmarks/report.py build/docker/postgres-gcc-16.2/tools --runtime-only
 ```
 

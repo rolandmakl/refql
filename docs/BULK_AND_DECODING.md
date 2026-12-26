@@ -73,9 +73,9 @@ gain as inconclusive. The two SQLite repeats saved 18.4% and 21.0%.
 Use the [pinned benchmark environment](BENCHMARKS.md) and run sequentially.
 
 ```sh
-./dev benchmark
+./dev sqlite benchmark
 ./dev postgres benchmark
-python3 benchmarks/report.py build/docker/gcc-16.2/tools --runtime-only
+python3 benchmarks/report.py build/docker/sqlite-gcc-16.2/tools --runtime-only
 python3 benchmarks/report.py build/docker/postgres-gcc-16.2/tools --runtime-only
 ```
 

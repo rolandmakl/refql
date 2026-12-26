@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_CHANGES_H
+#define REFQL_TEST_CHANGES_H
 
 #include <array>
 #include <refql/crud.hpp>
@@ -170,3 +171,5 @@ void run(auto& db)
 }
 
 } // namespace changes
+
+#endif // REFQL_TEST_CHANGES_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SELECT_H
+#define REFQL_SELECT_H
 
 #include <array>
 #include <cstdint>
@@ -154,3 +155,5 @@ template<reflected_record T, class Role>
 }
 
 } // namespace refql
+
+#endif // REFQL_SELECT_H

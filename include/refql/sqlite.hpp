@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_H
+#define REFQL_SQLITE_H
 
 #include <refql/sqlite/connection.hpp>
 #include <refql/sqlite/policy.hpp>
@@ -11,3 +12,5 @@
 #ifdef __cpp_impl_reflection
 #include <refql/sqlite/schema.hpp>
 #endif
+
+#endif // REFQL_SQLITE_H

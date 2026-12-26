@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_SELECT_H
+#define REFQL_DYNAMIC_SELECT_H
 
 #include <refql/query/dynamic_field.hpp>
 #include <refql/query/select.hpp>
@@ -137,3 +138,5 @@ template<reflected_record T, class Role>
 }
 
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_SELECT_H

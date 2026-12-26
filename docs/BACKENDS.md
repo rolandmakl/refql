@@ -444,6 +444,8 @@ or during close. See the [stream tests](../tests/postgres/streaming.cpp).
 | `refql::postgres` | C++23 driver and compiled CRUD and query overloads in `librefql-postgres`, linked with libpq |
 | `refql::postgres_mapping` | PostgreSQL schema generation and validation plus common headers and PostgreSQL driver |
 
-The [standalone consumer](../examples/basic/) links `refql::sqlite_mapping`.
+The [source consumer](../examples/basic/) links `refql::sqlite_mapping`.
+The [installed consumer](../tests/package/consumer/) checks the same
+target names after [package relocation](PACKAGING.md#verification).
 Use a consistent C++ toolchain and standard library across the application
 and compiled libraries. There is no plugin loader or stable cross-compiler ABI.

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_POLICY_H
+#define REFQL_POSTGRES_POLICY_H
 
 #include <refql/policy.hpp>
 
@@ -51,3 +52,5 @@ struct pipelined
 };
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_POLICY_H

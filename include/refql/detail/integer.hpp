@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_INTEGER_H
+#define REFQL_INTEGER_H
 
 #include <concepts>
 
@@ -15,3 +16,5 @@ concept integer_value =
     std::same_as<T, long long> || std::same_as<T, unsigned long long>;
 
 } // namespace refql::detail
+
+#endif // REFQL_INTEGER_H

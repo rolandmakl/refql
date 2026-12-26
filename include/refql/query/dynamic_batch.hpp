@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_BATCH_H
+#define REFQL_DYNAMIC_BATCH_H
 
 #include <algorithm>
 #include <array>
@@ -171,3 +172,5 @@ result<dynamic_batch<T, Scope>> collect_batch(DB& db, const dynamic_projection<T
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_BATCH_H

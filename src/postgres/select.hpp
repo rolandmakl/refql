@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_SELECT_H
+#define REFQL_POSTGRES_SELECT_H
 
 #include <refql/postgres/operations.hpp>
 #include "identifier.hpp"
@@ -21,3 +22,5 @@ inline result<void> read_all(const result_buffer& rows, operation_callback<const
 }
 
 } // namespace refql::postgres::detail
+
+#endif // REFQL_POSTGRES_SELECT_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_VIEW_H
+#define REFQL_VIEW_H
 
 #include <optional>
 #include <ranges>
@@ -85,3 +86,5 @@ template<class... V>
 }
 
 } // namespace refql
+
+#endif // REFQL_VIEW_H

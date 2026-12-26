@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_RELATIONSHIP_H
+#define REFQL_RELATIONSHIP_H
 
 #include <refql/reflection/entity.hpp>
 
@@ -48,3 +49,5 @@ struct relationship
 };
 
 } // namespace refql
+
+#endif // REFQL_RELATIONSHIP_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_CODEC_H
+#define REFQL_SQLITE_CODEC_H
 
 #include <refql/detail/integer.hpp>
 #include <refql/detail/optional.hpp>
@@ -232,3 +233,5 @@ struct codec<std::optional<T>>
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_CODEC_H

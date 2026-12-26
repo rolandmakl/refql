@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_VIEWS_H
+#define REFQL_BENCHMARK_VIEWS_H
 
 #include <random>
 
@@ -111,3 +112,5 @@ inline void views(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_VIEWS_H

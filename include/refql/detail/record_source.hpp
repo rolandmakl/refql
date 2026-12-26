@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_RECORD_SOURCE_H
+#define REFQL_RECORD_SOURCE_H
 
 #include <cstdint>
 #include <memory>
@@ -24,3 +25,5 @@ public:
 };
 
 } // namespace refql::detail
+
+#endif // REFQL_RECORD_SOURCE_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_BENCHMARK_BACKEND_H
+#define REFQL_POSTGRES_BENCHMARK_BACKEND_H
 
 #include <refql/postgres.hpp>
 #include <libpq-fe.h>
@@ -151,3 +152,5 @@ public:
 };
 
 } // namespace bench
+
+#endif // REFQL_POSTGRES_BENCHMARK_BACKEND_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_CRUD_H
+#define REFQL_SQL_CRUD_H
 
 #include <refql/operations.hpp>
 #include "builder.hpp"
@@ -55,3 +56,5 @@ inline std::string select_record(table_metadata table, std::string_view schema,
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_CRUD_H

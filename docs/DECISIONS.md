@@ -113,7 +113,7 @@ Status vocabulary:
 
 **Decision:** Use `refql` as the project name and public C++ namespace; public headers use `include/refql/`. The name evokes reflection and querying without tying the project permanently to one C++ standard or database engine.
 
-**Consequences:** Replace the provisional `db` namespace in documentation and future examples. Individual API names, package/export conventions and licensing remain open. No name-availability or trademark checks have been performed.
+**Consequences:** Replace the provisional `db` namespace in documentation and future examples. D074 and D076 later settled package naming and licensing. No name-availability or trademark checks have been performed.
 
 ## D012 — Runtime operands and runtime query construction
 
@@ -699,7 +699,8 @@ The [optional PostgreSQL backend](POSTGRES.md) targets the mature 17
 major series. The disposable test server uses 17.12 pinned by digest.
 Use libpq directly for parameter binding, protocol handling and result
 ownership. Debian supplies the client library in a separate developer
-image. Keep SQLite as the default and allow either driver to build alone.
+image. Keep SQLite as the native CMake default and allow either driver to build alone.
+D075 covers explicit backend selection in Docker.
 The minor server pin makes tests reproducible and requires deliberate
 updates when adopting maintenance fixes.
 
@@ -1112,7 +1113,7 @@ iteration retain their optional row result. See the [S4 measurements](SQLITE_MAT
 
 | Topic | Question / decision trigger |
 |---|---|
-| Project identity | `refql` project/namespace established. License, package/export naming and name availability remain open. |
+| Project identity | `refql` project/namespace established. D074 sets package and export names. D076 records the MIT License. Name availability remains open. |
 | Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
 | Codecs | D018 and D037 retain backend-specific codecs. Revisit additional physical types as needed. |
 | Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
@@ -1120,7 +1121,7 @@ iteration retain their optional row result. See the [S4 measurements](SQLITE_MAT
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
 | Backend portability | D037 covers PostgreSQL 17. Revisit other schemas and driver versions when needed. |
-| Distribution | Test framework, dependency strategy, CI, packaging and public API stability policy. |
+| Distribution | D074 covers local packaging. Release distribution and public API stability policy remain open. |
 
 ## Alternatives not to pursue by default
 
@@ -1391,3 +1392,43 @@ merge. Branches share the filter and numbered parameters. Hidden ordering
 fields stay inside the page when projecting a subset. Execution, lifetimes
 and ADL dispatch remain unchanged. The extra planning work can cost more
 near the start. See the [measurements](ORDERED_PAGES.md#directional-keyset-pages).
+
+## D074 — Relocatable CMake packages
+
+M11c and M11d extend D039. Retain the C++23 driver and separate C++26
+mapping binary for each backend. Static and shared builds both linked
+and ran from a moved prefix. Splitting the binaries lets a driver-only
+consumer avoid reflection flags and lets packagers omit the compiled
+schema code. Export the same target names from source and installation.
+Load the common export unconditionally and discover database dependencies
+only for requested backends.
+
+Keep one include root. Use named include guards so repeated inclusion
+works independently of how the compiler identifies files. Common headers
+use `REFQL_<NAME>_H`. Backend headers use `REFQL_SQLITE_<NAME>_H` or
+`REFQL_POSTGRES_<NAME>_H`. Shared SQL helpers, tests, examples and
+benchmarks include their scope to keep guard names unique. Use a fresh
+prefix and one compatible toolchain to avoid ABI mismatches.
+
+Use experimental package version 0.1.0, exact version matching for
+versioned requests and the full version as the shared library ABI tag.
+The [packaging guide](PACKAGING.md) covers local builds. Publishing and
+license selection are separate decisions. D076 records the license choice.
+
+## D075 — Explicit Docker backend selection
+
+The [development helper](DEVELOPMENT.md) builds common code by default.
+`./dev sqlite` and `./dev postgres` each select one backend. Both CMake
+flags are refreshed on configuration to prevent stale cache entries from
+enabling another driver. The Docker images, CMake trees and packages use
+separate names. Backend-independent tests run in all three configurations.
+Examples and benchmarks require an explicit backend. Native CMake retains
+its existing options for source consumers and combined builds.
+
+## D076 — MIT License
+
+The owner selected the [MIT License](../LICENSE) for refql to allow reuse
+in open-source and proprietary applications with a short notice requirement.
+The repository file is the source for CPack and all installed packages,
+including the common headers. The relocation test verifies that the installed
+copy matches it byte for byte.

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_BENCHMARK_ROWID_H
+#define REFQL_SQLITE_BENCHMARK_ROWID_H
 
 #include "../common/generated_inserts.hpp"
 #include "../../src/sqlite/rowid.hpp"
@@ -47,3 +48,5 @@ inline void rowid_inserts(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_SQLITE_BENCHMARK_ROWID_H

@@ -1,16 +1,27 @@
 # Development environment
 
-The Dockerfile installs SQLite development files alongside the pinned GCC
-toolchain. Run `./dev image` once if upgrading an M0 image. Native builds
-using the default backend need SQLite 3.37 or newer and its headers discoverable by CMake.
-With `BUILD_TESTING=OFF`, the default build compiles
-the driver, CRUD and query overloads. Linking `refql::sqlite_mapping` also builds
-the schema generator and inspector.
+Choose the scope before the command. Each scope has a dedicated GCC 16.2
+image, build tree and package directory.
 
-Run `./dev test debug` for SQLite or `./dev postgres test debug` for both
-backends with a disposable PostgreSQL 17.12 server. The PostgreSQL workflow
-uses its own image and build tree. See [PostgreSQL setup](POSTGRES.md#build-and-test)
-for CLion, CMake options and integration test configuration.
+| Scope | Test command | Docker image | Build tree under `build/docker/` |
+|---|---|---|---|
+| Common | `./dev test` | `refql-common-dev:16.2` | `common-gcc-16.2/` |
+| SQLite | `./dev sqlite test` | `refql-sqlite-dev:16.2` | `sqlite-gcc-16.2/` |
+| PostgreSQL | `./dev postgres test` | `refql-postgres-dev:16.2` | `postgres-gcc-16.2/` |
+
+The common suite covers the language probes, reflection, predicates, SQL
+builder, independent dispatch tests and installed headers. Each backend
+adds its own driver, mapping and tests. The pinned GCC base contains both
+database SDKs. Derived images remove development packages outside the
+selected scope. The PostgreSQL workflow starts a
+disposable server for integration tests, examples and runtime benchmarks.
+See [PostgreSQL setup](POSTGRES.md#build-and-test).
+
+Native CMake keeps its SQLite default. With both development libraries
+available, set `REFQL_BUILD_SQLITE=ON` and `REFQL_BUILD_POSTGRES=ON` for
+a combined build including the dual-backend tests. For a driver-only
+build use `BUILD_TESTING=OFF` and `REFQL_INSTALL_MAPPING=OFF`. See the
+[installation and archive options](PACKAGING.md).
 
 ## Optional development tools
 
@@ -18,15 +29,17 @@ for CLion, CMake options and integration test configuration.
 - [Runtime and compile measurements](BENCHMARKS.md) use `REFQL_BUILD_BENCHMARKS=ON`.
 - [Generated API documentation](API.md) uses `REFQL_BUILD_DOCS=ON`.
 
-All three options default to OFF. The existing basic and maintenance tests
-remain part of SQLite testing. `./dev tools-image` refreshes the separate
-tools image used for benchmarks and Doxygen. It contains both development
-libraries. The selected CMake configuration controls which backend is built.
+All three options default to OFF. Examples and benchmarks require a
+backend. Run `./dev sqlite examples release` or `./dev postgres benchmark`,
+for example. Refresh the tools image for a scope with `./dev tools-image`,
+`./dev sqlite tools-image` or `./dev postgres tools-image`.
 
 ## CLion
 
-Use the local Docker toolchain with image `refql-dev:16.2`, Ninja and separate
-CMake profiles in `build/clion/debug` and `build/clion/release`. Enable
+Use the image from the table above with Ninja and separate build directories
+per profile. Set both `REFQL_BUILD_SQLITE` and `REFQL_BUILD_POSTGRES` to
+match the desired selection. For example, use `refql-sqlite-dev:16.2` with
+`-DREFQL_BUILD_SQLITE=ON -DREFQL_BUILD_POSTGRES=OFF` for SQLite. Enable
 `BUILD_TESTING` and reload CMake after changing the image. Use the SQLite
 test targets under `tests/sqlite` to exercise the driver, `tests/mapping` for record mapping and `tests/schema` for DDL, foreign keys, validation and maintenance examples. The `tests/crud` targets cover SQLite CRUD, independent dispatch and the example. The `tests/query` targets cover typed and dynamic expressions, negative compilation, projections, SQLite streaming and independent eager and cursor backends.
 
@@ -59,8 +72,9 @@ Use the build output to check compiler diagnostics.
 
 ## Docker workflow
 
-Run `./dev image` after Dockerfile changes. Use `./dev shell` to run the underlying
-commands interactively in the toolchain image.
+After Dockerfile changes, rebuild the desired image with `./dev image`,
+`./dev sqlite image` or `./dev postgres image`. Choose the same prefix for
+`shell`. The interactive shell seeds new CMake trees with that selection.
 
 ```sh
 cmake --preset debug
@@ -69,9 +83,7 @@ ctest --preset debug -V
 ```
 
 The helper mounts the source tree read-only at the same absolute path as on
-the host. Each invocation can write its own build subtree. SQLite uses
-`build/docker/gcc-16.2/`. The optional server workflow uses
-`build/docker/postgres-gcc-16.2/`. The
+the host. Each invocation can write its own build subtree. The
 `debug/` and `release/` caches persist across runs. Native presets use
 `build/debug/` and `build/release/` instead. The old `build/gcc-16.2/`
 directory is unused. No host compiler installation is required.
@@ -90,4 +102,4 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Standard library](../tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](../tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
 
-M10 was tested with SQLite 3.46.1 and PostgreSQL 17.12 (libpq 17.12) in the GCC 16.2 workflow. SQLite and libpq packages follow Debian and may change on image rebuild.
+M10 was tested with SQLite 3.46.1 and PostgreSQL 17.12 (libpq 17.12) in the GCC 16.2 workflow. The database development packages come from the pinned base image.

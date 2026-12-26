@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_ROW_H
+#define REFQL_DYNAMIC_ROW_H
 
 #include <concepts>
 #include <functional>
@@ -193,3 +194,5 @@ private:
 };
 
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_ROW_H

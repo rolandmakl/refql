@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M11b are complete. M11c and M11d are deferred. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M11d are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -217,14 +217,15 @@ preserving standalone SQLite builds and native driver capabilities.
 
 **Acceptance met** — [Shared tests](tests/shared/) exercise both drivers
 and [PostgreSQL-specific tests](tests/postgres/) cover resource lifetimes,
-failure modes and native behavior. SQLite remains the default. See the
+failure modes and native behavior. Native CMake defaults to SQLite.
+The [Docker helper](docs/DEVELOPMENT.md) requires an explicit backend. See the
 [compatibility and testing guide](docs/POSTGRES.md) and
 [backend boundaries](docs/BACKENDS.md).
 
 ## M11 — Benchmarks, documentation and packaging
 
 **Goal** — Make refql measurable and usable through verified examples,
-reference documentation and, later, an independently consumable package.
+reference documentation and an independently consumable package.
 
 | Increment | Status and deliverable |
 |---|---|
@@ -237,14 +238,21 @@ reference documentation and, later, an independently consumable package.
 | M11b.2 | Complete. [Capabilities and type matrix](docs/FEATURES.md), [errors](docs/ERRORS.md) and [lifetimes](docs/LIFETIMES.md) |
 | M11b.3 | Complete. [Executable examples](examples/README.md) with CTest coverage on SQLite, PostgreSQL and both in one program |
 | M11b.4 | Complete. [Public API guide](docs/API.md), header comments and optional HTML reference |
-| M11c.1–5 | Deferred. Binary layout experiment, install and export rules, CMake package components, packaging options, versioning and owner-selected license |
-| M11d | Deferred. Independent installed consumer and relocation testing |
+| M11c.1 | Complete. Verified separate C++23 drivers and C++26 mapping libraries in static and shared builds |
+| M11c.2 | Complete. [Installation rules and relocatable exports](cmake/install.cmake) |
+| M11c.3 | Complete. [CMake component discovery](cmake/refqlConfig.cmake.in) with per-backend dependencies |
+| M11c.4 | Complete. [CPack archives, backend and mapping options](docs/PACKAGING.md) |
+| M11c.5 | Complete. Experimental 0.1.0 with exact version matching and the [MIT License](LICENSE) in all packages |
+| M11d | Complete. [Independent consumer, component checks and relocation](tests/package/) |
 
 **Acceptance for M11a and M11b** — Published results distinguish runtime,
 compile time and peak resident memory. Reports state the environment,
 transaction boundaries, statement reuse and limitations. The example
-applications build and run from source. Installation and distribution
-remain separate acceptance work.
+applications build and run from source.
+
+**Acceptance for local packaging** — Move the installed prefix, then build
+and run independent consumers using only installed targets. Exercise common
+headers, each driver and reflected operations on enabled backends.
 
 ## O1–O7 — Runtime optimization pass
 
@@ -583,8 +591,8 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M10 — Optional PostgreSQL backend | Complete ([guide](docs/POSTGRES.md), [tests](tests/postgres/)) |
 | M11a — Benchmarks | Complete ([methodology](docs/BENCHMARKS.md), [sources](benchmarks/)) |
 | M11b — Documentation and examples | Complete ([API](docs/API.md), [examples](examples/README.md)) |
-| M11c — Packaging | Deferred |
-| M11d — Installed consumer verification | Deferred |
+| M11c — Packaging | Complete ([local packages](docs/PACKAGING.md), [MIT License](LICENSE)) |
+| M11d — Installed consumer verification | Complete ([test](tests/package/verify.cmake)) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

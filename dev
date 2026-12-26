@@ -2,46 +2,34 @@
 set -eu
 cd "$(dirname "$0")"
 
-image=refql-dev:16.2
-postgres=OFF
-prefix=docker/gcc-16.2
-if [ "${1:-}" = postgres ]; then
-    shift
-    postgres=ON
-    image=refql-postgres-dev:16.2
-    prefix=docker/postgres-gcc-16.2
-fi
-action=${1:-help}
-case "$action" in
-    benchmark|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|benchmark-report|tools-image|docs)
-        image=refql-tools:16.2-benchmark-1.9.1
-        prefix="$prefix/tools"
-        tools=ON
-        ;;
-    *) tools=OFF ;;
-esac
-
-build_image() {
-    with_postgres=$postgres
-    if [ "$tools" = ON ]; then with_postgres=ON; fi
-    docker build --build-arg "REFQL_POSTGRES=$with_postgres" --build-arg "REFQL_TOOLS=$tools" -t "$image" .
-}
-preset=${2:-debug}
-
 usage() {
-    echo 'Usage: ./dev [postgres] image | shell | {configure|build|test|clean|examples} [debug|release]'
-    echo '       ./dev [postgres] benchmark | benchmark-compile | benchmark-report | docs | tools-image'
+    echo 'Usage: ./dev [sqlite|postgres] image | shell | package | docs | tools-image'
+    echo '       ./dev [sqlite|postgres] {configure|build|test|clean} [debug|release]'
+    echo '       ./dev {sqlite|postgres} examples [debug|release]'
+    echo '       ./dev {sqlite|postgres} benchmark | benchmark-compile | benchmark-report'
     echo '       ./dev postgres benchmark-lookup | benchmark-change | benchmark-stream'
+    echo 'Omit the backend for common headers, tests and tooling only.'
 }
 
+backend=common
+sqlite=OFF
+postgres=OFF
+case "${1:-}" in
+    sqlite)   backend=sqlite; sqlite=ON; shift ;;
+    postgres) backend=postgres; postgres=ON; shift ;;
+esac
+action=${1:-help}
+preset=${2:-debug}
 case "$action" in
     help|-h|--help) usage; exit 0 ;;
-    image|tools-image) build_image; exit ;;
+    examples|benchmark|benchmark-compile|benchmark-report)
+        if [ "$backend" = common ]; then
+            echo "$action requires an explicit backend: ./dev sqlite $action or ./dev postgres $action" >&2
+            exit 2
+        fi ;;
     benchmark-lookup|benchmark-change|benchmark-stream)
-        [ "$postgres" = ON ] || { usage >&2; exit 2; }
-        preset=release ;;
-    benchmark|benchmark-compile|benchmark-report|docs) preset=release ;;
-    shell|configure|build|test|clean|examples) ;;
+        [ "$backend" = postgres ] || { usage >&2; exit 2; } ;;
+    image|tools-image|shell|configure|build|test|clean|package|docs) ;;
     *) usage >&2; exit 2 ;;
 esac
 case "$preset" in
@@ -49,6 +37,25 @@ case "$preset" in
     *) usage >&2; exit 2 ;;
 esac
 
+prefix="docker/$backend-gcc-16.2"
+case "$action" in
+    benchmark*|tools-image|docs)
+        image="refql-$backend-tools:16.2-benchmark-1.9.1"
+        prefix="$prefix/tools"
+        tools=ON ;;
+    *)
+        image="refql-$backend-dev:16.2"
+        tools=OFF ;;
+esac
+
+build_image() {
+    docker build --build-arg "REFQL_SQLITE=$sqlite" --build-arg "REFQL_POSTGRES=$postgres" \
+        --build-arg "REFQL_TOOLS=$tools" -t "$image" .
+}
+
+case "$action" in
+    image|tools-image) build_image; exit ;;
+esac
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     build_image
 fi
@@ -95,22 +102,28 @@ case "$action" in
     benchmark|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|docs)
         tree="$output/$action"
         if [ "$action" = docs ]; then
-            "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF
+            "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF \
+                -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
             "$@" cmake --build "$tree" --target refql_docs
         else
-            backend=sqlite
-            sqlite=ON
-            if [ "$postgres" = ON ]; then backend=postgres; sqlite=OFF; fi
             "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=OFF -DREFQL_BUILD_BENCHMARKS=ON \
                 -Ubenchmark_DIR -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
             "$@" python3 benchmarks/run.py "$tree" "$backend" "$action"
         fi
         exit 0 ;;
+    package)
+        tree="$output/package"
+        "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres" \
+            -DBUILD_TESTING=OFF -DREFQL_INSTALL=ON
+        "$@" cmake --build "$tree" --target package --parallel 3
+        exit 0 ;;
     examples)
         tree="$output/examples-$preset"
         "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE="$preset" \
-            -DREFQL_BUILD_POSTGRES="$postgres" -DREFQL_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON
+            -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres" \
+            -DREFQL_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON
         "$@" cmake --build "$tree" --target refql_examples --parallel 3
         "$@" ctest --test-dir "$tree" -L examples --output-on-failure
         exit 0 ;;
@@ -126,9 +139,8 @@ if [ ! -d "$output/headers/target" ]; then
     '
 fi
 
-if [ "$action" = configure ] || [ ! -f "$output/$preset/build.ninja" ]; then
-    "$@" cmake --preset "$preset" -DREFQL_BUILD_POSTGRES="$postgres"
-fi
+# Refresh both flags even when reusing an older or manually reconfigured tree.
+"$@" cmake --preset "$preset" -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
 case "$action" in
     clean) "$@" cmake --build --preset "$preset" --target clean ;;
     build|test) "$@" cmake --build --preset "$preset" --parallel 4 ;;

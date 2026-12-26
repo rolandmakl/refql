@@ -3,11 +3,6 @@ target_link_libraries(query_expressions PRIVATE refql::refql)
 target_compile_options(query_expressions PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.expressions COMMAND query_expressions)
 
-add_executable(sqlite_query execution.cpp)
-target_link_libraries(sqlite_query PRIVATE refql::sqlite_mapping)
-target_compile_options(sqlite_query PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME sqlite.query COMMAND sqlite_query)
-
 add_library(query_test_backend STATIC range.cpp)
 target_compile_features(query_test_backend PRIVATE cxx_std_23)
 target_include_directories(query_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
@@ -21,6 +16,31 @@ add_test(NAME query.dispatch COMMAND query_dispatch)
 add_test(NAME query.invalid COMMAND ${CMAKE_COMMAND}
     -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
     -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid.cmake)
+
+add_library(stream_test_backend STATIC sequence.cpp)
+target_compile_features(stream_test_backend PRIVATE cxx_std_23)
+target_include_directories(stream_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(stream_test_backend PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(streaming_dispatch streaming_dispatch.cpp)
+target_link_libraries(streaming_dispatch PRIVATE refql::refql stream_test_backend)
+target_compile_options(streaming_dispatch PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME query.streaming_dispatch COMMAND streaming_dispatch)
+
+add_executable(sql_builder sql_builder.cpp)
+target_compile_features(sql_builder PRIVATE cxx_std_23)
+target_include_directories(sql_builder PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(sql_builder PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME query.sql_builder COMMAND sql_builder)
+
+if(NOT REFQL_BUILD_SQLITE)
+    return()
+endif()
+
+add_executable(sqlite_query execution.cpp)
+target_link_libraries(sqlite_query PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_query PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.query COMMAND sqlite_query)
 
 add_executable(sqlite_dynamic_query dynamic.cpp)
 target_link_libraries(sqlite_dynamic_query PRIVATE refql::sqlite_mapping)
@@ -46,16 +66,6 @@ add_executable(sqlite_streaming streaming.cpp)
 target_link_libraries(sqlite_streaming PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_streaming PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.streaming COMMAND sqlite_streaming)
-
-add_library(stream_test_backend STATIC sequence.cpp)
-target_compile_features(stream_test_backend PRIVATE cxx_std_23)
-target_include_directories(stream_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_compile_options(stream_test_backend PRIVATE -Wall -Wextra -Wpedantic)
-
-add_executable(streaming_dispatch streaming_dispatch.cpp)
-target_link_libraries(streaming_dispatch PRIVATE refql::refql stream_test_backend)
-target_compile_options(streaming_dispatch PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME query.streaming_dispatch COMMAND streaming_dispatch)
 
 add_executable(sqlite_sources sources.cpp)
 target_link_libraries(sqlite_sources PRIVATE refql::sqlite_mapping)
@@ -111,12 +121,6 @@ add_executable(sqlite_views views.cpp)
 target_link_libraries(sqlite_views PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_views PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.views COMMAND sqlite_views)
-
-add_executable(sql_builder sql_builder.cpp)
-target_compile_features(sql_builder PRIVATE cxx_std_23)
-target_include_directories(sql_builder PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_compile_options(sql_builder PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME query.sql_builder COMMAND sql_builder)
 
 add_executable(sqlite_keyset keyset.cpp)
 target_link_libraries(sqlite_keyset PRIVATE refql::sqlite_mapping)

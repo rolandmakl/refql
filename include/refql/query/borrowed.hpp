@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BORROWED_H
+#define REFQL_BORROWED_H
 
 #include <functional>
 
@@ -135,3 +136,5 @@ result<void> visit_rows(auto& db, select_description description, auto& write, a
 }
 
 } // namespace refql::detail
+
+#endif // REFQL_BORROWED_H

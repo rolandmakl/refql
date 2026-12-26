@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_PREPARED_SELECT_H
+#define REFQL_TEST_PREPARED_SELECT_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -170,3 +171,5 @@ void run(auto& db)
 }
 
 } // namespace prepared_test
+
+#endif // REFQL_TEST_PREPARED_SELECT_H

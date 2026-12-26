@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_COMPARISONS_H
+#define REFQL_BENCHMARK_COMPARISONS_H
 
 #include "dataset.hpp"
 #include "backend.hpp"
@@ -357,3 +358,5 @@ inline void comparisons(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_COMPARISONS_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_WORKLOADS_H
+#define REFQL_BENCHMARK_WORKLOADS_H
 
 #include "application.hpp"
 #include "dynamic_results.hpp"
@@ -228,3 +229,5 @@ inline int run(int argc, char** argv) try
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_WORKLOADS_H

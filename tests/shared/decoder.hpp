@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_DECODER_H
+#define REFQL_TEST_DECODER_H
 
 #include <refql/record_decoder.hpp>
 
@@ -41,3 +42,5 @@ void check_decoding(auto run)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_DECODER_H

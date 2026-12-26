@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_KEYSET_H
+#define REFQL_SQL_KEYSET_H
 
 #include "select.hpp"
 
@@ -141,3 +142,5 @@ inline std::string range_statement(select_description query, const expression_no
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_KEYSET_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_EXAMPLE_CATALOG_H
+#define REFQL_EXAMPLE_CATALOG_H
 
 #include "common.hpp"
 #include <refql/crud.hpp>
@@ -36,3 +37,5 @@ void populate(auto& db)
 }
 
 } // namespace demo
+
+#endif // REFQL_EXAMPLE_CATALOG_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_PREPARED_SELECT_H
+#define REFQL_PREPARED_SELECT_H
 
 #include <refql/query/execution.hpp>
 
@@ -156,3 +157,5 @@ template<detail::preparable_backend DB, class Query, class Projection>
 }
 
 } // namespace refql
+
+#endif // REFQL_PREPARED_SELECT_H

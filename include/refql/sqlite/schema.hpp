@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_SCHEMA_H
+#define REFQL_SQLITE_SCHEMA_H
 
 #include <algorithm>
 #include <array>
@@ -102,3 +103,5 @@ template<mappable_record T>
 [[nodiscard]] result<schema_report> execute_validate_table(connection&, table_definition, validation_mode);
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_SCHEMA_H

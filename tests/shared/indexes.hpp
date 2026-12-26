@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_INDEXES_H
+#define REFQL_TEST_INDEXES_H
 
 #include <refql/schema.hpp>
 
@@ -88,3 +89,5 @@ void run(auto& db, const std::vector<std::string>& ddl)
 }
 
 } // namespace index_tests
+
+#endif // REFQL_TEST_INDEXES_H

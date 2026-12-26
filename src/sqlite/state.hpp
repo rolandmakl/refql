@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_STATE_H
+#define REFQL_SQLITE_STATE_H
 
 #include <refql/error.hpp>
 #include <refql/refql.hpp>
@@ -66,3 +67,5 @@ std::unexpected<error> native_error(sqlite3* db, int code, const char* operation
 result<void> check(sqlite3* db, int code, const char* operation);
 
 } // namespace refql::sqlite::detail
+
+#endif // REFQL_SQLITE_STATE_H

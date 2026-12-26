@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_CHANGES_H
+#define REFQL_BENCHMARK_CHANGES_H
 
 #include "comparisons.hpp"
 
@@ -132,3 +133,5 @@ inline void changes(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_CHANGES_H

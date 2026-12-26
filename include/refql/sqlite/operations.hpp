@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_OPERATIONS_H
+#define REFQL_SQLITE_OPERATIONS_H
 
 #include <refql/operations.hpp>
 #include <refql/sqlite/connection.hpp>
@@ -102,3 +103,5 @@ public:
 [[nodiscard]] result<std::int64_t> execute_erase(connection&, erase_request<statement>);
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_OPERATIONS_H

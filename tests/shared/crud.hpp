@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_CRUD_H
+#define REFQL_TEST_CRUD_H
 
 #include <refql/crud.hpp>
 
@@ -78,3 +79,5 @@ void crud(auto& db)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_CRUD_H

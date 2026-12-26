@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_TEMPORARY_DIRECTORY_H
+#define REFQL_TEST_TEMPORARY_DIRECTORY_H
 
 #include <refql/refql.hpp>
 
@@ -58,3 +59,5 @@ public:
 };
 
 } // namespace test
+
+#endif // REFQL_TEST_TEMPORARY_DIRECTORY_H

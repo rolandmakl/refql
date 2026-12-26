@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_OPERAND_H
+#define REFQL_OPERAND_H
 
 #include <array>
 #include <ranges>
@@ -73,3 +74,5 @@ concept operand_range = std::ranges::input_range<R>
         || (std::same_as<T, bool> && std::same_as<std::ranges::range_value_t<R>, bool>));
 
 } // namespace refql::detail
+
+#endif // REFQL_OPERAND_H

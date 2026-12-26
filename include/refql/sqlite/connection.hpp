@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_CONNECTION_H
+#define REFQL_SQLITE_CONNECTION_H
 
 #include <refql/sqlite/statement.hpp>
 #include <refql/sqlite/transaction.hpp>
@@ -34,3 +35,5 @@ private:
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_CONNECTION_H

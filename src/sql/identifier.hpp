@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_IDENTIFIER_H
+#define REFQL_SQL_IDENTIFIER_H
 
 #include <string>
 #include <string_view>
@@ -49,3 +50,5 @@ constexpr std::string_view action_sql(referential_action action)
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_IDENTIFIER_H

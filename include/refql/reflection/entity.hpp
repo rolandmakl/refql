@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_ENTITY_H
+#define REFQL_ENTITY_H
 
 #include <algorithm>
 #include <array>
@@ -300,3 +301,5 @@ constexpr void visit_columns(T& object, Visitor&& visit)
 }
 
 } // namespace refql
+
+#endif // REFQL_ENTITY_H

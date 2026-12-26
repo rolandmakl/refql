@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_BENCHMARK_COPY_H
+#define REFQL_POSTGRES_BENCHMARK_COPY_H
 
 #include "../common/comparisons.hpp"
 
@@ -31,3 +32,5 @@ inline void copies(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_POSTGRES_BENCHMARK_COPY_H

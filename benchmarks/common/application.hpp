@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_APPLICATION_H
+#define REFQL_BENCHMARK_APPLICATION_H
 
 #include "comparisons.hpp"
 
@@ -86,3 +87,5 @@ inline void application(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_APPLICATION_H

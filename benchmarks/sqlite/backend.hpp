@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_BENCHMARK_BACKEND_H
+#define REFQL_SQLITE_BENCHMARK_BACKEND_H
 
 #include "../../tests/shared/temporary_directory.hpp"
 
@@ -144,3 +145,5 @@ public:
 };
 
 } // namespace bench
+
+#endif // REFQL_SQLITE_BENCHMARK_BACKEND_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_OPERATIONS_H
+#define REFQL_POSTGRES_OPERATIONS_H
 
 #include <refql/operations.hpp>
 #include <refql/postgres/codec.hpp>
@@ -230,3 +231,5 @@ template<class Target, class... P>
 [[nodiscard]] result<void> close_cursor(cursor&);
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_OPERATIONS_H

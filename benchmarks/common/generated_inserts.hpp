@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_GENERATED_INSERTS_H
+#define REFQL_BENCHMARK_GENERATED_INSERTS_H
 
 #include "comparisons.hpp"
 
@@ -37,3 +38,5 @@ inline void measure_inserts(benchmark::State& state, db_type& db, int n, auto in
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_GENERATED_INSERTS_H

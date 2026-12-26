@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_PREDICATE_H
+#define REFQL_DYNAMIC_PREDICATE_H
 
 #include <array>
 #include <ranges>
@@ -181,3 +182,5 @@ auto operator||(L left, R right)
 }
 
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_PREDICATE_H

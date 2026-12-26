@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_BENCHMARK_PIPELINE_H
+#define REFQL_POSTGRES_BENCHMARK_PIPELINE_H
 
 #include "../common/generated_inserts.hpp"
 
@@ -110,3 +111,5 @@ inline void pipelines(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_POSTGRES_BENCHMARK_PIPELINE_H

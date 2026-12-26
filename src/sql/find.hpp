@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_FIND_H
+#define REFQL_SQL_FIND_H
 
 #include <refql/operations.hpp>
 #include "identifier.hpp"
@@ -60,3 +61,5 @@ result<void> read_matches(auto& handle, bulk_find_request<Writer, Reader> reques
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_FIND_H

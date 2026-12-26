@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_TEST_CHECK_H
+#define REFQL_SQLITE_TEST_CHECK_H
 
 #include <refql/sqlite.hpp>
 #include <sqlite3.h>
@@ -42,3 +43,5 @@ inline refql::sqlite::row_view next(refql::sqlite::statement& stmt,
 
 // Unlike assert(), checks still evaluate their arguments in Release builds.
 #define CHECK(expr) test::check(static_cast<bool>(expr), #expr)
+
+#endif // REFQL_SQLITE_TEST_CHECK_H

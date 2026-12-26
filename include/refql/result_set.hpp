@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_RESULT_SET_H
+#define REFQL_RESULT_SET_H
 
 #include <cassert>
 #include <cstddef>
@@ -159,3 +160,5 @@ private:
 };
 
 } // namespace refql
+
+#endif // REFQL_RESULT_SET_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_MAPPING_H
+#define REFQL_SQLITE_MAPPING_H
 
 #include <algorithm>
 #include <array>
@@ -99,3 +100,5 @@ template<class T>
 }
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_MAPPING_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_INDEXES_H
+#define REFQL_SQL_INDEXES_H
 
 #include <ranges>
 #include <refql/schema.hpp>
@@ -71,3 +72,5 @@ inline std::vector<index_column> compare_indexes(schema_report& report, table_me
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_INDEXES_H

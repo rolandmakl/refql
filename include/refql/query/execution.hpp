@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_EXECUTION_H
+#define REFQL_EXECUTION_H
 
 #include <limits>
 
@@ -173,3 +174,5 @@ concept entity_query = (Query::scope_type::size == 1) && std::derived_from<Query
     projectable<typename Query::entity_type, typename Query::role_type>>;
 
 } // namespace refql::detail
+
+#endif // REFQL_EXECUTION_H

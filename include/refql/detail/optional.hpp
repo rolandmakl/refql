@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_OPTIONAL_H
+#define REFQL_OPTIONAL_H
 
 #include <optional>
 
@@ -17,3 +18,5 @@ template<class T>
 struct unwrap_optional<std::optional<T>> { using type = T; };
 
 } // namespace refql::detail
+
+#endif // REFQL_OPTIONAL_H

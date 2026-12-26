@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_GROUPING_H
+#define REFQL_TEST_GROUPING_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -97,3 +98,5 @@ void grouping(auto& db)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_GROUPING_H

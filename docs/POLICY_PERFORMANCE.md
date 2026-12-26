@@ -60,8 +60,8 @@ Run the suites sequentially.
 ```sh
 ./dev postgres benchmark
 python3 benchmarks/report.py build/docker/postgres-gcc-16.2/tools --runtime-only
-./dev benchmark
-python3 benchmarks/report.py build/docker/gcc-16.2/tools --runtime-only
+./dev sqlite benchmark
+python3 benchmarks/report.py build/docker/sqlite-gcc-16.2/tools --runtime-only
 ```
 
 For the focused comparison, run the following from the PostgreSQL

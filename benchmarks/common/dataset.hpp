@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_DATASET_H
+#define REFQL_BENCHMARK_DATASET_H
 
 #include <benchmark/benchmark.h>
 #include <refql/crud.hpp>
@@ -75,3 +76,5 @@ struct parameters
 };
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_DATASET_H

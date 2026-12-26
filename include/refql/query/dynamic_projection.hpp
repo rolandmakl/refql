@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_PROJECTION_H
+#define REFQL_DYNAMIC_PROJECTION_H
 
 #include <array>
 #include <ranges>
@@ -130,3 +131,5 @@ private:
 };
 
 } // namespace refql::detail
+
+#endif // REFQL_DYNAMIC_PROJECTION_H

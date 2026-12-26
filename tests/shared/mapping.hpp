@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_MAPPING_H
+#define REFQL_TEST_MAPPING_H
 
 #include <refql/reflection/entity.hpp>
 
@@ -25,3 +26,5 @@ void mapping(Writer& writer, Run run)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_MAPPING_H

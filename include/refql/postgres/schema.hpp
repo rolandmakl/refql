@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_SCHEMA_H
+#define REFQL_POSTGRES_SCHEMA_H
 
 #include <refql/postgres/mapping.hpp>
 #include <refql/postgres/operations.hpp>
@@ -56,3 +57,5 @@ template<mappable_record T>
 [[nodiscard]] result<schema_report> execute_validate_table(connection&, table_definition, validation_mode);
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_SCHEMA_H

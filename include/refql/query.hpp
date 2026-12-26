@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_QUERY_H
+#define REFQL_QUERY_H
 
 #include <refql/query/prepared_select.hpp>
 #include <refql/query/mutation.hpp>
@@ -73,3 +74,5 @@ template<class DB, class Query, class Projection, class Visitor, class... Option
 }
 
 } // namespace refql
+
+#endif // REFQL_QUERY_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_RANGE_H
+#define REFQL_TEST_RANGE_H
 
 // A minimal test backend for bounded integer ranges, compiled without reflection.
 #include <cstdint>
@@ -23,3 +24,5 @@ refql::result<std::int64_t> execute_mutation(connection&, refql::mutation_reques
 refql::result<void> execute_select(connection&, refql::select_request<writer, reader>);
 
 } // namespace numbers
+
+#endif // REFQL_TEST_RANGE_H

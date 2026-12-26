@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_POLICY_H
+#define REFQL_SQLITE_POLICY_H
 
 #include <refql/policy.hpp>
 
@@ -13,3 +14,5 @@ struct rowid_keys
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_POLICY_H

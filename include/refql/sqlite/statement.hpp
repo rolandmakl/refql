@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_STATEMENT_H
+#define REFQL_SQLITE_STATEMENT_H
 
 #include <refql/refql.hpp>
 #include <refql/sqlite/row_view.hpp>
@@ -64,3 +65,5 @@ private:
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_STATEMENT_H

@@ -113,7 +113,7 @@ GCC 16.2, SQLite 3.46.1 in memory and on a temporary file, and PostgreSQL
 17.12 with libpq 17.12 over container loopback. Remote latency and different
 durability settings may change these results.
 
-Run `./dev benchmark` and `./dev postgres benchmark` for the standard
+Run `./dev sqlite benchmark` and `./dev postgres benchmark` for the standard
 three-repetition [SQLite](benchmarks/sqlite-b5.md) and
 [PostgreSQL](benchmarks/postgres-b5.md) reports. For the focused sweep,
 run the corresponding executable from its benchmark build directory in

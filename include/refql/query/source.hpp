@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SOURCE_H
+#define REFQL_SOURCE_H
 
 #include <refql/query/field.hpp>
 
@@ -22,3 +23,5 @@ template<reflected_record T, class Role = void>
 inline constexpr source_token<T, Role> source{};
 
 } // namespace refql
+
+#endif // REFQL_SOURCE_H

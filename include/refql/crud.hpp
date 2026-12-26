@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_CRUD_H
+#define REFQL_CRUD_H
 
 #include <algorithm>
 #include <cstdint>
@@ -1020,3 +1021,5 @@ template<crud_entity T, class DB>
 }
 
 } // namespace refql
+
+#endif // REFQL_CRUD_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_EXAMPLE_COMMON_H
+#define REFQL_EXAMPLE_COMMON_H
 
 #include <cstdlib>
 #include <iostream>
@@ -52,3 +53,5 @@ int run(auto example) try
 }
 
 } // namespace demo
+
+#endif // REFQL_EXAMPLE_COMMON_H

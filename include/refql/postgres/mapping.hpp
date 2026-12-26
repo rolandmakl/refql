@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_MAPPING_H
+#define REFQL_POSTGRES_MAPPING_H
 
 #include <refql/record_decoder.hpp>
 #include <refql/postgres/codec.hpp>
@@ -74,3 +75,5 @@ template<class T>
 }
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_MAPPING_H

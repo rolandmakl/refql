@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_KEYSET_H
+#define REFQL_KEYSET_H
 
 #include <refql/query/group.hpp>
 
@@ -226,3 +227,5 @@ public:
 };
 
 } // namespace refql::detail
+
+#endif // REFQL_KEYSET_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_SEQUENCE_H
+#define REFQL_TEST_SEQUENCE_H
 
 // A streaming-only backend. Each call computes one integer without storing
 // the sequence. Counters let the caller check exactly when the cursor advances.
@@ -38,3 +39,5 @@ refql::result<std::optional<reader>> next_row(cursor&);
 refql::result<void> close_cursor(cursor&);
 
 } // namespace sequence
+
+#endif // REFQL_TEST_SEQUENCE_H

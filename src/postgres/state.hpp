@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_STATE_H
+#define REFQL_POSTGRES_STATE_H
 
 #include <libpq-fe.h>
 #include <refql/postgres/connection.hpp>
@@ -56,3 +57,5 @@ struct connection_state
 };
 
 } // namespace refql::postgres::detail
+
+#endif // REFQL_POSTGRES_STATE_H

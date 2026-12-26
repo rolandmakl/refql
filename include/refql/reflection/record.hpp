@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_RECORD_H
+#define REFQL_RECORD_H
 
 #include <array>
 #include <concepts>
@@ -59,3 +60,5 @@ constexpr void visit_fields(T& object, Visitor&& visit)
 }
 
 } // namespace refql
+
+#endif // REFQL_RECORD_H

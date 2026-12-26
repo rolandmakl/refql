@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_MUTATION_H
+#define REFQL_SQL_MUTATION_H
 
 #include <refql/operations.hpp>
 #include "select.hpp"
@@ -50,3 +51,5 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
 }
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_MUTATION_H

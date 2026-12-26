@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_FIELD_H
+#define REFQL_FIELD_H
 
 #include <initializer_list>
 #include <optional>
@@ -145,3 +146,5 @@ using projected_type = std::conditional_t<Scope::nullability[projected_column<Sc
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_FIELD_H

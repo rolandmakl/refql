@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_OPERATIONS_H
+#define REFQL_OPERATIONS_H
 
 #include <concepts>
 #include <memory>
@@ -204,3 +205,5 @@ struct select_request
 };
 
 } // namespace refql
+
+#endif // REFQL_OPERATIONS_H

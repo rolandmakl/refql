@@ -540,7 +540,10 @@ The [shared tests](tests/shared/) exercise both through ADL.
 └── benchmarks/
 ```
 
-Create directories as their implementations arrive. No need for empty modules, a separate utility library, or a header-only constraint. CMake targets should expose only necessary dependencies and distinguish experimental reflection components from native wrappers where helpful. Packaging/export conventions are to be decided before external consumption.
+Create directories as their implementations arrive. No need for empty modules, a separate utility library, or a header-only constraint. CMake targets should expose only necessary dependencies and distinguish experimental reflection components from native wrappers where helpful. The [CMake package](docs/PACKAGING.md) exports the common headers and
+one target group per installed backend. Each backend keeps separate
+C++23 driver and C++26 schema binaries. Consumers request the components
+they use so installing both engines leaves dependency discovery independent.
 
 ## 11. Performance and observability
 

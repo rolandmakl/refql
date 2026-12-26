@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_AGGREGATE_H
+#define REFQL_AGGREGATE_H
 
 #include <chrono>
 #include <concepts>
@@ -218,3 +219,5 @@ template<detail::numeric_field Field>
 }
 
 } // namespace refql
+
+#endif // REFQL_AGGREGATE_H

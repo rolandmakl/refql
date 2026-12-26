@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_RELATIONS_H
+#define REFQL_TEST_RELATIONS_H
 
 #include <string>
 #include <refql/reflection/entity.hpp>
@@ -23,3 +24,5 @@ struct membership
 };
 
 } // namespace fixtures
+
+#endif // REFQL_TEST_RELATIONS_H

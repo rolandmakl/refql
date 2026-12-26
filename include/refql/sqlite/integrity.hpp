@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_INTEGRITY_H
+#define REFQL_SQLITE_INTEGRITY_H
 
 #include <cstdint>
 #include <optional>
@@ -28,3 +29,5 @@ struct foreign_key_report
 [[nodiscard]] result<foreign_key_report> check_foreign_keys(connection& db);
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_INTEGRITY_H

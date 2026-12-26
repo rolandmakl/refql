@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_EXAMPLE_MAINTENANCE_CATALOG_H
+#define REFQL_EXAMPLE_MAINTENANCE_CATALOG_H
 
 #include <refql/sqlite.hpp>
 
@@ -81,3 +82,5 @@ inline result<void> rebuild_title_cache(connection& db)
 }
 
 } // namespace catalog
+
+#endif // REFQL_EXAMPLE_MAINTENANCE_CATALOG_H

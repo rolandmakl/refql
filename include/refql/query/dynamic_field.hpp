@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_FIELD_H
+#define REFQL_DYNAMIC_FIELD_H
 
 #include <functional>
 #include <initializer_list>
@@ -142,3 +143,5 @@ public:
 };
 
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_FIELD_H

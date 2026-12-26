@@ -72,8 +72,8 @@ Run the [standard suite](BENCHMARKS.md#running-the-suite) with the pinned
 toolchain.
 
 ```sh
-./dev benchmark
-python3 benchmarks/report.py build/docker/gcc-16.2/tools --runtime-only
+./dev sqlite benchmark
+python3 benchmarks/report.py build/docker/sqlite-gcc-16.2/tools --runtime-only
 ```
 
 For the focused comparison run from the SQLite benchmark build directory

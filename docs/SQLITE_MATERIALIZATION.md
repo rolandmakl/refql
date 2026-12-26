@@ -32,8 +32,8 @@ and the [regression tests](../tests/sqlite/codec.cpp).
 Run the following sequentially on an idle host.
 
 ```sh
-./dev benchmark
-python3 benchmarks/report.py build/docker/gcc-16.2/tools --runtime-only
+./dev sqlite benchmark
+python3 benchmarks/report.py build/docker/sqlite-gcc-16.2/tools --runtime-only
 ```
 
 GCC 16.2, Release, SQLite 3.46.1. Median milliseconds over three

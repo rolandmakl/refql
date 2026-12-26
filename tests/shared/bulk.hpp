@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_BULK_H
+#define REFQL_TEST_BULK_H
 
 #include <array>
 #include <refql/crud.hpp>
@@ -202,3 +203,5 @@ void run(auto& db)
 }
 
 } // namespace bulk
+
+#endif // REFQL_TEST_BULK_H

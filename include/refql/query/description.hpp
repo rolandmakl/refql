@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DESCRIPTION_H
+#define REFQL_DESCRIPTION_H
 
 #include <cstddef>
 #include <cstdint>
@@ -161,3 +162,5 @@ struct select_description
 };
 
 } // namespace refql
+
+#endif // REFQL_DESCRIPTION_H

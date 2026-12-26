@@ -99,7 +99,7 @@ setup, readback and cleanup are outside timing. The fixture checks the
 stored rows after each batch. Different storage, payloads and network
 latency can change the results.
 
-Run `./dev benchmark` and `./dev postgres benchmark` for the standard
+Run `./dev sqlite benchmark` and `./dev postgres benchmark` for the standard
 three-repetition suites. The full [SQLite](benchmarks/sqlite-b6-b7.md)
 and [PostgreSQL](benchmarks/postgres-b6-b7.md) reports include all
 290 cases per SQLite storage mode and 321 PostgreSQL cases with variation

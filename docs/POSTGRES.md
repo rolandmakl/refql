@@ -2,8 +2,7 @@
 
 The optional backend targets PostgreSQL **17**, tested with server and libpq
 **17.12**. The test image pins that server patch by digest in [dev](../dev).
-The development image installs Debian's `libpq-dev`. A rebuild can pick up a
-new maintenance patch. CMake requires libpq 17 or newer for
+The development image uses the pinned GCC image's `libpq-dev`. CMake requires libpq 17 or newer for
 [`PQclosePrepared`](https://www.postgresql.org/docs/17/libpq-exec.html).
 The test suite checks the server major version and prints both versions.
 Other majors have no compatibility claim.
@@ -17,17 +16,18 @@ From the checkout, run
 ./dev postgres test release
 ```
 
-These commands build both backends in `build/docker/postgres-gcc-16.2/`.
+These commands build the common code and PostgreSQL backend in `build/docker/postgres-gcc-16.2/`.
 The helper creates the separate `refql-postgres-dev:16.2` image on first use.
 Rebuild it with `./dev postgres image` after Dockerfile changes.
 Each test run creates an ephemeral PostgreSQL server with an isolated
 loopback interface. The runner shares its network namespace. The server
 uses trust authentication only inside that namespace. Docker publishes no
-port and the helper stops the server on exit. The other actions, including
-`./dev postgres build` and `./dev postgres shell`, need no running server.
+port and the helper stops the server on exit. Examples and runtime benchmarks
+also start a disposable server. Builds, packaging and interactive shells
+need no running server.
 
 For CLion, duplicate the existing Docker toolchain and CMake profile, use
-`refql-postgres-dev:16.2`, set `-DREFQL_BUILD_POSTGRES=ON`, choose a separate
+`refql-postgres-dev:16.2`, set `-DREFQL_BUILD_POSTGRES=ON -DREFQL_BUILD_SQLITE=OFF`, choose a separate
 build directory such as `build/clion/postgres-debug` and reload CMake.
 Run the commands above in the project terminal for disposable integration
 tests. For a direct CTest or IDE run, set `REFQL_TEST_POSTGRES` in the test
@@ -46,8 +46,8 @@ cmake --build build/pg
 ctest --test-dir build/pg --output-on-failure
 ```
 
-Both flags are independent. The default `./dev test` build uses SQLite
-and performs no libpq discovery. Link `refql::postgres` for the C++23
+Both flags are independent. `./dev test` runs the common tests without
+either backend. `./dev postgres test` adds PostgreSQL only. Link `refql::postgres` for the C++23
 driver or `refql::postgres_mapping` for the C++26 reflected API. The latter
 links the driver, schema implementation and common headers. Rebuild consumers
 after upgrading because `refql::error` gained a trailing `std::string sqlstate`.

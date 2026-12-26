@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_PREPARED_H
+#define REFQL_BENCHMARK_PREPARED_H
 
 #include "comparisons.hpp"
 
@@ -104,3 +105,5 @@ inline void prepared_queries(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_PREPARED_H

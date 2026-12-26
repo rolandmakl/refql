@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_REFQL_H
+#define REFQL_REFQL_H
 
 // Statement attributes, used after the condition: if (failed) REFQL_UNLIKELY ...
 #if (defined(__GNUC__) || defined(__clang__)) && __cplusplus >= 202002L && defined(__has_cpp_attribute)
@@ -32,3 +33,5 @@
 #define REFQL_MOVE_DEFAULT(Type)            \
     Type(Type&&) = default;                 \
     Type& operator=(Type&&) = default;
+
+#endif // REFQL_REFQL_H

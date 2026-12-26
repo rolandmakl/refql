@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_IDENTIFIER_H
+#define REFQL_POSTGRES_IDENTIFIER_H
 
 #include <refql/postgres/codec.hpp>
 #include "../sql/identifier.hpp"
@@ -30,3 +31,5 @@ constexpr std::string_view type_name(data_type type)
 }
 
 } // namespace refql::postgres::detail
+
+#endif // REFQL_POSTGRES_IDENTIFIER_H

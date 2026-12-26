@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_ERROR_H
+#define REFQL_ERROR_H
 
 #include <expected>
 #include <string>
@@ -20,3 +21,5 @@ template<class T>
 using result = std::expected<T, error>;
 
 } // namespace refql
+
+#endif // REFQL_ERROR_H

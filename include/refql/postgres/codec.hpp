@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_CODEC_H
+#define REFQL_POSTGRES_CODEC_H
 
 #include <bit>
 #include <chrono>
@@ -234,3 +235,5 @@ template<bindable T>
 }
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_CODEC_H

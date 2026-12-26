@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SCHEMA_H
+#define REFQL_SCHEMA_H
 
 #include <algorithm>
 #include <string>
@@ -100,3 +101,5 @@ template<reflected_record... Entities, class DB>
 }
 
 } // namespace refql
+
+#endif // REFQL_SCHEMA_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_AGGREGATE_H
+#define REFQL_SQLITE_AGGREGATE_H
 
 #include <refql/error.hpp>
 #include <refql/query/description.hpp>
@@ -12,3 +13,5 @@ result<void> register_aggregate_check(sqlite3* db);
 void append_aggregate(sql::builder&, std::span<const source_description>, projection_term);
 
 } // namespace refql::sqlite::detail
+
+#endif // REFQL_SQLITE_AGGREGATE_H

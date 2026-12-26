@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POLICY_H
+#define REFQL_POLICY_H
 
 #include <concepts>
 #include <cstddef>
@@ -99,3 +100,5 @@ constexpr auto operator|(policy_set<L...> left, policy_set<R...> right) -> polic
 }
 
 } // namespace refql
+
+#endif // REFQL_POLICY_H

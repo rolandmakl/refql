@@ -5,17 +5,17 @@ project root in Linux or WSL. GCC 16.2, CMake, Ninja, CTest and the database
 development files stay in the images.
 
 ```sh
-./dev test debug
-./dev examples release
+./dev sqlite test debug
+./dev sqlite examples release
 ```
 
-The first command tests SQLite, the default backend. The second builds and
+The first command tests SQLite and the common code. The second builds and
 runs the [examples](../examples/README.md) in a separate tree. To print the
 output of the smallest application directly, run
 
 ```sh
-./dev shell
-build/docker/gcc-16.2/examples-release/examples/crud_example
+./dev sqlite shell
+build/docker/sqlite-gcc-16.2/examples-release/examples/crud_example
 ```
 
 The example inserts a note, changes its text and prints the generated key
@@ -71,11 +71,17 @@ and [lifetimes](LIFETIMES.md).
 ```
 
 These runs use an isolated PostgreSQL 17 server, terminated automatically.
-The example command runs the SQLite examples too, including a
-[dual-backend query](../examples/dual_backend/main.cpp). Its PostgreSQL
-examples use an explicit transaction and roll it back at the end.
+The PostgreSQL examples use an explicit transaction and roll it back at
+the end. The [dual-backend example](../examples/README.md) requires a
+CMake build with both backends enabled.
 See [PostgreSQL setup](POSTGRES.md#build-and-test) for CLion and connection
 options. Compare [types and features](FEATURES.md) before sharing a schema.
+
+## Use an installed package
+
+Use [the packaging guide](PACKAGING.md) for a standalone CMake application.
+Request `sqlite_mapping` or `postgres_mapping` for reflected records. Request
+`sqlite` or `postgres` for the C++23 drivers alone.
 
 ## Build from a source checkout
 

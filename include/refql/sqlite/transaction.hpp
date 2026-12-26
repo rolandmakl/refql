@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_TRANSACTION_H
+#define REFQL_SQLITE_TRANSACTION_H
 
 #include <refql/error.hpp>
 #include <refql/refql.hpp>
@@ -41,3 +42,5 @@ private:
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_TRANSACTION_H

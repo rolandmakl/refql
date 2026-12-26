@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_BENCHMARK_SWEEP_H
+#define REFQL_POSTGRES_BENCHMARK_SWEEP_H
 
 #include "../common/dataset.hpp"
 #include "backend.hpp"
@@ -45,3 +46,5 @@ void record_plan(db_type& db, std::size_t width, std::string strategy, const aut
 }
 
 } // namespace bench
+
+#endif // REFQL_POSTGRES_BENCHMARK_SWEEP_H

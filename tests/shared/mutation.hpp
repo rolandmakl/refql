@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_MUTATION_H
+#define REFQL_TEST_MUTATION_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -154,3 +155,5 @@ void run(auto& db)
 }
 
 } // namespace mutation_tests
+
+#endif // REFQL_TEST_MUTATION_H

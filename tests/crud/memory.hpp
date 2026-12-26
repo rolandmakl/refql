@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_MEMORY_H
+#define REFQL_TEST_MEMORY_H
 
 // A test double for one text field and a generated key. This header and its
 // implementation can compile independently of SQLite and the user's entity.
@@ -19,3 +20,5 @@ refql::result<void> execute_insert(connection&, refql::insert_request<writer, re
 refql::result<void> execute_list(connection&, refql::list_request<reader>);
 
 } // namespace memory
+
+#endif // REFQL_TEST_MEMORY_H

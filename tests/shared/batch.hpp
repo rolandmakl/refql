@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_BATCH_H
+#define REFQL_TEST_BATCH_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -113,3 +114,5 @@ void verify(auto open)
 }
 
 } // namespace batch_test
+
+#endif // REFQL_TEST_BATCH_H

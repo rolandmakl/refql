@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_MAPPING_H
+#define REFQL_MAPPING_H
 
 #include <algorithm>
 #include <array>
@@ -109,3 +110,5 @@ public:
 };
 
 } // namespace refql::detail
+
+#endif // REFQL_MAPPING_H

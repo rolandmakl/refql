@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_TEST_CHECK_H
+#define REFQL_POSTGRES_TEST_CHECK_H
 
 #include <refql/postgres.hpp>
 
@@ -40,3 +41,5 @@ inline refql::postgres::connection open()
 } // namespace test
 
 #define CHECK(expr) test::check(static_cast<bool>(expr), #expr)
+
+#endif // REFQL_POSTGRES_TEST_CHECK_H

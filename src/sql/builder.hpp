@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQL_BUILDER_H
+#define REFQL_SQL_BUILDER_H
 
 #include <charconv>
 #include <limits>
@@ -57,3 +58,5 @@ public:
 };
 
 } // namespace refql::sql
+
+#endif // REFQL_SQL_BUILDER_H

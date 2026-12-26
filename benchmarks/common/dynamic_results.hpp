@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_DYNAMIC_RESULTS_H
+#define REFQL_BENCHMARK_DYNAMIC_RESULTS_H
 
 #include "comparisons.hpp"
 
@@ -104,3 +105,5 @@ inline void lookups()
 
 } // namespace lookup_fixture
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_DYNAMIC_RESULTS_H

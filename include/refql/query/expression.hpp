@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_EXPRESSION_H
+#define REFQL_EXPRESSION_H
 
 #include <concepts>
 #include <utility>
@@ -143,3 +144,5 @@ auto operator!(P child)
 }
 
 } // namespace refql::detail
+
+#endif // REFQL_EXPRESSION_H

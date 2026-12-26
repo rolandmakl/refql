@@ -10,7 +10,7 @@ add_library(refql_postgres
 add_library(refql::postgres ALIAS refql_postgres)
 set_target_properties(refql_postgres PROPERTIES OUTPUT_NAME refql-postgres)
 target_compile_features(refql_postgres PUBLIC cxx_std_23)
-target_include_directories(refql_postgres PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_include_directories(refql_postgres PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
 target_compile_options(refql_postgres PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(refql_postgres PRIVATE PostgreSQL::PostgreSQL)
 

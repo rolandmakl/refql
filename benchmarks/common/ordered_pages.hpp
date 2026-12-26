@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_ORDERED_PAGES_H
+#define REFQL_BENCHMARK_ORDERED_PAGES_H
 
 #include "comparisons.hpp"
 
@@ -146,3 +147,5 @@ inline void ordered_pages(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_ORDERED_PAGES_H

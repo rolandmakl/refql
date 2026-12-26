@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_AGGREGATE_H
+#define REFQL_POSTGRES_AGGREGATE_H
 
 #include <string>
 #include <refql/query/description.hpp>
@@ -9,3 +10,5 @@ namespace refql::postgres::detail {
 void append_aggregate(sql::builder&, std::span<const source_description>, projection_term);
 
 } // namespace refql::postgres::detail
+
+#endif // REFQL_POSTGRES_AGGREGATE_H

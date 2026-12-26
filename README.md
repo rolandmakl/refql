@@ -35,12 +35,16 @@ receives bound runtime values. Applications control transactions and migrations.
 The Docker workflow includes GCC 16.2 with experimental reflection support.
 Run from the checkout on Linux or WSL.
 
-| Goal | SQLite | SQLite and PostgreSQL |
-|---|---|---|
-| Run tests | `./dev test debug` | `./dev postgres test debug` |
-| Build and run examples | `./dev examples release` | `./dev postgres examples release` |
+| Goal | Common only | SQLite | PostgreSQL |
+|---|---|---|---|
+| Build a Release archive | `./dev package` | `./dev sqlite package` | `./dev postgres package` |
+| Run tests | `./dev test` | `./dev sqlite test` | `./dev postgres test` |
+| Run examples | — | `./dev sqlite examples release` | `./dev postgres examples release` |
+| Benchmark | — | `./dev sqlite benchmark` | `./dev postgres benchmark` |
 
-SQLite is the default. PostgreSQL runs in an isolated, disposable container.
+Each backend includes the common code. Omit the backend to work without
+a database. PostgreSQL tests, examples and runtime benchmarks use an
+isolated, disposable server.
 Start with [your first database](docs/GETTING_STARTED.md), the
 [executable examples](examples/README.md) and [CLion and Docker setup](docs/DEVELOPMENT.md).
 
@@ -48,6 +52,13 @@ Start with [your first database](docs/GETTING_STARTED.md), the
 |---|---|---|---|
 | [SQLite](docs/SQLITE.md) | `<refql/sqlite.hpp>` | `refql::sqlite` | `refql::sqlite_mapping` |
 | [PostgreSQL](docs/POSTGRES.md) | `<refql/postgres.hpp>` | `refql::postgres` | `refql::postgres_mapping` |
+
+Use the [installation guide](docs/PACKAGING.md) to consume a package in another project.
+
+```cmake
+find_package(refql CONFIG REQUIRED COMPONENTS sqlite_mapping)
+target_link_libraries(notes PRIVATE refql::sqlite_mapping)
+```
 
 ## Documentation
 
@@ -62,4 +73,8 @@ Start with [your first database](docs/GETTING_STARTED.md), the
 - [Roadmap](ROADMAP.md) and [contributor instructions](AGENTS.md)
 
 The project combines a reusable database library with practical exploration
-of modern C++. The API is experimental. Licensing and distribution remain open.
+of modern C++. The API is experimental.
+
+## License
+
+refql is available under the [MIT License](LICENSE).

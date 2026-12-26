@@ -1,8 +1,3 @@
-add_executable(sqlite_crud crud.cpp)
-target_link_libraries(sqlite_crud PRIVATE refql::sqlite_mapping)
-target_compile_options(sqlite_crud PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME sqlite.crud COMMAND sqlite_crud)
-
 add_library(crud_test_backend STATIC memory.cpp)
 target_compile_features(crud_test_backend PRIVATE cxx_std_23)
 target_include_directories(crud_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
@@ -12,6 +7,15 @@ add_executable(crud_dispatch dispatch.cpp)
 target_link_libraries(crud_dispatch PRIVATE refql::refql crud_test_backend)
 target_compile_options(crud_dispatch PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME crud.dispatch COMMAND crud_dispatch)
+
+if(NOT REFQL_BUILD_SQLITE)
+    return()
+endif()
+
+add_executable(sqlite_crud crud.cpp)
+target_link_libraries(sqlite_crud PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_crud PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.crud COMMAND sqlite_crud)
 
 add_executable(sqlite_shared_crud shared_crud.cpp)
 target_link_libraries(sqlite_shared_crud PRIVATE refql::sqlite_mapping)

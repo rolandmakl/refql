@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_STREAMING_H
+#define REFQL_TEST_STREAMING_H
 
 #include "query.hpp"
 
@@ -50,3 +51,5 @@ void streaming(auto& db)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_STREAMING_H

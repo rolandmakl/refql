@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_RECORD_DECODER_H
+#define REFQL_RECORD_DECODER_H
 
 #include <refql/detail/mapping.hpp>
 #include <refql/detail/record_source.hpp>
@@ -29,3 +30,5 @@ public:
 };
 
 } // namespace refql
+
+#endif // REFQL_RECORD_DECODER_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_SELECT_H
+#define REFQL_SQLITE_SELECT_H
 
 #include <refql/sqlite/operations.hpp>
 
@@ -10,3 +11,5 @@ struct statement_reader
 };
 
 } // namespace refql::sqlite::detail
+
+#endif // REFQL_SQLITE_SELECT_H

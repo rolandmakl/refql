@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_ROWID_H
+#define REFQL_SQLITE_ROWID_H
 
 #include <refql/sqlite/connection.hpp>
 
@@ -20,3 +21,5 @@ result<statement> prepare_rowid_check(connection& db, std::string_view table);
 result<void> verify_rowid_key(statement& check, std::string_view key);
 
 } // namespace refql::sqlite::detail
+
+#endif // REFQL_SQLITE_ROWID_H

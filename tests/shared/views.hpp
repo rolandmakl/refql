@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_VIEWS_H
+#define REFQL_TEST_VIEWS_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -127,3 +128,5 @@ void invalid(auto& db)
 }
 
 } // namespace view_tests
+
+#endif // REFQL_TEST_VIEWS_H

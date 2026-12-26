@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SCOPE_H
+#define REFQL_SCOPE_H
 
 #include <array>
 #include <concepts>
@@ -164,3 +165,5 @@ concept in_scope = Scope::template accepts<typename Expression::owner_type,
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_SCOPE_H

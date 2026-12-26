@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_PROJECTION_H
+#define REFQL_PROJECTION_H
 
 #include <algorithm>
 #include <array>
@@ -355,3 +356,5 @@ struct projectable : typed_projectable<T, Scope>
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_PROJECTION_H

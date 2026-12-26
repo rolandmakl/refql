@@ -90,8 +90,9 @@ when earlier streamed rows were valid.
 
 For binding, raw queries, transactions, native handles and driver-specific
 constraints see [SQLite](SQLITE.md), [SQLite codecs](CODECS.md) and
-[PostgreSQL](POSTGRES.md). Use `./dev docs` for a searchable Doxygen reference
-under `build/docker/gcc-16.2/tools/docs/docs/html/index.html`. Native builds
+[PostgreSQL](POSTGRES.md). Use `./dev docs` for the common Doxygen reference,
+`./dev sqlite docs` or `./dev postgres docs` to include one backend. Read
+`build/docker/<common|sqlite|postgres>-gcc-16.2/tools/docs/docs/html/index.html`. Native builds
 can enable `REFQL_BUILD_DOCS` and build `refql_docs`. Doxygen can omit or
 misread experimental reflection syntax. Use the linked headers and compiled
 examples to verify signatures.

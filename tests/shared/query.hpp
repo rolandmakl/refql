@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_TEST_QUERY_H
+#define REFQL_TEST_QUERY_H
 
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -55,3 +56,5 @@ void query(auto& db)
 }
 
 } // namespace contract
+
+#endif // REFQL_TEST_QUERY_H

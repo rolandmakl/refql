@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_POSTGRES_CONNECTION_H
+#define REFQL_POSTGRES_CONNECTION_H
 
 #include <cstdint>
 #include <memory>
@@ -169,3 +170,5 @@ public:
 };
 
 } // namespace refql::postgres
+
+#endif // REFQL_POSTGRES_CONNECTION_H

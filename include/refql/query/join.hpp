@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_JOIN_H
+#define REFQL_JOIN_H
 
 #include <optional>
 
@@ -73,3 +74,5 @@ struct join_plan
 };
 
 } // namespace refql::detail
+
+#endif // REFQL_JOIN_H

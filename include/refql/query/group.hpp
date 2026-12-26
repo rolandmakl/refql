@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_GROUP_H
+#define REFQL_GROUP_H
 
 #include <algorithm>
 #include <array>
@@ -290,3 +291,5 @@ public:
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_GROUP_H

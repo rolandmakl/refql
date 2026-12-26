@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_MUTATION_H
+#define REFQL_MUTATION_H
 
 #include <algorithm>
 #include <array>
@@ -337,3 +338,5 @@ template<class DB, detail::executable_mutation Query> requires (Query::kind == c
 }
 
 } // namespace refql
+
+#endif // REFQL_MUTATION_H

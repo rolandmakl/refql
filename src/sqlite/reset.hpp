@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_RESET_H
+#define REFQL_SQLITE_RESET_H
 
 #include <refql/sqlite/statement.hpp>
 #include "state.hpp"
@@ -20,3 +21,5 @@ struct reset_guard
 };
 
 } // namespace refql::sqlite::detail
+
+#endif // REFQL_SQLITE_RESET_H

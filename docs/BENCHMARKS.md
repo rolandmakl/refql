@@ -80,21 +80,21 @@ the source archive supplied by Debian. Ordinary refql builds need none of
 these tools.
 
 ```sh
-./dev benchmark
+./dev sqlite benchmark
 ./dev postgres benchmark
-./dev benchmark-compile
+./dev sqlite benchmark-compile
 ./dev postgres benchmark-compile
-./dev benchmark-report
+./dev sqlite benchmark-report
 ./dev postgres benchmark-report
 ```
 
-The first invocation builds the image if necessary. Use `./dev tools-image`
-to rebuild explicitly. The SQLite runtime command measures private memory
+The first invocation builds the image if necessary. Use `./dev sqlite tools-image`
+or `./dev postgres tools-image` to rebuild explicitly. The SQLite runtime command measures private memory
 and a fresh temporary file in the container. PostgreSQL uses a disposable
 server with one persistent client connection on isolated loopback. Compilation
 and report generation do not start a database.
 
-Find the results under `build/docker/gcc-16.2/tools/` or
+Find the results under `build/docker/sqlite-gcc-16.2/tools/` or
 `build/docker/postgres-gcc-16.2/tools/`.
 
 | File | Contents |

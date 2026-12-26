@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_BENCHMARK_GROUP_SIZES_H
+#define REFQL_BENCHMARK_GROUP_SIZES_H
 
 #include "comparisons.hpp"
 
@@ -41,3 +42,5 @@ inline void group_sizes(db_type& db)
 }
 
 } // namespace bench
+
+#endif // REFQL_BENCHMARK_GROUP_SIZES_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_DYNAMIC_GROUP_H
+#define REFQL_DYNAMIC_GROUP_H
 
 #include <refql/query/projection.hpp>
 
@@ -49,3 +50,5 @@ public:
 
 } // namespace detail
 } // namespace refql
+
+#endif // REFQL_DYNAMIC_GROUP_H

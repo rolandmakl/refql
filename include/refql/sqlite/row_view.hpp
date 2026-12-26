@@ -1,4 +1,5 @@
-#pragma once
+#ifndef REFQL_SQLITE_ROW_VIEW_H
+#define REFQL_SQLITE_ROW_VIEW_H
 
 #include <refql/error.hpp>
 #include <refql/detail/record_source.hpp>
@@ -86,3 +87,5 @@ private:
 };
 
 } // namespace refql::sqlite
+
+#endif // REFQL_SQLITE_ROW_VIEW_H
