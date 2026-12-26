@@ -163,6 +163,7 @@ void inspect_schema()
 int main()
 {
     auto db = require(connection::open(":memory:"));
+    index_tests::directional(db, schema_sql<index_tests::directional_entry>(), false);
     index_tests::run(db, schema_sql<index_tests::indexed_entry>());
     inspect_existing();
     inspect_drift();

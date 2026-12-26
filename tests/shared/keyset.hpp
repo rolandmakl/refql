@@ -6,7 +6,10 @@
 
 namespace keyset_tests {
 
-struct ticket
+struct [[=refql::composite_index{refql::desc("display name"), refql::asc("id")},
+         =refql::composite_index{refql::asc("priority"), refql::desc("team"), "display name", "id"},
+         =refql::composite_index{refql::desc("team"), refql::asc("priority"), "id"},
+         =refql::composite_index{refql::desc("priority"), "id"}]] ticket
 {
     std::optional<int> priority;
     [[=refql::primary_key{}]] int id;
@@ -68,6 +71,8 @@ void run(auto& db)
             last = {};
             auto suffix = require(refql::execute(db, next));
             CHECK(std::ranges::equal(suffix, std::span(expected).subspan(i + 1)));
+            auto limited = require(refql::execute(db, next.limit(3)));
+            CHECK(std::ranges::equal(limited, suffix | std::views::take(3)));
         }
         auto page = pages.limit(2);
         auto collected = require(refql::execute(db, page));
@@ -97,6 +102,36 @@ void run(auto& db)
     verify(scoped.keyset(), scoped.order_by(source.column<^^ticket::id>().ascending()));
     auto typed = base.order_by(name.descending(), id.ascending());
     verify(typed.keyset(), typed);
+    auto inverse = base.order_by(priority.ascending(), id.descending());
+    verify(inverse.keyset(), inverse);
+    auto ranked = base.where(id > 1 || name == "A").order_by(priority.descending()).keyset().limit(4);
+    auto seek = ranked.after(rows[0]);
+    auto boundary = seek.description().predicate[3];
+    CHECK(boundary.operation == refql::expression_op::after_ranges);
+    CHECK(boundary.operand_index == 3 && boundary.operand_count == 2 && !boundary.nulls);
+    auto at_null = ranked.after(rows[3]);
+    auto null_node = at_null.description().predicate[3];
+    CHECK(null_node.nulls == 1 && null_node.operand_count == 1);
+    CHECK(require(refql::execute(db, at_null.project(id))) == std::vector<int>{5});
+    auto ranked_plan = require(refql::prepare_select(db, seek));
+    CHECK(!ranked_plan.execute(at_null));
+    auto rebound = ranked.after(rows[6]);
+    CHECK(require(ranked_plan.execute(rebound)) == require(refql::execute(db, rebound)));
+    auto hidden = seek.project(name);
+    auto names = require(refql::execute(db, hidden));
+    CHECK((names == std::vector<std::string>{"O'Neil; --", "B", "B", "A"}));
+    auto reader = require(refql::stream(db, hidden));
+    CHECK(require(reader.next()) == names.front());
+    require(reader.close());
+    std::vector<std::string> seen;
+    require(refql::for_each_view(db, hidden, [&](std::string_view value) { seen.emplace_back(value); }));
+    CHECK(seen == names);
+    auto label = require(refql::dynamic_field<ticket>::resolve("display name"));
+    auto runtime_names = require(refql::execute(db, require(seek.project(label))));
+    CHECK(runtime_names.size() == names.size());
+    for (std::size_t i = 0; i < names.size(); ++i)
+        CHECK(require(runtime_names[i].get(name)) == names[i]);
+    CHECK(require(refql::execute(db, seek.limit(0))).empty());
     auto forward = base.where(id > 1 || name == "A").order_by(name.ascending());
     auto pages = forward.keyset();
     auto ordered = forward.order_by(id.ascending());
@@ -145,9 +180,9 @@ void run(auto& db)
     dyn.where(id.in({1, 2, 3, 5, 6, 8, 9})).order_by(selected.descending(), priority.ascending());
     auto dynamic_pages = require(dyn.keyset());
     verify(dynamic_pages, dyn.order_by(id.ascending()));
-    auto runtime_plan = require(refql::prepare_select(db, dynamic_pages.after(rows[7])));
-    CHECK(require(runtime_plan.execute(dynamic_pages.after(rows[2]))) ==
-          require(refql::execute(db, dynamic_pages.after(rows[2]))));
+    auto runtime_plan = require(refql::prepare_select(db, dynamic_pages.after(rows[7]).limit(3)));
+    CHECK(require(runtime_plan.execute(dynamic_pages.after(rows[2]).limit(3))) ==
+          require(refql::execute(db, dynamic_pages.after(rows[2]).limit(3))));
     CHECK(!refql::dynamic_select<ticket>().offset(0).keyset());
     CHECK(!base.order_by(id.ascending()).dynamic().order_by(name.descending()).keyset());
     CHECK(!refql::dynamic_select<ticket>().order_by(selected.ascending(), selected.descending()).keyset());

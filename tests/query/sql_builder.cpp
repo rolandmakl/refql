@@ -53,6 +53,30 @@ int main()
     if (sql::validate(query, 3, -1, -2))
         return 9;
 
+    const std::size_t positions[]{1, 0};
+    const index_metadata index{positions};
+    source_description indexed{table};
+    indexed.table.composite_indexes = {&index, 1};
+    query.sources = {&indexed, 1};
+    boundary.operation = expression_op::after_ranges;
+    boundary.nulls = 1;
+    if (sql::validate(query, 2, -1, -2))
+        return 10; // Required column cannot have a NULL cursor.
+    cols[1].nullable = true;
+    if (!sql::validate(query, 2, -1, -2) || detail::indexed_order(indexed.table, order, false))
+        return 11; // Reverse scan, native NULLs first only.
+    boundary.nulls = 4;
+    if (sql::validate(query, 2, -1, -2))
+        return 12;
+    boundary.nulls = 0;
+    if (sql::validate(query, 3, -1, -2))
+        return 13; // Missing cursor operand.
+    boundary.operand_count = 2;
+    order[0].direction = sort_direction::ascending;
+    if (sql::validate(query, 3, -1, -2))
+        return 14; // Only part of the index was reversed.
+    cols[1].nullable = false;
+
     const std::size_t assignments[]{1};
     const expression_node predicate[] = {{expression_op::in, {0, 0}, 1, 3}};
     mutation_description edit{table, crud_operation::update, assignments, predicate, false};

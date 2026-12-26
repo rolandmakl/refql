@@ -109,10 +109,27 @@ unknown or transient fields, repeated columns, duplicate lists and lists
 shorter than two columns. A primary key can participate as a tie breaker.
 PostgreSQL's supported build accepts up to 32 columns in an index.
 
-Both backends create ordinary ascending, non-unique indexes. SQLite uses
+Plain names retain the database's native ascending order. For mixed
+directions or portable NULL placement, specify directions explicitly.
+
+```cpp
+struct [[=refql::composite_index{refql::desc("score"), refql::asc("id")}]] player
+{
+    [[=refql::primary_key{}]] int id;
+    std::optional<int> score;
+};
+```
+
+SQLite creates `("score" DESC, "id" ASC)`. PostgreSQL creates
+`("score" DESC NULLS LAST, "id" ASC)`. On nullable fields, explicit
+`asc` puts NULLs first and `desc` puts them last, matching refql queries.
+On PostgreSQL a plain nullable name keeps the original `ASC NULLS LAST`.
+For a required field, a plain name and explicit `asc` are equivalent.
+
+Both backends create non-unique indexes. SQLite uses
 `refql_multi_<table byte length>_<table>_<ordinal>` and PostgreSQL assigns
-its own names. Validation compares every column in order, ignoring the
-physical name. A composite index does not satisfy an `indexed{}` declaration
+its own names. Validation checks column positions and directions and
+ignores physical names. A composite index does not satisfy an `indexed{}` declaration
 on its first column. Both declarations create separate indexes and each
 adds work on writes. Create only those the workload needs.
 

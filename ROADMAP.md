@@ -464,7 +464,7 @@ Complete for non-unique, ascending indexes. Both backends create, preview and ve
 
 ## C6.1 — Composite keyset comparisons
 
-Complete for typed and runtime ordering on both backends. Mixed directions and nullable columns retain the expanded predicate. See the [guide](docs/KEYSET.md#composite-keyset-comparisons), [tests](tests/shared/keyset.hpp) and [P5, C11 and C6.1 measurements](docs/ORDERED_PAGES.md).
+Complete for typed and runtime ordering on both backends. C6.2 covers mixed directions and nullable columns. See the [guide](docs/KEYSET.md#composite-keyset-comparisons), [tests](tests/shared/keyset.hpp) and [P5, C11 and C6.1 measurements](docs/ORDERED_PAGES.md).
 
 ## P6 — PostgreSQL index bounds for expanded page predicates
 
@@ -531,6 +531,27 @@ See [D070](docs/DECISIONS.md#d070--optional-postgresql-update-key-prefilter).
 | B13c | [SQL shape, key validation, reuse and rollback tests](tests/postgres/prefilter.cpp) and [backend exclusions](tests/postgres/both.cpp) |
 | B13d | [Update and erase benchmark](benchmarks/postgres/changes.cpp) and [plans and timings](docs/KEY_PREFILTER.md) across five table sizes |
 
+## C11.1 — Directional composite indexes
+
+Complete on SQLite and PostgreSQL. Plain names keep their original defaults.
+
+| Step | Delivered |
+|---|---|
+| C11.1a | [Explicit asc and desc terms](docs/SCHEMA.md#composite-indexes), compile-time validation and ordered metadata |
+| C11.1b | DDL, [catalog checks](tests/shared/indexes.hpp) and portable NULL placement for explicit directions |
+
+## C6.2 — Indexed mixed and nullable keyset pages
+
+Complete on both backends. [Guide](docs/KEYSET.md#mixed-orders-and-nullable-fields) and [decision](docs/DECISIONS.md#d073--disjoint-keyset-ranges).
+
+| Step | Delivered |
+|---|---|
+| C6.2a | [Typed and dynamic boundaries](include/refql/query/keyset.hpp), forward and reverse index matching and shared slots |
+| C6.2b | [SQLite compound SELECT](src/sql/keyset.hpp) with a single-filter fallback |
+| C6.2c | PostgreSQL ordered and limited branches with a final page limit |
+| C6.2d | [Boundary, projection, prepared, streaming and borrowed view tests](tests/shared/keyset.hpp) |
+| C6.2e | [Early, deep and NULL cursor measurements](docs/ORDERED_PAGES.md#directional-keyset-pages) |
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -592,3 +613,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C12 — C++ branch prediction | C12a–C12d complete ([measurements](docs/BRANCH_HINTS.md)) |
 | P7 — PostgreSQL chunked streaming | P7a–P7f complete ([measurements](docs/CHUNKED_STREAMING.md)) |
 | B13 — PostgreSQL bulk update and erase plans | Complete ([measurements](docs/KEY_PREFILTER.md)) |
+| C11.1 — Directional composite indexes | Complete ([guide](docs/SCHEMA.md#composite-indexes)) |
+| C6.2 — Indexed mixed and nullable keyset pages | Complete ([measurements](docs/ORDERED_PAGES.md#directional-keyset-pages)) |

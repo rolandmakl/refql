@@ -183,8 +183,9 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         SELECT idx.relname::text AS name, coalesce(a.attname::text, '') AS column_name,
                i.indisprimary AS pk, i.indisunique AS unique_key,
                (i.indisvalid AND i.indimmediate AND i.indnatts = i.indnkeyatts AND i.indpred IS NULL
-                AND i.indexprs IS NULL AND NOT i.indnullsnotdistinct AND i.indoption[k.pos] = 0
-                AND m.amname = 'btree' AND op.opcdefault AND i.indcollation[k.pos] = a.attcollation) AS supported
+                AND i.indexprs IS NULL AND NOT i.indnullsnotdistinct AND i.indoption[k.pos] BETWEEN 0 AND 3
+                AND m.amname = 'btree' AND op.opcdefault AND i.indcollation[k.pos] = a.attcollation) AS supported,
+               (i.indoption[k.pos] & 1) <> 0 AS descending, (i.indoption[k.pos] & 2) <> 0 AS nulls_first
         FROM tab JOIN pg_catalog.pg_index i ON i.indrelid = tab.oid
         JOIN pg_catalog.pg_class idx ON idx.oid = i.indexrelid
         JOIN pg_catalog.pg_am m ON m.oid = idx.relam
@@ -211,7 +212,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         WHERE c.contype = 'f' ORDER BY c.conname)");
     if (!refs)
         return std::unexpected(std::move(refs.error()));
-    auto singles = sql::compare_indexes(report, table, mode, *indexes);
+    auto singles = sql::compare_indexes(report, table, mode, *indexes, true);
     compare(report, table, mode, *fields, singles, *refs);
     return report;
 }

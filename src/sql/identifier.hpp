@@ -16,16 +16,21 @@ inline std::string quote_identifier(std::string_view name)
     return std::move(sql).finish();
 }
 
-inline std::string index_columns(table_metadata table, index_metadata index)
+inline std::string index_columns(table_metadata table, index_metadata index, bool explicit_nulls = false)
 {
     builder text(32 * index.columns.size());
     text.append("(");
-    bool first = true;
-    for (auto position : index.columns) {
-        if (!first)
+    for (std::size_t i = 0; i < index.columns.size(); ++i) {
+        if (i)
             text.append(", ");
-        text.identifier(table.columns[position].name);
-        first = false;
+        auto& column = table.columns[index.columns[i]];
+        text.identifier(column.name);
+        if (index.order(i) != index_order::native) {
+            const bool desc = index.order(i) == index_order::descending;
+            text.append(desc ? " DESC" : " ASC");
+            if (explicit_nulls && column.nullable)
+                text.append(desc ? " NULLS LAST" : " NULLS FIRST");
+        }
     }
     text.append(")");
     return std::move(text).finish();

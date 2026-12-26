@@ -12,8 +12,81 @@ struct [[=refql::composite_index{"team", "id"}]] refql_bench_page
     [[=refql::indexed{}]] int ranking;
 };
 
+struct [[=refql::composite_index{refql::desc("team"), "id"},
+         =refql::composite_index{refql::desc("score"), "id"}]] refql_bench_seek
+{
+    [[=refql::primary_key{}]] int id;
+    int team;
+    std::optional<int> score;
+    std::string label;
+};
+
+inline void directional_pages(db_type& db)
+{
+    using record = refql_bench_seek;
+    constexpr auto score = refql::field<^^record::score>;
+    constexpr auto team = refql::field<^^record::team>;
+    constexpr auto key = refql::field<^^record::id>;
+    auto add = [&](std::string mode, int last, auto build) {
+        benchmark::RegisterBenchmark("directional_pages/" + mode,
+            [&db, last, build](benchmark::State& state) {
+                auto tx = take(db.begin_transaction());
+                take(refql::create_table<record>(db));
+                take(db.execute("INSERT INTO " + table("seek")
+                    + " SELECT id, team, NULLIF(team, 10), label FROM " + table("entry")));
+                take(db.execute("ANALYZE " + table("seek")));
+                auto rows = take(refql::execute(db, build()));
+                check(rows.size() == 50);
+                for (int i = 0; i < 50; ++i) {
+                    const int expected = last + 10 * (i + 1);
+                    const int group = (expected - 1) % 10 + 1;
+                    check(rows[i].id == expected && rows[i].team == group && rows[i].label == payload
+                          && (group == 10 ? !rows[i].score : rows[i].score == group));
+                }
+                for (auto _ : state) {
+                    auto page = take(refql::execute(db, build()));
+                    benchmark::DoNotOptimize(page);
+                }
+                state.SetItemsProcessed(state.iterations() * 50);
+                take(tx.rollback());
+            })->Iterations(50)->UseRealTime();
+    };
+    for (bool early : {true, false}) {
+        const std::string depth = early ? "early/" : "deep/";
+        const int group = early ? 10 : 1;
+        const int last = early ? 10 : 50001;
+        add(depth + "mixed_or", last, [=] {
+            return refql::select<record>().where(team < group || (team == group && key > last))
+                .order_by(team.descending(), key.ascending()).limit(50);
+        });
+        add(depth + "mixed_seek", last, [=] {
+            return refql::select<record>().order_by(team.descending()).keyset()
+                .after(record{last, group, {}, {}}).limit(50);
+        });
+        const int value = early ? 9 : 1;
+        const int cursor = early ? 9 : 50001;
+        add(depth + "nullable_or", cursor, [=] {
+            return refql::select<record>().where(score < value || score.is_null() || (score == value && key > cursor))
+                .order_by(score.descending(), key.ascending()).limit(50);
+        });
+        add(depth + "nullable_seek", cursor, [=] {
+            return refql::select<record>().order_by(score.descending()).keyset()
+                .after(record{cursor, value, value, {}}).limit(50);
+        });
+    }
+    add("null/or", 50000, [=] {
+        return refql::select<record>().where(score.is_null() && key > 50000)
+            .order_by(score.descending(), key.ascending()).limit(50);
+    });
+    add("null/seek", 50000, [=] {
+        return refql::select<record>().order_by(score.descending()).keyset()
+            .after(record{50000, 10, {}, {}}).limit(50);
+    });
+}
+
 inline void ordered_pages(db_type& db)
 {
+    directional_pages(db);
     using record = refql_bench_page;
     constexpr auto rank = refql::field<^^record::ranking>;
     constexpr auto group = refql::field<^^record::team>;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 #include <refql/metadata.hpp>
@@ -60,6 +61,7 @@ enum class expression_op
     logical_and,
     logical_or,
     in,
+    after_ranges, // Indexed keyset with mixed directions or optional fields.
     after_order, // Strict lexicographic boundary on the entire ORDER BY list.
 };
 
@@ -74,6 +76,7 @@ struct expression_node
     std::size_t operand_count = 0;
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    std::uint32_t nulls = 0; // after_ranges omits operands at these order positions.
     constexpr bool operator==(const expression_node&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
@@ -105,6 +108,38 @@ constexpr bool comparable_order(table_metadata table, std::span<const sort_term>
             return false;
     }
     return true;
+}
+
+// Match an index prefix in either scan direction. A native nullable
+// ascending index only works where the database sorts NULLs first.
+constexpr bool indexed_order(table_metadata table, std::span<const sort_term> order,
+                             bool native_nulls_first = true)
+{
+    if (order.size() < 2 || order.size() > 32 || order.back().column.field_index != table.key_index
+        || table.key_index >= table.columns.size() || table.columns[table.key_index].nullable)
+        return false;
+    for (auto index : table.composite_indexes) {
+        if (index.columns.size() < order.size())
+            continue;
+        bool reverse = false;
+        std::size_t i = 0;
+        for (auto term : order) {
+            auto [source, field] = term.column;
+            if (source || term.aggregate != aggregate_kind::none || field >= table.columns.size()
+                || index.columns[i] != field || (!native_nulls_first && table.columns[field].nullable
+                    && index.order(i) == index_order::native))
+                break;
+            bool inverted = (index.order(i) == index_order::descending)
+                         != (term.direction == sort_direction::descending);
+            if (i && reverse != inverted)
+                break;
+            reverse = inverted;
+            ++i;
+        }
+        if (i == order.size())
+            return true;
+    }
+    return false;
 }
 
 } // namespace detail

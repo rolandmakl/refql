@@ -15,12 +15,15 @@ struct index_column
     bool pk;
     bool unique_key;
     bool supported;
+    bool descending;
+    bool nulls_first;
 };
 
 // Compare complete ordered lists. Return only simple indexes to the
 // existing uniqueness, primary key and per-column checks.
 inline std::vector<index_column> compare_indexes(schema_report& report, table_metadata table,
-                                                 validation_mode mode, std::span<const index_column> rows)
+                                                 validation_mode mode, std::span<const index_column> rows,
+                                                 bool explicit_nulls = false)
 {
     using issue = schema_issue_kind;
     std::vector<index_column> singles;
@@ -29,9 +32,10 @@ inline std::vector<index_column> compare_indexes(schema_report& report, table_me
     for (auto group : groups) {
         const auto& first = group.front();
         if (!std::ranges::all_of(group, &index_column::supported)
+            || (group.size() == 1 && (first.descending || (explicit_nulls && first.nulls_first)))
             || (group.size() > 1 && (first.pk || first.unique_key))) {
             report.issues.push_back({issue::unsupported_definition, first.column_name,
-                                     "simple constraint or ascending column index", first.name});
+                                     "simple constraint or column index", first.name});
             continue;
         }
         if (group.size() == 1) {
@@ -40,9 +44,17 @@ inline std::vector<index_column> compare_indexes(schema_report& report, table_me
         }
         bool found = false;
         for (std::size_t i = 0; i < matched.size(); ++i) {
-            if (!matched[i] && std::ranges::equal(group, table.composite_indexes[i].columns,
-                    std::ranges::equal_to{}, &index_column::column_name,
-                    [&](std::size_t pos) { return table.columns[pos].name; })) {
+            auto index = table.composite_indexes[i];
+            if (matched[i] || group.size() != index.columns.size())
+                continue;
+            auto matches = [&](std::size_t j) {
+                auto& column = table.columns[index.columns[j]];
+                return group[j].column_name == column.name
+                    && group[j].descending == (index.order(j) == index_order::descending)
+                    && (!explicit_nulls || !column.nullable
+                        || group[j].nulls_first == (index.order(j) == index_order::ascending));
+            };
+            if (std::ranges::all_of(std::views::iota(std::size_t{}, group.size()), matches)) {
                 matched[i] = true;
                 found = true;
                 break;
@@ -53,8 +65,8 @@ inline std::vector<index_column> compare_indexes(schema_report& report, table_me
     }
     for (std::size_t i = 0; i < matched.size(); ++i)
         if (!matched[i])
-            report.issues.push_back({issue::missing_index, "", index_columns(table, table.composite_indexes[i]),
-                                     "absent"});
+            report.issues.push_back({issue::missing_index, "",
+                                     index_columns(table, table.composite_indexes[i], explicit_nulls), "absent"});
     return singles;
 }
 

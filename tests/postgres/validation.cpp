@@ -10,6 +10,7 @@ int main()
 {
     auto db = test::open();
     auto tx = require(db.begin_transaction());
+    index_tests::directional(db, refql::postgres::schema_sql<index_tests::directional_entry>(), true);
     index_tests::run(db, refql::postgres::schema_sql<index_tests::indexed_entry>());
     CHECK(require(refql::validate_table<group>(db)).issues.front().kind == issue::missing_table);
     require(refql::create_table<group>(db));

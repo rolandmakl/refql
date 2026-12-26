@@ -71,9 +71,10 @@ columns. The codec checks on actual database values still apply.
 
 Both modes report unsupported definitions for views, virtual tables, STRICT
 and WITHOUT ROWID tables, hidden or generated columns, defaults on mapped
-columns, composite or repeated foreign keys on one column, composite unique constraints, and indexes other
-than ascending BINARY column indexes. [Composite indexes](SCHEMA.md#composite-indexes)
-must have the declared columns in order in both validation modes. If a relationship is expected or
+columns, composite or repeated foreign keys on one column, composite unique
+constraints, partial indexes, expressions and non-BINARY collations.
+Single-column indexes must be ascending. Both modes check the positions
+and directions of all declared [composite indexes](SCHEMA.md#composite-indexes). If a relationship is expected or
 declared, disabled enforcement on the connection is also an issue.
 
 ## Scope of verification

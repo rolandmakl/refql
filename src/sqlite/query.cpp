@@ -4,7 +4,7 @@
 #include "identifier.hpp"
 #include "reset.hpp"
 
-#include "../sql/select.hpp"
+#include "../sql/keyset.hpp"
 
 namespace refql::sqlite {
 
@@ -15,16 +15,19 @@ std::unexpected<error> invalid_query(const char* message)
     return detail::failure(SQLITE_MISUSE, "select", message);
 }
 
-result<std::string> select_statement(select_description query, std::size_t max_slots)
+result<std::string> select_statement(sqlite3* db, select_description query, std::size_t max_slots)
 {
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
         return std::unexpected(std::move(status.error()));
+    auto ordering = [](sql::builder& out, sort_term sort) {
+        out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
+    };
+    if (auto boundary = sql::range_boundary(query.predicate))
+        return sql::range_statement(query, *boundary, "main.", '?', detail::append_aggregate, ordering,
+                                    sql::range_plan::flat_union, sqlite3_limit(db, SQLITE_LIMIT_COMPOUND_SELECT, -1));
     auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate,
-        [](sql::builder& out, sort_term sort) {
-            out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
-        });
+    sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate, ordering);
     if (query.has_limit)
         statement.append(" LIMIT ").parameter('?', ++slot);
     else if (query.has_offset)
@@ -41,7 +44,7 @@ result<statement> prepare_select_handle(connection& db, select_description descr
     if (!db.handle())
         return invalid_query("connection is closed");
     const auto max_slots = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
-    auto sql = select_statement(description, max_slots);
+    auto sql = select_statement(db.handle(), description, max_slots);
     if (!sql)
         return std::unexpected(std::move(sql.error()));
     return db.prepare(*sql);

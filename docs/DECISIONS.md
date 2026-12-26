@@ -1365,3 +1365,29 @@ or an empty value remains an ordinary operation on both backends.
 attribute independently on GCC and Clang. Unsupported hints expand to
 nothing. The [timings](BRANCH_HINTS.md) depend on query shape and compiler
 code generation. Measure additional sites before extending the hints.
+
+## D072 — Explicit composite index directions
+
+C11.1 extends D064 with `asc("name")` and `desc("name")` on persisted
+names. Keep native ascending order for plain names to avoid changing
+existing PostgreSQL indexes. Explicit directions on nullable fields follow
+refql's query order. PostgreSQL needs explicit NULL placement to implement
+that convention. Schema inspection compares direction and, where meaningful,
+NULL placement. Single-column annotations and uniqueness remain unchanged.
+
+## D073 — Disjoint keyset ranges
+
+C6.2 extends D065 for mixed or nullable ordered continuations. A matching
+declared index prefix in either direction and a page limit allow a single
+`UNION ALL` statement. Each range fixes an equal prefix and advances one
+field. Separate NULL ranges keep comparisons indexable without sentinel
+values. The final required primary key breaks ties. The boundary stores
+each non-NULL value once and a 32-bit NULL mask in the prepared shape.
+Wider orders retain the original predicate.
+
+SQLite can merge the ordered ranges. PostgreSQL gets a local order and
+limit on each branch to bound the number of candidates reaching the final
+merge. Branches share the filter and numbered parameters. Hidden ordering
+fields stay inside the page when projecting a subset. Execution, lifetimes
+and ADL dispatch remain unchanged. The extra planning work can cost more
+near the start. See the [measurements](ORDERED_PAGES.md#directional-keyset-pages).

@@ -238,7 +238,8 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
     auto indexes = inspect<sql::index_column>(db, R"(
         SELECT i.name, coalesce(x.name, '') AS column_name, i.origin = 'pk' AS pk,
                i."unique" AS unique_key, (i.partial = 0 AND x.name IS NOT NULL
-               AND x."desc" = 0 AND x.coll = 'BINARY') AS supported
+               AND x.coll = 'BINARY') AS supported,
+               x."desc" AS descending, NOT x."desc" AS nulls_first
         FROM pragma_index_list(?, 'main') i JOIN pragma_index_xinfo(i.name, 'main') x
         WHERE x.key = 1 ORDER BY i.name, x.seqno
     )", table);

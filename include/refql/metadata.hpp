@@ -36,9 +36,17 @@ struct column_metadata
     bool integer = false; // Built-in integer member, excluding bool and custom codecs.
 };
 
+enum class index_order { native, ascending, descending };
+
 struct index_metadata
 {
     std::span<const std::size_t> columns; // Ordered persisted column positions.
+    std::span<const index_order> orders{};
+
+    constexpr index_order order(std::size_t i) const
+    {
+        return orders.empty() ? index_order::native : orders[i];
+    }
 };
 
 struct table_metadata

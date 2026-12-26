@@ -189,8 +189,9 @@ ordinary btree indexes including [composite indexes](SCHEMA.md#composite-indexes
 actions. It reports unsupported shapes such as partial or expression indexes,
 column defaults, generated expressions, deferrable or unvalidated references.
 Compatible mode tolerates extra ordinary nullable columns and extra supported
-nonunique indexes. Composite indexes must match the declared column order.
-Custom orderings, included columns and composite unique keys are unsupported. Binary decoding still requires the declared physical type.
+nonunique indexes. Composite indexes must match the declared column order,
+directions and NULL placement on nullable columns. Custom operator classes,
+included columns and composite unique keys are unsupported. Binary decoding still requires the declared physical type.
 For consistent multi-statement inspection during concurrent DDL use an
 application-controlled transaction with a suitable isolation level.
 
@@ -216,9 +217,15 @@ last, PostgreSQL can use an extra index bound for an explicit filter of
 the form `team > x OR (team = y AND id > z)`. The renderer retains the
 filter and reuses the same three parameters, even when `x` and `y` differ.
 The descending form requires both comparisons and both sort directions
-to reverse. Other filters, mixed orders, joins, grouping and offsets
-keep their existing SQL. For a known last record, [keyset pagination](KEYSET.md)
-already emits a single comparison. See the [P6 measurements](ORDERED_PAGES.md#p6--postgresql-index-bounds).
+to reverse. This guard only applies to that explicit filter shape.
+For a known last record, [keyset pagination](KEYSET.md) already emits a
+single comparison for required fields in one direction. See the
+[P6 measurements](ORDERED_PAGES.md#p6--postgresql-index-bounds).
+
+For [mixed or nullable keyset pages](KEYSET.md#mixed-orders-and-nullable-fields)
+with a matching index, the renderer can combine disjoint ranges using
+`UNION ALL`. Each branch uses the same limit as the final page. The
+first page and manually composed filters keep their existing SQL.
 
 Integral sums return checked `bigint`, floating
 sums and averages return double precision. Counts measure presence.

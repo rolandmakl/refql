@@ -90,10 +90,39 @@ A descending team with the default ascending ID is a mixed order.
 
 The row comparison applies to orders of at least two fields when
 **all** order terms are non-nullable and have the same direction. A single
-key uses a scalar comparison. Mixed orders and nullable columns retain
-the expanded predicate, including explicit NULL tests. The query works
-without an index. An ordered index covering the same fields can let the
-engine seek directly to the boundary. See the [measurements](ORDERED_PAGES.md).
+key uses a scalar comparison.
+
+## Mixed orders and nullable fields
+
+For the leaderboard above, declare
+`[[=refql::composite_index{refql::desc("score"), refql::asc("id")}]]`
+on the record and [create or verify the index](SCHEMA.md#composite-indexes).
+Include the final key, even when refql appends it to the order automatically.
+The index can have trailing fields. A full reversal of the matching prefix
+also works. On PostgreSQL, use explicit directions for nullable fields so
+the index places NULLs on the same side as the query.
+
+A limited continuation after score 80 and ID 10 can seek three disjoint
+ranges, in one statement. The example uses SQLite parameter notation.
+
+```sql
+score = ?1 AND id > ?2
+score < ?1
+score IS NULL
+```
+
+SQLite merges the ranges with `UNION ALL` and one final order and limit.
+PostgreSQL also orders and limits each range. Once the cursor score is
+NULL, only `score IS NULL AND id > ?1` remains. Each non-NULL cursor
+value is bound once after the filters. Every branch shares those slots
+and the final limit slot. Projected pages can omit the order fields.
+
+Both builders use the declared index metadata without inspecting the
+database during query construction. The first page is unchanged. Unlimited
+continuations, orders above 32 terms, unmatched orders and queries exceeding
+SQLite's compound SELECT limit use a single filter. Explicit user predicates
+keep their existing semantics. The extra SQL can cost more on early pages.
+See the [early and deep measurements](ORDERED_PAGES.md#directional-keyset-pages).
 
 ## Deep page benchmark
 

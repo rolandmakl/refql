@@ -96,7 +96,9 @@ struct ordered_boundary : predicate_tag
     template<class Scope>
     static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
     {
-        nodes.push_back({expression_op::after_order, {}, slot + 1, sizeof...(I)});
+        constexpr auto op = comparable_order(entity_descriptor<owner_type>::metadata, Query::ordering)
+            ? expression_op::after_order : expression_op::after_ranges;
+        nodes.push_back({op, {}, slot + 1, sizeof...(I)});
         slot += sizeof...(I);
     }
 
@@ -141,20 +143,32 @@ auto dynamic_continuation(const Query& query, const typename Query::entity_type&
     using entity = entity_descriptor<T>;
     using predicate = dynamic_predicate<T, role, typename Query::scope_type>;
     auto ordering = query_shape(query).ordering;
-    if (comparable_order(entity::metadata, ordering)) {
+    const bool comparable = comparable_order(entity::metadata, ordering);
+    if (comparable || indexed_order(entity::metadata, ordering)) {
         predicate result;
-        result.nodes_.push_back({expression_op::after_order, {}, 1, ordering.size()});
+        expression_node boundary{comparable ? expression_op::after_order : expression_op::after_ranges, {}, 1};
         result.operands_.reserve(ordering.size());
-        for (auto order : ordering) {
+        for (std::size_t i = 0; i < ordering.size(); ++i) {
             template for (constexpr auto member : entity::members) {
                 using field = field_expression<member, role>;
-                if constexpr (!is_optional<typename field::member_type>
-                              && std::copy_constructible<typename field::member_type>) {
-                    if (order.column.field_index == field::index)
-                        result.operands_.emplace_back(std::in_place_index<field::index>, last.[:member:]);
+                if constexpr (std::copy_constructible<typename field::member_type>) {
+                    if (ordering[i].column.field_index == field::index) {
+                        auto& value = last.[:member:];
+                        constexpr auto index = std::in_place_index<field::index>;
+                        if constexpr (is_optional<typename field::member_type>) {
+                            if (value)
+                                result.operands_.emplace_back(index, *value);
+                            else
+                                boundary.nulls |= std::uint32_t{1} << i;
+                        } else {
+                            result.operands_.emplace_back(index, value);
+                        }
+                    }
                 }
             }
         }
+        boundary.operand_count = result.operands_.size();
+        result.nodes_.push_back(boundary);
         return result;
     }
     std::optional<predicate> tail;
@@ -197,7 +211,8 @@ public:
         auto predicate = [&] {
             if constexpr (fixed_continuation<Query>()) {
                 using entity = entity_descriptor<typename Query::entity_type>;
-                if constexpr (comparable_order(entity::metadata, Query::ordering))
+                if constexpr (comparable_order(entity::metadata, Query::ordering)
+                              || indexed_order(entity::metadata, Query::ordering))
                     return make_boundary<Query>(last, std::make_index_sequence<Query::ordering.size()>{});
                 else
                     return typed_continuation<Query>(last);

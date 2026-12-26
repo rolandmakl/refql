@@ -1,7 +1,7 @@
 #include "select.hpp"
 #include "aggregate.hpp"
 #include "state.hpp"
-#include "../sql/select.hpp"
+#include "../sql/keyset.hpp"
 
 #include <chrono>
 #include <limits>
@@ -63,15 +63,22 @@ result<std::string> detail::select_statement(select_description query, parameter
 {
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
         return std::unexpected(std::move(status.error()));
+    auto ordering = [&](sql::builder& out, sort_term sort) {
+        bool ascending = sort.direction == sort_direction::ascending;
+        out.append(ascending ? " ASC" : " DESC");
+        if (!non_null_column(query, sort))
+            out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
+    };
+    if (auto boundary = sql::range_boundary(query.predicate)) {
+        const auto plan = refql::detail::indexed_order(query.sources.front().table, query.ordering, false)
+            ? sql::range_plan::limited_union : sql::range_plan::filter;
+        params.reserve(boundary->operand_index - 1 + boundary->operand_count + query.has_limit);
+        return sql::range_statement(query, *boundary, "public.", '$', detail::append_aggregate, ordering, plan);
+    }
     auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    sql::append_select(statement, query, "public.", '$', slot, detail::append_aggregate,
-        [&](sql::builder& out, sort_term sort) {
-            bool ascending = sort.direction == sort_direction::ascending;
-            out.append(ascending ? " ASC" : " DESC");
-            if (!non_null_column(query, sort))
-                out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
-        }, append_ordered_guard);
+    sql::append_select(statement, query, "public.", '$', slot, detail::append_aggregate, ordering,
+                       append_ordered_guard);
     if (query.has_limit)
         statement.append(" LIMIT ").parameter('$', ++slot);
     if (query.has_offset)

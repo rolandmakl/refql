@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <vector>
 
 #include <refql/error.hpp>
@@ -55,6 +56,17 @@ inline std::string_view comparison_sql(expression_op op)
     case greater_equal: return " >= ";
     default:            return {};
     }
+}
+
+// A frozen keyset contributes the last conjunct, or the entire predicate.
+inline const expression_node* range_boundary(std::span<const expression_node> nodes)
+{
+    if (nodes.size() == 1 && nodes.front().operation == expression_op::after_ranges)
+        return &nodes.front();
+    if (nodes.size() >= 3 && nodes.back().operation == expression_op::logical_and
+        && nodes[nodes.size() - 2].operation == expression_op::after_ranges)
+        return &nodes[nodes.size() - 2];
+    return nullptr;
 }
 
 inline result<void> validate(select_description query, std::size_t max_slots, int invalid, int too_big)
@@ -146,7 +158,18 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             ++depth;
             if (op == is_null || op == is_not_null || (op == in && !node.operand_count))
                 continue;
-            if (op == after_order) {
+            if (op == after_ranges) {
+                auto table = sources.front().table;
+                if (having || grouped || sources.size() != 1 || query.has_offset
+                    || &node != range_boundary(nodes)
+                    || !refql::detail::indexed_order(table, query.ordering)
+                    || std::size_t(std::bit_width(node.nulls)) > query.ordering.size()
+                    || node.operand_count != query.ordering.size() - std::popcount(node.nulls))
+                    return invalid_query("invalid indexed boundary");
+                for (std::size_t i = 0; i < query.ordering.size(); ++i)
+                    if ((node.nulls >> i & 1u) && !table.columns[query.ordering[i].column.field_index].nullable)
+                        return invalid_query("NULL in required boundary field");
+            } else if (op == after_order) {
                 if (having || grouped || sources.size() != 1 || query.has_offset
                     || node.operand_count != query.ordering.size()
                     || !refql::detail::comparable_order(sources.front().table, query.ordering))

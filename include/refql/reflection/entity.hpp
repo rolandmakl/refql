@@ -5,6 +5,7 @@
 #include <meta>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -43,17 +44,33 @@ struct transient {};
 
 // A type-level annotation uses persisted names because the members have
 // not yet been declared. Resolve them once, while building the descriptor.
+struct index_field
+{
+    detail::identifier name;
+    index_order order;
+
+    template<std::size_t N>
+    consteval index_field(const char (&field)[N], index_order direction = index_order::native)
+        : name{field}, order(direction) {}
+};
+
+template<std::size_t N>
+consteval index_field asc(const char (&name)[N]) { return {name, index_order::ascending}; }
+
+template<std::size_t N>
+consteval index_field desc(const char (&name)[N]) { return {name, index_order::descending}; }
+
 struct composite_index
 {
-    const detail::identifier* names;
+    const index_field* terms;
     std::size_t size;
 
-    template<std::size_t... N>
-    consteval composite_index(const char (&...fields)[N])
-        : names(std::define_static_array(std::array<detail::identifier, sizeof...(N)>{
-              detail::identifier{fields}...}).data()), size(sizeof...(N))
+    template<class... Fields>
+    consteval composite_index(const Fields&... fields)
+        : terms(std::define_static_array(std::array<index_field, sizeof...(Fields)>{
+              index_field{fields}...}).data()), size(sizeof...(Fields))
     {
-        static_assert(sizeof...(N) >= 2, "refql: a composite index needs at least two columns");
+        static_assert(sizeof...(Fields) >= 2, "refql: a composite index needs at least two columns");
     }
 };
 
@@ -233,19 +250,32 @@ struct entity_descriptor
         for (auto attribute : std::meta::annotations_of_with_type(^^T, ^^composite_index)) {
             auto index = std::meta::extract<composite_index>(attribute);
             std::vector<std::size_t> positions;
-            for (auto name : std::span(index.names, index.size)) {
+            std::vector<index_order> orders;
+            for (auto [name, order] : std::span(index.terms, index.size)) {
                 auto it = std::ranges::find(columns, std::string_view(name.text), &column_metadata::name);
                 if (it == columns.end())
                     throw "refql: unknown composite index column";
                 auto position = static_cast<std::size_t>(it - columns.begin());
                 if (std::ranges::contains(positions, position))
                     throw "refql: repeated composite index column";
+                if (order < index_order::native || order > index_order::descending)
+                    throw "refql: unknown composite index direction";
                 positions.push_back(position);
+                orders.push_back(order);
             }
-            for (std::size_t i = 0; i < n; ++i)
-                if (std::ranges::equal(positions, result[i].columns))
+            for (std::size_t i = 0; i < n; ++i) {
+                if (!std::ranges::equal(positions, result[i].columns))
+                    continue;
+                // Native ASC and explicit ASC differ only in NULL placement.
+                auto same_order = [&](std::size_t j) {
+                    const auto previous = result[i].order(j);
+                    return orders[j] == previous || (!columns[positions[j]].nullable
+                        && orders[j] != index_order::descending && previous != index_order::descending);
+                };
+                if (std::ranges::all_of(std::views::iota(std::size_t{}, orders.size()), same_order))
                     throw "refql: duplicate composite index";
-            result[n++].columns = std::define_static_array(positions);
+            }
+            result[n++] = {std::define_static_array(positions), std::define_static_array(orders)};
         }
         return result;
     }();

@@ -44,8 +44,10 @@ The [C6 comparison](KEYSET.md#deep-page-benchmark) adds three workloads
 under `pagination/` for 311 cases per SQLite mode and 342 on PostgreSQL.
 
 The [ordered page comparison](ORDERED_PAGES.md) adds five workloads
-under `ordered_pages/` covering P5, C11 and C6.1. The suite now contains
-316 cases per SQLite mode and 347 for PostgreSQL.
+under `ordered_pages/` covering P5, C11 and C6.1. The
+[directional comparison](ORDERED_PAGES.md#directional-keyset-pages)
+adds ten `directional_pages/` workloads for C11.1 and C6.2, bringing
+the total to 326 cases per SQLite mode and 357 for PostgreSQL.
 
 Run `./dev postgres benchmark-lookup` for the separate
 [B12 comparison](LATERAL_LOOKUPS.md). It varies table size independently

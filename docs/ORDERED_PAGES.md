@@ -36,8 +36,8 @@ predicate took 11.90 ms after P5, up from 0.83 ms. Native ordering can
 also make a plan that scans and filters many index entries attractive.
 This timing run did not capture execution plans. The library preserves
 arbitrary user predicates. Use [`keyset().after(last)`](KEYSET.md#composite-keyset-comparisons)
-for this page boundary. Mixed directions and nullable fields still use
-expanded predicates and should be measured on the application's data.
+for this page boundary. See [C6.2](#directional-keyset-pages) for mixed
+directions and nullable fields.
 
 ## Method
 
@@ -105,3 +105,40 @@ The explicit OR page improved 95× and 73×. Timing variation was high
 on the short queries, including 51% coefficient of variation on the P6
 explicit OR in run 2. The other three workloads retained their SQL and
 showed no consistent slowdown across runs.
+
+## Directional keyset pages
+
+The [C11.1 and C6.2 workloads](../benchmarks/common/ordered_pages.hpp)
+compare explicit predicates with the equivalent keyset continuation on
+the **same directional indexes**. Both queries order by a descending
+field and ascending ID. Values are median elapsed microseconds per
+50-row page, **explicit filter → keyset**.
+
+| Cursor | SQLite memory | SQLite file | PostgreSQL |
+|---|---:|---:|---:|
+| Mixed, early | 29.0 → 31.3 | 28.8 → 30.6 | 139.3 → 198.8 |
+| Mixed, deep | 4,641.6 → 31.1 | 4,599.7 → 31.7 | 10,734.4 → 186.3 |
+| Nullable, early | 30.5 → 38.9 | 29.1 → 38.6 | 154.8 → 241.1 |
+| Nullable, deep | 4,495.5 → 37.7 | 4,634.9 → 38.9 | 10,306.3 → 217.2 |
+| NULL cursor | 24.9 → 25.4 | 25.3 → 25.4 | 112.5 → 98.6 |
+
+The fixture has 100,000 rows, ten equally sized teams and a score equal
+to the team except for team 10, whose score is NULL. Early continuations
+skip one record. Deep ones skip 95,001 records for team and 85,001 for
+score. The last case starts halfway through the NULL run, where both
+forms need only an IS NULL check and a strict ID bound.
+
+Each repetition creates and analyzes the table and verifies the returned
+rows outside timing. The timed loop builds, prepares and executes the
+query and materializes all 50 records. GCC 16.2 Release, SQLite 3.46.1
+and PostgreSQL 17.12 over loopback. The benchmark client ran on a single
+CPU with seven randomly interleaved repetitions of 50 iterations.
+Use the filter `^directional_pages/` on the [benchmark binaries](BENCHMARKS.md).
+
+Separate plan probes on a similar 100,000-row fixture showed SQLite
+merging index searches for the tie, strict inequality and NULL ranges.
+PostgreSQL used Merge Append over bounded branches on both custom and
+generic plans. The planner can pick a different index per branch.
+The extra planning and merging cost more near the start, where the
+simple filter has almost nothing to skip. The initial page without a
+cursor does not use a compound statement.
