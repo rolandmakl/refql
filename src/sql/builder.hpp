@@ -16,6 +16,8 @@ class builder
     std::string text_;
 
 public:
+    std::size_t scope = 0;
+
     explicit builder(std::size_t estimate) { text_.reserve(estimate); }
 
     builder& append(std::string_view text)

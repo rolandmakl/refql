@@ -23,15 +23,7 @@ struct column_ref
 
 enum class join_kind { inner, left };
 
-// Join i introduces source i + 1. Either endpoint can be the new source.
-struct join_term
-{
-    join_kind kind;
-    column_ref foreign_key;
-    column_ref target;
-};
-
-enum class aggregate_kind { none, count_rows, count, minimum, maximum, sum, average };
+enum class aggregate_kind { none, count_rows, count, count_distinct, minimum, maximum, sum, average };
 
 // Domains for operations that consume a typed value. Counts only test
 // presence and need no conversion. These describe C++ types, not SQL types.
@@ -40,11 +32,24 @@ enum class aggregate_input
     none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp
 };
 
+enum class arithmetic_op { none, add, subtract, multiply, divide };
+
+struct calculation
+{
+    arithmetic_op operation = arithmetic_op::none;
+    column_ref left{};
+    column_ref right{};
+    bool parameter = false;
+    aggregate_input domain = aggregate_input::none;
+    constexpr bool operator==(const calculation&) const = default;
+};
+
 struct projection_term
 {
     column_ref column{}; // Unused for count_rows.
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    calculation arithmetic{};
     constexpr bool operator==(const projection_term&) const = default;
 };
 
@@ -62,8 +67,20 @@ enum class expression_op
     logical_and,
     logical_or,
     in,
+    like,
     after_ranges, // Indexed keyset with mixed directions or optional fields.
     after_order, // Strict lexicographic boundary on the entire ORDER BY list.
+};
+
+// Join i introduces source i + 1. Either endpoint can be the new source.
+struct join_term
+{
+    join_kind kind;
+    column_ref foreign_key;
+    column_ref target;
+    bool explicit_on = false;
+    expression_op comparison = expression_op::equal;
+    constexpr bool operator==(const join_term&) const = default;
 };
 
 // Postfix order. Field indexes address persisted columns. Comparison slots
@@ -78,6 +95,9 @@ struct expression_node
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
     std::uint32_t nulls = 0; // after_ranges omits operands at these order positions.
+    // A structural sentinel keeps expression_node usable in define_static_array.
+    column_ref other{std::dynamic_extent, 0};
+    constexpr bool compares_fields() const { return other.source_index != std::dynamic_extent; }
     constexpr bool operator==(const expression_node&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
@@ -145,6 +165,8 @@ constexpr bool indexed_order(table_metadata table, std::span<const sort_term> or
 
 } // namespace detail
 
+struct query_combination;
+
 struct select_description
 {
     std::span<const expression_node> predicate;
@@ -159,6 +181,20 @@ struct select_description
     std::span<const column_ref> grouping{};
     // HAVING continues the one-based parameter numbering from WHERE.
     std::span<const expression_node> having{};
+    bool distinct = false;
+    const query_combination* combination = nullptr;
+};
+
+enum class combination_kind { union_all, union_distinct, intersect, except, exists, not_exists, in, probe };
+
+// Borrowed for synchronous dispatch, just like the source and predicate spans.
+struct query_combination
+{
+    combination_kind kind;
+    select_description left;
+    select_description right{};
+    column_ref outer{std::dynamic_extent, 0};
+    column_ref inner{};
 };
 
 } // namespace refql

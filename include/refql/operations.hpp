@@ -156,6 +156,16 @@ struct list_request
     row_reservation reserve{};
 };
 
+struct insert_description
+{
+    table_metadata table;
+    std::span<const std::size_t> columns;
+    std::size_t conflict = std::dynamic_extent;
+    bool ignore = false;
+    const select_description* source = nullptr;
+    std::span<const projection_term> returning{};
+};
+
 // Assignments bind first, in builder order. Predicate slots are local to WHERE.
 struct mutation_description
 {
@@ -164,6 +174,8 @@ struct mutation_description
     std::span<const std::size_t> assignments;
     std::span<const expression_node> predicate;
     bool all_rows;
+    std::span<const calculation> calculations{};
+    std::span<const projection_term> returning{};
 };
 
 template<class Writer>

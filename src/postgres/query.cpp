@@ -1,7 +1,9 @@
 #include "select.hpp"
 #include "aggregate.hpp"
 #include "state.hpp"
+#include "../sql/insert.hpp"
 #include "../sql/keyset.hpp"
+#include "../sql/combination.hpp"
 
 #include <chrono>
 #include <limits>
@@ -41,7 +43,8 @@ void append_ordered_guard(sql::builder& out, const select_description& query)
 
     const bool ascending = order[0].direction == sort_direction::ascending;
     const auto later = ascending ? greater : less;
-    if (nodes[0].operation != later || nodes[0].column != first
+    if (nodes[0].compares_fields() || nodes[1].compares_fields() || nodes[2].compares_fields()
+        || nodes[0].operation != later || nodes[0].column != first
         || nodes[1].operation != equal || nodes[1].column != first
         || nodes[2].operation != later || nodes[2].column != key
         || nodes[3].operation != logical_and || nodes[4].operation != logical_or)
@@ -67,6 +70,17 @@ void append_order(sql::builder& out, sort_term sort, const select_description& q
 
 } // namespace
 
+result<prepared_statement> prepare_insert_handle(connection& db, insert_description description)
+{
+    auto text = sql::insert_sql(description, "public.", '$', [](select_description source) {
+        parameter_list params;
+        return detail::select_statement(source, params);
+    });
+    if (!text)
+        return std::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
+
 result<void> execute_create_view(connection& db, std::string_view name,
                                  std::span<const std::string_view> columns, select_description query)
 {
@@ -76,6 +90,8 @@ result<void> execute_create_view(connection& db, std::string_view name,
 
 result<std::string> detail::select_statement(select_description query, parameter_list& params)
 {
+    if (query.combination)
+        return sql::combination_sql(query, "public.", '$', 65535, detail::append_aggregate, append_order);
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
         return std::unexpected(std::move(status.error()));
     auto ordering = [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); };

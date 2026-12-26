@@ -29,7 +29,7 @@ auto remove = refql::erase<task>().where(status == "done").where(id < 100);
 auto erased = refql::execute(db, remove);
 ```
 
-Each `execute` returns `result<std::int64_t>` with the direct affected row
+By default `execute` returns `result<std::int64_t>` with the direct affected row
 count, including zero. The caller controls transactions. Construction
 performs no I/O. Builders own their values, including text supplied as
 literals or string views. The backend binds assignments in `set` order,
@@ -39,7 +39,11 @@ Typed builders return a new value at each step. The compiler checks
 field ownership, operand compatibility and duplicate assignments.
 Only persisted, non-key, non-generated fields can be assigned. Use
 `std::nullopt` or an empty optional to clear a nullable member. A value
-or an engaged optional writes its contents. Assignments take values.
+or an engaged optional writes its contents. Numeric assignments can also
+use [checked arithmetic](RELATIONAL_QUERIES.md#expressions). Add
+[`returning`](RELATIONAL_QUERIES.md#writing-rows) to receive projected rows
+from updates or erases. Prepared operations check calculation and output
+shape on reuse.
 Joins, grouping, ordering and pagination are outside this API.
 
 **Choose either a predicate or `all_rows()`.** An update also needs at

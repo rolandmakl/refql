@@ -96,7 +96,7 @@ struct aggregate_expression
 
     static consteval auto result_type()
     {
-        if constexpr (Kind == aggregate_kind::count_rows || Kind == aggregate_kind::count) {
+        if constexpr (Kind == aggregate_kind::count_rows || Kind == aggregate_kind::count || Kind == aggregate_kind::count_distinct) {
             return std::type_identity<std::int64_t>{};
         } else {
             using value = typename Field::value_type;
@@ -122,7 +122,7 @@ struct aggregate_expression
     {
         if constexpr (Kind == aggregate_kind::count_rows)
             return {{}, Kind};
-        else if constexpr (Kind == aggregate_kind::count)
+        else if constexpr (Kind == aggregate_kind::count || Kind == aggregate_kind::count_distinct)
             return {projected_column<Scope, Field>(), Kind};
         else
             return {projected_column<Scope, Field>(), Kind, input_domain<typename Field::value_type>()};
@@ -192,6 +192,12 @@ template<detail::typed_field Field>
 [[nodiscard]] constexpr auto count(Field)
 {
     return detail::aggregate_expression<aggregate_kind::count, Field>{};
+}
+
+template<detail::typed_field Field>
+[[nodiscard]] constexpr auto count_distinct(Field)
+{
+    return detail::aggregate_expression<aggregate_kind::count_distinct, Field>{};
 }
 
 template<detail::ordered_field Field>

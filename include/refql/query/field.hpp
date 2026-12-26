@@ -14,6 +14,22 @@ namespace refql {
 
 namespace detail {
 
+inline std::string literal_pattern(std::string_view text, bool leading, bool trailing)
+{
+    std::string pattern;
+    pattern.reserve(text.size() + 2);
+    if (leading)
+        pattern += '%';
+    for (char c : text) {
+        if (c == '%' || c == '_' || c == '!')
+            pattern += '!';
+        pattern += c;
+    }
+    if (trailing)
+        pattern += '%';
+    return pattern;
+}
+
 template<class T, class Role, std::size_t Index, sort_direction Direction>
 struct ordering
 {
@@ -57,6 +73,76 @@ struct field_expression
 
     template<class V> requires detail::compatible_operand<value_type, V>
     auto operator>=(V&& value) const { return compare<expression_op::greater_equal>(std::forward<V>(value)); }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator==(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::equal>{};
+    }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator!=(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::not_equal>{};
+    }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator<(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::less>{};
+    }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator<=(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::less_equal>{};
+    }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator>(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::greater>{};
+    }
+
+    template<std::meta::info Other, class R>
+        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+    constexpr auto operator>=(field_expression<Other, R>) const
+    {
+        return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::greater_equal>{};
+    }
+
+    template<class A, class B>
+        requires detail::compatible_operand<value_type, A> && detail::compatible_operand<value_type, B>
+    auto between(A&& low, B&& high) const
+    {
+        return (*this >= std::forward<A>(low)) && (*this <= std::forward<B>(high));
+    }
+
+    template<class V> requires std::same_as<value_type, std::string> && detail::compatible_operand<value_type, V>
+    auto like(V&& pattern) const { return compare<expression_op::like>(std::forward<V>(pattern)); }
+
+    template<class V> requires std::same_as<value_type, std::string> && detail::compatible_operand<value_type, V>
+    auto starts_with(V&& text) const
+    {
+        return like(detail::literal_pattern(detail::own_operand<std::string>(std::forward<V>(text)), false, true));
+    }
+
+    template<class V> requires std::same_as<value_type, std::string> && detail::compatible_operand<value_type, V>
+    auto ends_with(V&& text) const
+    {
+        return like(detail::literal_pattern(detail::own_operand<std::string>(std::forward<V>(text)), true, false));
+    }
+
+    template<class V> requires std::same_as<value_type, std::string> && detail::compatible_operand<value_type, V>
+    auto contains(V&& text) const
+    {
+        return like(detail::literal_pattern(detail::own_operand<std::string>(std::forward<V>(text)), true, true));
+    }
 
     // A qualified field may belong to a LEFT JOIN. Check the actual source
     // nullability when the predicate is attached to a query.

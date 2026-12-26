@@ -33,7 +33,10 @@ CMake discovery from versions actually tested.
 | Typed and dynamic predicates, ordering, IN and paging | Yes | Yes |
 | Scalar, tuple, named and runtime projections | Yes | Yes |
 | [Runtime projection slots and batches](DYNAMIC_PROJECTIONS.md#reusable-positions) | Yes | Yes |
-| Foreign-key inner and left joins, including self joins | Yes | Yes |
+| Foreign-key and explicit comparison joins, including self joins | Yes | Yes |
+| [Field comparisons, arithmetic, text filters and distinct results](RELATIONAL_QUERIES.md#expressions) | Yes | Yes |
+| [Cardinality, subqueries and set operations](RELATIONAL_QUERIES.md#cardinality-and-composition) | Yes | Yes |
+| [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [Keyset pagination](KEYSET.md) | Typed and dynamic single-source orders with a primary key | Same |
 | Ordered NULLs | First ascending, last descending | Same, with explicit placement on nullable expressions |

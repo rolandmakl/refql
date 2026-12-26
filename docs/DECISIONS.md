@@ -1455,3 +1455,23 @@ Use the same compile-time naming rules for table, view and member
 inspection. Runtime names are bound values. Return owning catalog data
 and leave unavailable properties unknown. Validation checks exposed
 shape and leaves data checks to the codecs. See the [contract](RELATIONS.md).
+
+## D079 — Compose owned queries before dispatch
+
+M13 keeps field references separate from bound values. Arithmetic operands
+in a projection bind before filters and paging. Each subquery owns its
+branches. Common code validates scopes and result layouts, then borrows
+descriptions for a single ADL call. The SQL backends qualify nested
+sources independently. Numbered parameters let a correlated condition
+appear before an already numbered outer limit. This also keeps local
+ordering and limits intact when rendering set operations.
+
+## D080 — Explicit write commands and eager returning rows
+
+Keep `insert(db, record)` for callers that need a key. An owned insert
+command supports checked INSERT SELECT, explicit conflict targets or
+a projection. Bind supplied values and let the database handle conflicts
+in one statement. Preserve primary keys on updates. Eager RETURNING
+finishes the command before handing rows to the caller. A decoding error
+can occur after a successful write, so applications that need to undo
+such writes must own a transaction. See [writing rows](RELATIONAL_QUERIES.md#writing-rows).

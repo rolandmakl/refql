@@ -77,6 +77,35 @@ struct comparison : predicate_tag
     }
 };
 
+template<class Left, class Right, expression_op Op>
+struct column_comparison : predicate_tag
+{
+    using owner_type = std::conditional_t<same_source<Left, Right>, typename Left::owner_type, void>;
+    using role_type = combined_role<Left, Right>;
+    using left = Left;
+    using right = Right;
+    static constexpr auto operation = Op;
+
+    template<class Scope>
+    static consteval bool accepts()
+    {
+        if constexpr (in_scope<Left, Scope> && in_scope<Right, Scope>)
+            return allowed_column<Scope>(Scope::template resolve<Left::member, typename Left::role_type>())
+                && allowed_column<Scope>(Scope::template resolve<Right::member, typename Right::role_type>());
+        return false;
+    }
+
+    template<class Scope>
+    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t&)
+    {
+        expression_node node{Op, Scope::template resolve<Left::member, typename Left::role_type>()};
+        node.other = Scope::template resolve<Right::member, typename Right::role_type>();
+        nodes.push_back(node);
+    }
+
+    void visit(auto&) const {}
+};
+
 template<expression_op Op, predicate L, predicate R>
 struct binary_predicate : predicate_tag
 {

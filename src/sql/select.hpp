@@ -21,6 +21,7 @@ inline bool valid_projection(projection_term term)
         return term.input == aggregate_input::none && term.column == column_ref{};
     case none:
     case count:
+    case count_distinct:
         return term.input == aggregate_input::none;
     case minimum:
     case maximum:
@@ -34,6 +35,8 @@ inline bool valid_projection(projection_term term)
 
 inline void append_alias(builder& sql, std::size_t source)
 {
+    if (sql.scope)
+        sql.append("q").number(sql.scope).append("_");
     sql.append("t");
     if (source)
         sql.number(source);
@@ -45,10 +48,95 @@ inline void append_column(builder& sql, std::span<const source_description> sour
     sql.append(".").identifier(sources[column.source_index].table.columns[column.field_index].name);
 }
 
+inline std::string_view arithmetic_sql(arithmetic_op op)
+{
+    switch (op) {
+    case arithmetic_op::add: return " + ";
+    case arithmetic_op::subtract: return " - ";
+    case arithmetic_op::multiply: return " * ";
+    case arithmetic_op::divide: return " / ";
+    default: return {};
+    }
+}
+
+inline bool valid_calculation(calculation c, auto valid)
+{
+    return !arithmetic_sql(c.operation).empty() && c.domain >= aggregate_input::i8
+        && c.domain <= aggregate_input::real64 && valid(c.left) && (c.parameter || valid(c.right));
+}
+
+inline void append_calculation(builder& out, std::span<const source_description> sources,
+                               calculation c, char prefix, std::size_t& slot)
+{
+    if (c.parameter)
+        ++slot;
+    std::string_view bounds, type;
+    auto right = [&] {
+        if (c.parameter) {
+            out.parameter(prefix, slot);
+            // PostgreSQL may encounter a range check before the operation.
+            // Keep binary parameter inference tied to the mapped column.
+            if (!type.empty())
+                out.append("::").append(type);
+        } else
+            append_column(out, sources, c.right);
+    };
+
+    if (prefix == '?') {
+        // SQLite promotes overflowing integers to REAL and divides by zero
+        // to NULL. Check the operands before coercion and the result before SET.
+        auto domain = std::to_underlying(c.domain);
+        out.append("refql_checked(refql_checked(");
+        append_column(out, sources, c.left);
+        out.append(",").number(domain).append(",0)").append(arithmetic_sql(c.operation));
+        out.append("refql_checked(");
+        right();
+        out.append(",").number(domain).append(c.operation == arithmetic_op::divide ? ",1)," : ",0),");
+        out.number(domain).append(",0)");
+        return;
+    }
+
+    // PostgreSQL checks native integer overflow. Some C++ domains occupy
+    // only part of the corresponding physical type, so guard those too.
+    using enum aggregate_input;
+    switch (c.domain) {
+    case i8: bounds = " BETWEEN -128 AND 127"; type = "smallint"; break;
+    case u8: bounds = " BETWEEN 0 AND 255"; type = "smallint"; break;
+    case u16: bounds = " BETWEEN 0 AND 65535"; type = "integer"; break;
+    case u32: bounds = " BETWEEN 0 AND 4294967295"; type = "bigint"; break;
+    case u64: bounds = " >= 0"; type = "bigint"; break;
+    case real32: bounds = " BETWEEN '-3.4028235e38' AND '3.4028235e38'"; type = "real"; break;
+    case real64: bounds = " BETWEEN '-1.7976931348623157e308' AND '1.7976931348623157e308'"; type = "double precision"; break;
+    default: break;
+    }
+    auto left = [&] { append_column(out, sources, c.left); };
+    auto value = [&] {
+        out.append("(");
+        left();
+        out.append(arithmetic_sql(c.operation));
+        right();
+        out.append(")");
+    };
+    if (bounds.empty())
+        return value();
+    out.append("(CASE WHEN NOT (");
+    left();
+    out.append(bounds).append(") OR NOT (");
+    right();
+    out.append(bounds).append(") OR NOT (");
+    value();
+    out.append(bounds).append(") THEN ('invalid arithmetic ' || COALESCE(");
+    left();
+    out.append("::text, 'NULL'))::").append(type).append(" ELSE ");
+    value();
+    out.append(" END)");
+}
+
 inline std::string_view comparison_sql(expression_op op)
 {
     using enum expression_op;
     switch (op) {
+    case like:          return " LIKE ";
     case equal:         return " = ";
     case not_equal:     return " <> ";
     case less:          return " < ";
@@ -108,6 +196,17 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     if (!grouped && aggregated && !query.ordering.empty())
         return invalid_query("ungrouped aggregates cannot order by a source field");
     for (auto field : query.projection) {
+        const auto calc = field.arithmetic;
+        if (calc.operation != arithmetic_op::none) {
+            if (field.aggregate != aggregate_kind::none || field.column != calc.left
+                || !valid_calculation(calc, [&](column_ref c) { return valid_expression({c}, grouped); }))
+                return invalid_query("invalid arithmetic projection");
+            if (calc.parameter) {
+                if (!max_slots)
+                    return overflow();
+                --max_slots;
+            }
+        }
         if (!valid_expression(field, grouped)
             || (!grouped && (field.aggregate != aggregate_kind::none) != aggregated))
             return invalid_query("invalid projection or ungrouped bare field");
@@ -121,15 +220,20 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 || (key.source_index == next && fk.source_index < next)))
             return invalid_query("join must connect the next source to a previous source");
 
+        if (join.kind != join_kind::inner && join.kind != join_kind::left)
+            return invalid_query("unknown join kind");
+        ++next;
+        if (join.explicit_on) {
+            if (comparison_sql(join.comparison).empty() || join.comparison == expression_op::like)
+                return invalid_query("invalid join comparison");
+            continue;
+        }
         const auto& reference = sources[fk.source_index].table.columns[fk.field_index].reference;
         const auto& parent = sources[key.source_index].table;
         if (!reference || reference->table != parent.name
             || reference->column != parent.columns[key.field_index].name)
             return invalid_query("join does not match the foreign key");
 
-        if (join.kind != join_kind::inner && join.kind != join_kind::left)
-            return invalid_query("unknown join kind");
-        ++next;
     }
     const std::size_t paging = query.has_limit + query.has_offset;
     if (paging > max_slots)
@@ -141,6 +245,9 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
         for (const auto& node : nodes) {
             const auto op = node.operation;
             const bool logical = op == logical_not || op == logical_and || op == logical_or;
+            if (node.compares_fields() && (comparison_sql(op).empty() || op == like || node.operand_count
+                || node.operand_index || !valid_expression({node.other}, having)))
+                return invalid_query("invalid field comparison");
             if (logical && (node.aggregate != aggregate_kind::none || node.input != aggregate_input::none))
                 return invalid_query("logical operator cannot carry an aggregate");
             if ((logical || op == is_null || op == is_not_null || (op == in && !node.operand_count))
@@ -157,7 +264,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 || !valid_expression(node.expression(), having))
                 return invalid_query("invalid predicate expression");
             ++depth;
-            if (op == is_null || op == is_not_null || (op == in && !node.operand_count))
+            if (node.compares_fields() || op == is_null || op == is_not_null || (op == in && !node.operand_count))
                 continue;
             if (op == after_ranges) {
                 auto table = sources.front().table;
@@ -192,6 +299,8 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     if (auto status = predicate(query.having, true); !status)
         return status;
     for (const auto& sort : query.ordering) {
+        if (query.distinct && !query.projection.empty() && !std::ranges::contains(query.projection, sort.expression()))
+            return invalid_query("DISTINCT requires projected ordering expressions");
         if ((!grouped && sort.aggregate != aggregate_kind::none)
             || !valid_expression(sort.expression(), grouped)
             || (sort.direction != sort_direction::ascending && sort.direction != sort_direction::descending))
@@ -245,7 +354,12 @@ inline void append_predicate(builder& sql, std::span<const expression_node> node
             sql.append(")");
         } else {
             sql.append(comparison_sql(op));
-            parameter();
+            if (node.compares_fields())
+                expression(projection_term{node.other});
+            else
+                parameter();
+            if (op == like)
+                sql.append(" ESCAPE '!'");
         }
     };
     if (nodes.empty())
@@ -310,18 +424,21 @@ inline builder select_buffer(select_description query)
 
 inline void append_select(builder& sql, select_description query, std::string_view schema,
                           char prefix, std::size_t& slot, auto aggregate, auto ordering,
-                          void (*append_guard)(builder&, const select_description&) = nullptr)
+                          void (*append_guard)(builder&, const select_description&) = nullptr,
+                          std::string_view extra_condition = {})
 {
     auto sources = query.sources;
     auto expression = [&](projection_term term) {
-        if (term.aggregate == aggregate_kind::none)
+        if (term.arithmetic.operation != arithmetic_op::none)
+            append_calculation(sql, sources, term.arithmetic, prefix, slot);
+        else if (term.aggregate == aggregate_kind::none)
             append_column(sql, sources, term.column);
         else if (term.aggregate == aggregate_kind::count_rows)
             sql.append("COUNT(*)");
         else
             aggregate(sql, sources, term);
     };
-    sql.append("SELECT ");
+    sql.append(query.distinct ? "SELECT DISTINCT " : "SELECT ");
     bool first = true;
     auto project = [&](projection_term term) {
         if (!first)
@@ -340,7 +457,8 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         for (auto field : query.projection)
             project(field);
     }
-    sql.append(" FROM ").append(schema).identifier(sources.front().table.name).append(" AS t");
+    sql.append(" FROM ").append(schema).identifier(sources.front().table.name).append(" AS ");
+    append_alias(sql, 0);
     std::size_t next = 1;
     for (const auto& join : query.joins) {
         sql.append(join.kind == join_kind::inner ? " INNER JOIN " : " LEFT JOIN ");
@@ -348,15 +466,17 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         append_alias(sql, next++);
         sql.append(" ON ");
         append_column(sql, sources, join.target);
-        sql.append(" = ");
+        sql.append(join.explicit_on ? comparison_sql(join.comparison) : " = ");
         append_column(sql, sources, join.foreign_key);
     }
     if (!query.predicate.empty()) {
         sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, expression, query.ordering);
-        if (append_guard)
+        if (append_guard && std::ranges::none_of(query.projection, [](auto term) { return term.arithmetic.parameter; }))
             append_guard(sql, query);
     }
+    if (!extra_condition.empty())
+        sql.append(query.predicate.empty() ? " WHERE " : " AND ").append(extra_condition);
     first = true;
     for (auto key : query.grouping) {
         sql.append(first ? " GROUP BY " : ", ");

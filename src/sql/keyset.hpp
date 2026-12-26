@@ -54,12 +54,17 @@ enum class range_plan { filter, flat_union, limited_union };
 
 // One statement, one set of numbered parameters. SQLite merges a flat
 // compound SELECT. PostgreSQL also bounds the work inside each branch.
-inline std::string range_statement(select_description query, const expression_node& boundary,
+inline std::string range_statement(select_description query, expression_node boundary,
                                    std::string_view schema, char prefix, auto aggregate, auto ordering,
                                    range_plan plan, std::size_t max_branches = 0)
 {
+    bool calculated = false;
+    for (const auto& term : query.projection) {
+        boundary.operand_index += term.arithmetic.parameter;
+        calculated |= term.arithmetic.operation != arithmetic_op::none;
+    }
     const auto ranges = keyset_ranges(query, boundary);
-    const bool split = query.has_limit && ranges.size() > 1 && plan != range_plan::filter
+    const bool split = !calculated && !query.distinct && query.has_limit && ranges.size() > 1 && plan != range_plan::filter
         && (!max_branches || ranges.size() <= max_branches);
     const bool limited = split && plan == range_plan::limited_union;
     const auto table = query.sources.front().table;
@@ -92,7 +97,11 @@ inline std::string range_statement(select_description query, const expression_no
     auto order = [&] {
         bool first = true;
         for (auto sort : query.ordering) {
-            out.append(first ? " ORDER BY " : ", ").identifier(table.columns[sort.column.field_index].name);
+            out.append(first ? " ORDER BY " : ", ");
+            if (calculated)
+                append_column(out, query.sources, sort.column);
+            else
+                out.identifier(table.columns[sort.column.field_index].name);
             ordering(out, sort);
             first = false;
         }

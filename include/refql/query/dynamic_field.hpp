@@ -40,6 +40,13 @@ class dynamic_field
     template<class Op, class V>
     result<predicate_type> compare(V&& value) const
     {
+        if constexpr (std::same_as<std::remove_cvref_t<V>, dynamic_field>) {
+            template for (constexpr auto column : Scope::columns) {
+                if (value.column() == column)
+                    return compare<Op>(typename detail::scoped_field<Scope, column>::type{});
+            }
+            std::unreachable();
+        }
         return dispatch([&](auto f) -> decltype(Op{}(f, std::forward<V>(value))) {
             return Op{}(f, std::forward<V>(value));
         });
@@ -90,6 +97,22 @@ public:
             || Scope::sources[c.source_index].table.columns[c.field_index].nullable;
     }
 
+    /// Recover a typed token inside a constrained callback. Each supported
+    /// branch must produce the same result, e.g. result<void> for set().
+    template<class R, class Visitor>
+    [[nodiscard]] result<R> visit(Visitor&& visitor) const
+    {
+        template for (constexpr auto column : Scope::columns) {
+            using F = typename detail::scoped_field<Scope, column>::type;
+            if (column == this->column()) {
+                if constexpr (requires { { visitor(F{}) } -> std::convertible_to<result<R>>; })
+                    return visitor(F{});
+                return std::unexpected(error{-1, -1, "incompatible field: " + std::string(name()), "visit"});
+            }
+        }
+        std::unreachable();
+    }
+
     class ordering
     {
         friend class dynamic_field;
@@ -115,6 +138,46 @@ public:
     [[nodiscard]] auto greater(V&& v) const { return compare<std::greater<>>(std::forward<V>(v)); }
     template<class V>
     [[nodiscard]] auto greater_equal(V&& v) const { return compare<std::greater_equal<>>(std::forward<V>(v)); }
+
+    template<class A, class B>
+    [[nodiscard]] auto between(A&& a, B&& b) const
+    {
+        return dispatch([&](auto f) -> decltype(f.between(std::forward<A>(a), std::forward<B>(b))) {
+            return f.between(std::forward<A>(a), std::forward<B>(b));
+        });
+    }
+
+    template<class V>
+    [[nodiscard]] auto like(V&& value) const
+    {
+        return dispatch([&](auto f) -> decltype(f.like(std::forward<V>(value))) {
+            return f.like(std::forward<V>(value));
+        });
+    }
+
+    template<class V>
+    [[nodiscard]] auto starts_with(V&& value) const
+    {
+        return dispatch([&](auto f) -> decltype(f.starts_with(std::forward<V>(value))) {
+            return f.starts_with(std::forward<V>(value));
+        });
+    }
+
+    template<class V>
+    [[nodiscard]] auto ends_with(V&& value) const
+    {
+        return dispatch([&](auto f) -> decltype(f.ends_with(std::forward<V>(value))) {
+            return f.ends_with(std::forward<V>(value));
+        });
+    }
+
+    template<class V>
+    [[nodiscard]] auto contains(V&& value) const
+    {
+        return dispatch([&](auto f) -> decltype(f.contains(std::forward<V>(value))) {
+            return f.contains(std::forward<V>(value));
+        });
+    }
 
     [[nodiscard]] auto is_null() const { return equal(std::nullopt); }
     [[nodiscard]] auto is_not_null() const { return not_equal(std::nullopt); }

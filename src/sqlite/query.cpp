@@ -4,7 +4,9 @@
 #include "identifier.hpp"
 #include "reset.hpp"
 
+#include "../sql/insert.hpp"
 #include "../sql/keyset.hpp"
+#include "../sql/combination.hpp"
 
 namespace refql::sqlite {
 
@@ -22,6 +24,9 @@ void append_order(sql::builder& out, sort_term sort)
 
 result<std::string> select_statement(sqlite3* db, select_description query, std::size_t max_slots)
 {
+    if (query.combination)
+        return sql::combination_sql(query, "main.", '?', max_slots, detail::append_aggregate,
+            [](sql::builder& text, sort_term sort, const auto&) { append_order(text, sort); });
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
         return std::unexpected(std::move(status.error()));
     if (auto boundary = sql::range_boundary(query.predicate))
@@ -41,13 +46,26 @@ result<std::string> select_statement(sqlite3* db, select_description query, std:
 
 } // namespace
 
+result<statement> prepare_insert_handle(connection& db, insert_description description)
+{
+    if (!db.handle())
+        return detail::failure(SQLITE_MISUSE, "insert", "connection is closed");
+    auto text = sql::insert_sql(description, "main.", '?', [&](select_description source) {
+        return select_statement(db.handle(), source, sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1));
+    });
+    if (!text)
+        return std::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
+
 result<void> execute_create_view(connection& db, std::string_view name,
                                  std::span<const std::string_view> columns, select_description query)
 {
     // The checked aggregates call a SQLITE_DIRECTONLY function. Never
     // persist a definition which would fail later when the view is read.
     auto checked = [](const auto& term) { return term.input != aggregate_input::none; };
-    if (std::ranges::any_of(query.projection, checked) || std::ranges::any_of(query.ordering, checked)
+    if (std::ranges::any_of(query.projection, [](auto term) { return term.arithmetic.operation != arithmetic_op::none; })
+        || std::ranges::any_of(query.projection, checked) || std::ranges::any_of(query.ordering, checked)
         || std::ranges::any_of(query.having, checked))
         return detail::failure(SQLITE_MISUSE, "create_view", "aggregate requires direct execution");
     return sql::create_view(db, "main.", name, columns, query, detail::append_aggregate,

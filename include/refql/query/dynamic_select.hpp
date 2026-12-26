@@ -6,6 +6,18 @@
 
 namespace refql {
 
+namespace detail {
+
+template<class Scope>
+struct runtime_join_plan
+{
+    using scope_type = Scope;
+    static constexpr bool distinct = false;
+    static constexpr std::array<join_term, Scope::size - 1> terms{};
+};
+
+} // namespace detail
+
 template<reflected_record T, class Role, class Plan>
 class dynamic_select_query : public detail::selectable<T, Role, typename Plan::scope_type>
 {
@@ -15,8 +27,68 @@ public:
     using predicate_type = dynamic_predicate<T, Role, scope_type>;
 
 private:
+    template<reflected_record, class, class> friend class dynamic_select_query;
+    std::array<join_term, scope_type::size - 1> joins_ = Plan::terms;
+
+    // Adding a source preserves all existing source indexes. Widen only the
+    // outer operand variant, including when a self join repeats a record type.
+    template<join_kind Kind, class Source>
+    auto extend(join_term term) &&
+    {
+        using scope = scope_type::template append<Source, Kind == join_kind::left>;
+        dynamic_select_query<T, Role, detail::runtime_join_plan<scope>> next;
+        std::ranges::copy(joins_, next.joins_.begin());
+        next.joins_.back() = term;
+        next.distinct_ = distinct_;
+        next.ordering_ = std::move(ordering_);
+        next.limit_ = limit_;
+        next.offset_ = offset_;
+        if (predicate_) {
+            using target = typename decltype(next)::predicate_type;
+            next.predicate_ = target{};
+            auto& out = *next.predicate_;
+            out.nodes_ = std::move(predicate_->nodes_);
+            out.operands_.reserve(predicate_->operands_.size());
+            for (auto& value : predicate_->operands_) {
+                if constexpr (scope_type::size == 1) {
+                    out.operands_.emplace_back(std::in_place_index<0>, std::move(value));
+                } else {
+                    template for (constexpr auto i : std::views::iota(std::size_t{}, scope_type::size)) {
+                        if (i == value.index())
+                            out.operands_.emplace_back(std::in_place_index<i>, std::get<i>(std::move(value)));
+                    }
+                }
+            }
+        }
+        return next;
+    }
+
+    template<join_kind Kind, class Source>
+    auto runtime_join(Source, std::string_view left, std::string_view right, expression_op op) &&
+    {
+        using output = result<decltype(std::move(*this).template extend<Kind, Source>({}))>;
+        auto lhs = field_type::resolve(left);
+        using incoming = dynamic_field<typename Source::entity_type>;
+        auto rhs = incoming::resolve(right);
+        if (!lhs || !rhs || op > expression_op::greater_equal)
+            return output(std::unexpected(error{-1, -1, "invalid join fields or comparison", "join"}));
+        template for (constexpr auto a : scope_type::columns) {
+            using L = typename detail::scoped_field<scope_type, a>::type;
+            template for (constexpr auto b : entity_descriptor<typename Source::entity_type>::members) {
+                using R = field_expression<b>;
+                if constexpr (std::same_as<typename L::value_type, typename R::value_type>) {
+                    if (lhs->column() == a && rhs->index() == R::index)
+                        return output(std::move(*this).template extend<Kind, Source>(
+                            {Kind, {scope_type::size, R::index}, a, true, op}));
+                }
+            }
+        }
+        return output(std::unexpected(error{-1, -1, "incompatible join fields", "join"}));
+    }
+
     // Transfer the owned ordering when group_by closes the input query.
     friend struct detail::selectable<T, Role, scope_type>;
+    bool distinct_ = Plan::distinct;
     std::optional<predicate_type> predicate_;
     std::vector<sort_term> ordering_;
     std::optional<std::int64_t> limit_;
@@ -48,6 +120,44 @@ public:
             limit_ = source.limit_count;
         if constexpr (Offset)
             offset_ = source.offset_count;
+    }
+
+    template<reflected_record U, class R, class Key, class Parent = detail::infer_parent>
+        requires detail::joinable<scope_type, source_token<U, R>, Key, Parent>
+    [[nodiscard]] auto inner_join(this auto self, source_token<U, R>, Key, Parent = {})
+    {
+        using field = decltype(detail::join_key(Key{}));
+        constexpr auto term = *detail::resolve_join<scope_type, source_token<U, R>, field, Parent>(join_kind::inner);
+        return std::move(self).template extend<join_kind::inner, source_token<U, R>>(term);
+    }
+
+    template<reflected_record U, class R> requires (!scope_type::template contains<source_token<U, R>>())
+    [[nodiscard]] auto inner_join(this auto self, source_token<U, R> source, std::string_view left,
+                                   std::string_view right, expression_op op = expression_op::equal)
+    {
+        return std::move(self).template runtime_join<join_kind::inner>(source, left, right, op);
+    }
+
+    template<reflected_record U, class R, class Key, class Parent = detail::infer_parent>
+        requires detail::joinable<scope_type, source_token<U, R>, Key, Parent>
+    [[nodiscard]] auto left_join(this auto self, source_token<U, R>, Key, Parent = {})
+    {
+        using field = decltype(detail::join_key(Key{}));
+        constexpr auto term = *detail::resolve_join<scope_type, source_token<U, R>, field, Parent>(join_kind::left);
+        return std::move(self).template extend<join_kind::left, source_token<U, R>>(term);
+    }
+
+    template<reflected_record U, class R> requires (!scope_type::template contains<source_token<U, R>>())
+    [[nodiscard]] auto left_join(this auto self, source_token<U, R> source, std::string_view left,
+                                   std::string_view right, expression_op op = expression_op::equal)
+    {
+        return std::move(self).template runtime_join<join_kind::left>(source, left, right, op);
+    }
+
+    decltype(auto) distinct(this auto&& self, bool enabled = true)
+    {
+        self.distinct_ = enabled;
+        return finish(std::forward<decltype(self)>(self));
     }
 
     decltype(auto) where(this auto&& self, predicate_type predicate)
@@ -99,7 +209,7 @@ public:
         std::span<const expression_node> nodes;
         if (predicate_)
             nodes = predicate_->nodes_;
-        return {nodes, ordering_, limit_.has_value(), offset_.has_value(), {}, scope_type::sources, Plan::terms};
+        return {nodes, ordering_, limit_.has_value(), offset_.has_value(), {}, scope_type::sources, joins_, {}, {}, distinct_};
     }
 
     select_description description() const && = delete;

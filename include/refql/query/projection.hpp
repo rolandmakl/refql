@@ -12,13 +12,13 @@
 
 #include <refql/detail/mapping.hpp>
 #include <refql/error.hpp>
-#include <refql/query/aggregate.hpp>
+#include <refql/query/arithmetic.hpp>
 #include <refql/query/dynamic_projection.hpp>
 #include <refql/query/source.hpp>
 
 namespace refql {
 
-// Own both the base query and the selection. Typed projections are empty.
+// Own both the base query and the selection, including calculation operands.
 template<class Query, class Projection>
     requires std::same_as<typename Query::entity_type, typename Projection::entity_type>
 struct projected_query
@@ -29,6 +29,12 @@ struct projected_query
 
     Query base;
     [[no_unique_address]] Projection projection;
+
+    auto distinct(this auto self) requires requires { self.base.distinct(); }
+    {
+        auto base = std::move(self.base).distinct();
+        return projected_query<decltype(base), Projection>{std::move(base), std::move(self.projection)};
+    }
 };
 
 namespace detail {
@@ -79,9 +85,9 @@ struct named_projection : record_projection<T, R>
 };
 
 template<class Item>
-concept projection_item = typed_field<Item> || aggregate<Item>;
+concept projection_item = typed_field<Item> || aggregate<Item> || computed<Item>;
 
-template<class Scope, projection_item Item>
+template<class Scope, class Item>
 struct selection;
 
 template<class Scope, typed_field Field>
@@ -101,6 +107,20 @@ struct selection<Scope, Field>
     }
 };
 
+template<class Scope, class Item> requires computed<Item>
+struct selection<Scope, Item>
+{
+    static constexpr bool accepted = Item::template accepts<Scope>();
+    static consteval projection_term term()
+    {
+        constexpr auto calc = Item::template describe<Scope>();
+        return {.column = calc.left, .arithmetic = calc};
+    }
+    using value = typename Item::value_type;
+    using output = std::conditional_t<Item::template nullable<Scope>(), std::optional<value>, value>;
+    static auto read(const auto& row, int position) { return read_value<output>(row, position); }
+};
+
 template<class Scope, aggregate Item>
 struct selection<Scope, Item>
 {
@@ -113,10 +133,12 @@ struct selection<Scope, Item>
     }
 };
 
-template<class Scope, projection_item Item>
+template<class Scope, class Item>
 consteval auto selection_type()
 {
-    if constexpr (aggregate<Item>)
+    if constexpr (computed<Item>)
+        return std::type_identity<typename selection<Scope, Item>::output>{};
+    else if constexpr (aggregate<Item>)
         return std::type_identity<typename Item::value_type>{};
     else
         return std::type_identity<projected_type<Scope, Item>>{};
@@ -144,7 +166,7 @@ consteval bool unique_terms()
 
 template<class Scope, class... Items>
 concept valid_selection = (sizeof...(Items) > 0) && (projection_item<Items> && ...)
-    && (grouped_scope<Scope> || (typed_field<Items> && ...) || (aggregate<Items> && ...))
+    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items>) && ...) || (aggregate<Items> && ...))
     && (selection<Scope, Items>::accepted && ...) && (unique_terms<Scope, Items...>());
 
 // Dynamic builders check runtime ordering before dispatch.
@@ -169,7 +191,7 @@ result<Result> decode_tuple(const auto& row, int position, auto&&... previous)
 }
 
 template<class T, class Scope, class First, class... Rest>
-struct positional_projection
+struct positional_projection : projection_operands<First, Rest...>
 {
     using entity_type = T;
     using values = std::tuple<output_type<Scope, First>, output_type<Scope, Rest>...>;
@@ -191,6 +213,7 @@ struct assignment
 {
     static constexpr auto member = Member;
     using item = Item;
+    [[no_unique_address]] Item value;
 };
 
 } // namespace detail
@@ -198,9 +221,9 @@ struct assignment
 /// Assign a selected field or aggregate to a compatible member of the output record.
 template<std::meta::info Output, detail::projection_item Item>
     requires detail::persisted_field<Output>
-[[nodiscard]] constexpr auto into(Item)
+[[nodiscard]] constexpr auto into(Item value)
 {
-    return detail::assignment<Output, Item>{};
+    return detail::assignment<Output, Item>{std::move(value)};
 }
 
 namespace detail {
@@ -223,10 +246,11 @@ consteval bool complete_mapping()
 // Decode in SELECT order. Output members can appear in any order and two
 // source columns may have the same persisted name.
 template<class T, class Scope, class R, class... Bindings>
-struct mapped_projection
+struct mapped_projection : projection_operands<typename Bindings::item...>
 {
     using entity_type = T;
     using row_type = R;
+    using values = std::tuple<output_type<Scope, typename Bindings::item>...>;
     static constexpr std::array output_names{sql_name_of(Bindings::member)...};
     static constexpr std::array terms{selection<Scope, typename Bindings::item>::term()...};
     static constexpr std::span<const projection_term> fields() { return terms; }
@@ -263,27 +287,38 @@ struct mapped_projection
     }
 };
 
+template<class T, class Scope>
+struct runtime_distinct_count
+{
+    using entity_type = T;
+    using row_type = std::int64_t;
+    using values = std::tuple<row_type>;
+    projection_term term;
+    std::span<const projection_term> fields() const & { return {&term, 1}; }
+    static auto decode(const auto& row) { return read_value<row_type>(row, 0); }
+};
+
 // Explicit object parameters capture the complete static or dynamic builder.
 template<class T, class Scope>
 struct typed_projectable
 {
     template<class... Items> requires valid_selection<Scope, Items...>
-    [[nodiscard]] auto project(this auto self, Items...)
+    [[nodiscard]] auto project(this auto self, Items... items)
         requires order_compatible<decltype(self), Items...>
     {
         using projection = positional_projection<T, Scope, Items...>;
-        return projected_query<decltype(self), projection>{std::move(self), {}};
+        return projected_query<decltype(self), projection>{std::move(self), {{{std::move(items)...}}}};
     }
 
     template<reflected_record R, std::meta::info... Members, class... Items>
         requires std::default_initializable<R> && (member_of<R, Members> && ...)
               && valid_selection<Scope, Items...>
               && (complete_mapping<R, Scope, assignment<Members, Items>...>())
-    [[nodiscard]] auto project(this auto self, assignment<Members, Items>...)
+    [[nodiscard]] auto project(this auto self, assignment<Members, Items>... mappings)
         requires order_compatible<decltype(self), Items...>
     {
         using projection = mapped_projection<T, Scope, R, assignment<Members, Items>...>;
-        return projected_query<decltype(self), projection>{std::move(self), {}};
+        return projected_query<decltype(self), projection>{std::move(self), {{{std::move(mappings.value)...}}}};
     }
 };
 
@@ -304,6 +339,11 @@ struct projectable : typed_projectable<T, Scope>
     using selection_scope = selection_scope_t<T, Scope>;
     using field_type = dynamic_field<T, selection_scope>;
     using runtime_projection = dynamic_projection<T, selection_scope>;
+
+    [[nodiscard]] auto project(this auto self, runtime_distinct_count<T, selection_scope> count)
+    {
+        return projected_query<decltype(self), decltype(count)>{std::move(self), count};
+    }
 
     [[nodiscard]] static auto resolve(std::string_view name) { return field_type::resolve(name); }
 
@@ -357,6 +397,13 @@ struct projectable : typed_projectable<T, Scope>
 };
 
 } // namespace detail
+
+template<class T, class Scope>
+[[nodiscard]] auto count_distinct(dynamic_field<T, Scope> field)
+{
+    return detail::runtime_distinct_count<T, Scope>{{field.column(), aggregate_kind::count_distinct}};
+}
+
 } // namespace refql
 
 #endif // REFQL_PROJECTION_H

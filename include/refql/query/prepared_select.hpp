@@ -12,25 +12,27 @@ concept preparable_backend = requires(DB& db, select_description description) {
     prepare_select_handle(db, description);
 };
 
-// Source roles and join edges are fixed by the query type. Grouped builders
-// can own runtime ordering and HAVING nodes even when their keys are static.
+// Source roles are fixed by type. Runtime builders can change join edges,
+// distinctness, ordering and HAVING even when grouping keys are static.
 struct runtime_clauses
 {
+    std::vector<join_term> joins;
     std::vector<expression_node> predicate;
     std::vector<sort_term> ordering;
     std::vector<column_ref> grouping;
     std::vector<expression_node> having;
     bool limit;
     bool offset;
+    bool distinct;
 
     explicit runtime_clauses(select_description d)
-        : predicate(std::from_range, d.predicate), ordering(std::from_range, d.ordering),
+        : joins(std::from_range, d.joins), predicate(std::from_range, d.predicate), ordering(std::from_range, d.ordering),
           grouping(std::from_range, d.grouping), having(std::from_range, d.having),
-          limit(d.has_limit), offset(d.has_offset) {}
+          limit(d.has_limit), offset(d.has_offset), distinct(d.distinct) {}
 
     bool matches(select_description d) const
     {
-        return limit == d.has_limit && offset == d.has_offset
+        return std::ranges::equal(joins, d.joins) && distinct == d.distinct && limit == d.has_limit && offset == d.has_offset
             && std::ranges::equal(predicate, d.predicate) && std::ranges::equal(ordering, d.ordering)
             && std::ranges::equal(grouping, d.grouping) && std::ranges::equal(having, d.having);
     }

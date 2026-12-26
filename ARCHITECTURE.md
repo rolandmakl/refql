@@ -482,6 +482,18 @@ is no implicit cache or automatic retry.
 
 Acceptance criteria: static runtime operands, dynamic optional predicates, runtime column selection, safe parameter ownership and equivalent hand-written SQL results; grouped projections and runtime-varying key types must have explicit tested semantics before advertising their support.
 
+**[Relational composition (M13)](docs/RELATIONAL_QUERIES.md).** Complete
+queries own their branches and operands. During dispatch the common
+layer borrows each leaf's source and projection metadata and passes the
+tree through the same SELECT operations. Compiled backends assign aliases
+by scope and numbered parameters by branch. Runtime field choices use
+the same scope and type rules as typed tokens.
+
+Insert commands dispatch through `prepare_insert_handle`. Mutations with
+RETURNING reuse the prepared handle's row reader and the existing projection
+decoders. Count-only writes use its affected-row operation. The application
+controls rollback if decoding fails after a write.
+
 ## 8. Schema lifecycle
 
 Separate schema generation from schema migration. Creating a table for a new database can be derived from entity metadata, but changing a C++ struct does not authorize destructive modification of existing data.

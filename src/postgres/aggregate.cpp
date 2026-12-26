@@ -63,6 +63,7 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
     auto field = [&] { sql::append_column(out, sources, term.column); };
     bool real = term.input == aggregate_input::real32 || term.input == aggregate_input::real64;
     switch (term.aggregate) {
+    case count_distinct: out.append("COUNT(DISTINCT "); break;
     case count:   out.append("COUNT("); break;
     case minimum: out.append("MIN("); break;
     case maximum: out.append("MAX("); break;
@@ -74,7 +75,7 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
     if (term.aggregate == sum && real)
         out.append("::double precision");
     out.append(")");
-    if (term.aggregate == count)
+    if (term.aggregate == count || term.aggregate == count_distinct)
         return;
 
     // A row-dependent invalid boolean cast signals 22P02 even when

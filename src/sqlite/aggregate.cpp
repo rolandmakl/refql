@@ -47,6 +47,20 @@ bool matches(sqlite3_value* value, aggregate_input input) noexcept
     }
 }
 
+void checked_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
+{
+    const auto domain = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
+    if (!matches(args[0], domain)) {
+        sqlite3_result_error(context, "arithmetic value outside mapped domain", -1);
+        sqlite3_result_error_code(context, SQLITE_MISMATCH);
+    } else if (sqlite3_value_int(args[2]) && sqlite3_value_type(args[0]) != SQLITE_NULL
+               && sqlite3_value_double(args[0]) == 0) {
+        sqlite3_result_error(context, "division by zero", -1);
+    } else {
+        sqlite3_result_value(context, args[0]);
+    }
+}
+
 void check_input(sqlite3_context* context, int, sqlite3_value** args) noexcept
 {
     const auto domain = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
@@ -65,13 +79,17 @@ result<void> register_aggregate_check(sqlite3* db)
     const int flags = SQLITE_UTF8 | SQLITE_DIRECTONLY | SQLITE_DETERMINISTIC;
     int rc = sqlite3_create_function_v2(db, "refql_aggregate_input", 2, flags,
                                         nullptr, check_input, nullptr, nullptr, nullptr);
-    return check(db, rc, "register aggregate input check");
+    if (rc != SQLITE_OK)
+        return check(db, rc, "register aggregate input check");
+    rc = sqlite3_create_function_v2(db, "refql_checked", 3, flags, nullptr, checked_value, nullptr, nullptr, nullptr);
+    return check(db, rc, "register arithmetic check");
 }
 
 void append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
 {
     using enum aggregate_kind;
     switch (term.aggregate) {
+    case count_distinct: out.append("COUNT(DISTINCT "); break;
     case count:   out.append("COUNT("); break;
     case minimum: out.append("MIN("); break;
     case maximum: out.append("MAX("); break;
@@ -81,7 +99,7 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
     }
     sql::append_column(out, sources, term.column);
     out.append(")");
-    if (term.aggregate == count)
+    if (term.aggregate == count || term.aggregate == count_distinct)
         return;
     // FILTER preserves the original operand and its collation.
     out.append(" FILTER (WHERE refql_aggregate_input(");

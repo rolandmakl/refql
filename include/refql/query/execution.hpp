@@ -54,12 +54,14 @@ result<void> validate_select(const Projection& projection, const select_descript
 
         if constexpr (!static_grouped_scope<Scope>) {
             for (auto field : projection.fields())
-                if (!allowed(field))
+                if (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
+                    && !field.arithmetic.parameter && !allowed({field.arithmetic.right})))
                     return std::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
             for (auto node : description.having) {
                 using enum expression_op;
                 if (node.operation != logical_and && node.operation != logical_or
-                    && node.operation != logical_not && !allowed(node.expression()))
+                    && node.operation != logical_not
+                    && (!allowed(node.expression()) || (node.compares_fields() && !allowed({node.other}))))
                     return std::unexpected(error{-1, -1, "HAVING field is not a grouping key", "select"});
             }
         }
@@ -110,9 +112,9 @@ auto open_rows(DB& db, Projection&& projection,
 }
 
 // SET, WHERE and SELECT values share the same one-based binding contract.
-auto query_writer(const auto& query, const char* operation)
+auto query_writer(const auto& query, const char* operation, const auto&... projections)
 {
-    return [&query, operation](auto& writer) -> result<void> {
+    return [&query, operation, &projections...](auto& writer) -> result<void> {
         result<void> status;
         int slot = 0;
         auto bind = [&](const auto& value) {
@@ -124,6 +126,12 @@ auto query_writer(const auto& query, const char* operation)
             }
             status = bind_value(writer, ++slot, value);
         };
+        auto project = [&](const auto& projection) {
+            if constexpr (requires { projection.visit(bind); })
+                projection.visit(bind);
+        };
+        if constexpr (sizeof...(projections))
+            (project(projections), ...);
         query.visit(bind);
         return status;
     };
@@ -134,7 +142,7 @@ template<retrieval Mode, class DB, class Query, class Projection>
 auto dispatch_select(DB& db, const Query& query, Projection&& projection, select_description description,
                      auto&... args)
 {
-    auto write = query_writer(query, "select");
+    auto write = query_writer(query, "select", projection);
 
     if constexpr (Mode == retrieval::borrowed)
         return visit_rows<std::remove_cvref_t<Projection>>(db, description, write, args...);

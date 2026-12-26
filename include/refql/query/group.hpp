@@ -197,6 +197,13 @@ public:
         return projected_query<decltype(self), projection>{std::move(self), std::move(output)};
     }
 
+    [[nodiscard]] auto distinct(this auto self)
+    {
+        auto base = std::move(self.base_).distinct();
+        return grouped_query<decltype(base), Group, Having>{std::move(base), std::move(self.group_),
+            std::move(self.filter_), std::move(self.ordering_), std::move(self.having_nodes_), self.filter_slots_};
+    }
+
     [[nodiscard]] auto limit(this auto self, detail::page_integer auto count)
     {
         auto base = std::move(self.base_).limit(count);

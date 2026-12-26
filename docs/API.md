@@ -74,6 +74,11 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Compose at runtime | `dynamic_select<T>()`, `dynamic()`, `resolve`, `in` | [Dynamic fields](DYNAMIC.md) |
 | Update or erase matching rows | `update<T>()`, `erase<T>()`, `dynamic_update<T>()`, `dynamic_erase<T>()`, `set`, `where`, `all_rows`, `execute` | [Mutations](MUTATIONS.md) |
 | Reuse an UPDATE or DELETE | `prepare_update(db, query)`, `prepare_erase(db, query)`, then `execute(query)` on the handle | [Prepared mutations](MUTATIONS.md#reusing-a-statement) |
+| Compare fields, calculate values and filter strings | Field operators, `between`, `like`, `contains`, `starts_with`, `ends_with` | [Expressions](RELATIONAL_QUERIES.md#expressions) |
+| Remove duplicates | `distinct`, `count_distinct` | [Distinct values](RELATIONAL_QUERIES.md#expressions) |
+| Check cardinality | `exists`, `first`, `one` | [Cardinality](RELATIONAL_QUERIES.md#cardinality-and-composition) |
+| Compose queries | `where_in`, `where_exists`, `where_not_exists`, `union_all`, `union_distinct`, `intersect`, `except` | [Composition](RELATIONAL_QUERIES.md#cardinality-and-composition) |
+| Write and project changes | `insert(record)`, `insert_select`, `dynamic_insert_select`, `upsert`, `dynamic_upsert`, `do_nothing`, `returning` | [Writing rows](RELATIONAL_QUERIES.md#writing-rows) |
 | Select output | `project`, `project<R>`, `into` | [Typed](PROJECTIONS.md) and [runtime](DYNAMIC_PROJECTIONS.md) projections |
 | Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |
 | Combine tables | `inner_join`, `left_join`, `relationship` | [Joins](JOINS.md) and [joined output](JOINED_QUERIES.md) |

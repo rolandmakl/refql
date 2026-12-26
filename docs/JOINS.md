@@ -4,7 +4,9 @@
 Pass the new source first and the referencing column second. The column's
 [foreign-key annotation](SCHEMA.md#foreign-keys) or
 [logical reference](RELATIONS.md#sql-views) supplies the target.
-Source order determines which rows a left join preserves.
+Source order determines which rows a left join preserves. For a join
+without a declared relationship, use an [explicit field comparison](RELATIONAL_QUERIES.md#cardinality-and-composition)
+or two resolved column names.
 
 ## Example
 

@@ -72,6 +72,7 @@ public:
     return prepare_ordered_insert(db, table, options.get<pipelined>(), use);
 }
 
+[[nodiscard]] result<prepared_statement> prepare_insert_handle(connection&, insert_description);
 [[nodiscard]] result<prepared_statement> prepare_mutation_handle(connection&, mutation_description);
 [[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<parameter_list>);
 [[nodiscard]] result<std::int64_t> execute_mutation(prepared_statement&, mutation_request<parameter_list>);

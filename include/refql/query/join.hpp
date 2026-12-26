@@ -16,6 +16,9 @@ constexpr auto join_key(field_expression<Member, Role> key) { return key; }
 template<std::meta::info Member>
 constexpr auto join_key(relationship<Member>) { return field<Member>; }
 
+template<class L, class R, expression_op Op>
+constexpr auto join_key(column_comparison<L, R, Op> key) { return key; }
+
 // A reverse join may have more than one eligible parent already in scope.
 template<class Scope, class Target, class Parent>
 consteval std::optional<std::size_t> parent_index()
@@ -33,7 +36,20 @@ consteval std::optional<std::size_t> parent_index()
 // The column always names the referencing side. Determine which endpoint
 // is new before resolving the other one against the existing scope.
 template<class Scope, class Source, class Key, class Parent>
-consteval std::optional<join_term> resolve_join(join_kind kind)
+consteval std::optional<join_term> resolve_join(join_kind kind) requires requires { Key::operation; }
+{
+    using extended = Scope::template append<Source, false>;
+    if constexpr (std::same_as<Parent, infer_parent> && predicate_for<Key, extended>) {
+        constexpr auto left = projected_column<extended, typename Key::left>();
+        constexpr auto right = projected_column<extended, typename Key::right>();
+        if constexpr ((left.source_index == Scope::size) != (right.source_index == Scope::size))
+            return join_term{kind, right, left, true, Key::operation};
+    }
+    return {};
+}
+
+template<class Scope, class Source, class Key, class Parent>
+consteval std::optional<join_term> resolve_join(join_kind kind) requires requires { Key::member; }
 {
     using link = relationship<Key::member>;
     using child = typename link::source_type;
@@ -66,11 +82,20 @@ template<class Scope, join_term... Joins>
 struct join_plan
 {
     using scope_type = Scope;
+    static constexpr bool distinct = false;
     static constexpr std::array<join_term, sizeof...(Joins)> terms{Joins...};
 
     template<class Source, join_term Join>
     using append = join_plan<typename Scope::template append<Source, Join.kind == join_kind::left>,
                              Joins..., Join>;
+};
+
+template<class Plan>
+struct distinct_plan : Plan
+{
+    static constexpr bool distinct = true;
+    template<class Source, join_term Join>
+    using append = distinct_plan<typename Plan::template append<Source, Join>>;
 };
 
 } // namespace refql::detail

@@ -126,3 +126,8 @@ add_executable(sqlite_keyset keyset.cpp)
 target_link_libraries(sqlite_keyset PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_keyset PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.keyset COMMAND sqlite_keyset)
+
+add_executable(sqlite_relational relational.cpp)
+target_link_libraries(sqlite_relational PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_relational PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.relational COMMAND sqlite_relational)

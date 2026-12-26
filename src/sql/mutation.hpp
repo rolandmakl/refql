@@ -3,6 +3,7 @@
 
 #include <refql/operations.hpp>
 #include "select.hpp"
+#include "insert.hpp"
 
 namespace refql::sql {
 
@@ -19,14 +20,19 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
         return fail("invalid assignment list");
     if (query.predicate.empty() != query.all_rows)
         return fail("specify either a predicate or all_rows");
-    if (query.assignments.size() > maximum)
+    if (!query.calculations.empty() && query.calculations.size() != query.assignments.size())
+        return fail("invalid calculation count");
+    const auto bound = query.assignments.size() - std::ranges::count_if(query.calculations, [](auto c) {
+        return c.operation != arithmetic_op::none && !c.parameter;
+    });
+    if (bound > maximum)
         return std::unexpected(error{too_big, too_big, "too many assignments", "update"});
 
     const source_description root{query.table};
     select_description filter{};
     filter.sources = {&root, 1};
     filter.predicate = query.predicate;
-    if (auto status = validate(filter, maximum - query.assignments.size(), invalid, too_big); !status) {
+    if (auto status = validate(filter, maximum - bound, invalid, too_big); !status) {
         status.error().operation = update ? "update" : "erase";
         return std::unexpected(std::move(status.error()));
     }
@@ -34,12 +40,23 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
     builder sql(64 + 24 * query.assignments.size() + predicate_size(query.predicate));
     sql.append(update ? "UPDATE " : "DELETE FROM ").append(schema).identifier(query.table.name).append(" AS t");
     std::size_t slot = 0;
-    for (auto index : query.assignments) {
+    for (std::size_t i = 0; i < query.assignments.size(); ++i) {
+        auto index = query.assignments[i];
         if (index >= query.table.columns.size() || query.table.columns[index].primary_key
-            || query.table.columns[index].generated || std::ranges::contains(query.assignments.first(slot), index))
+            || query.table.columns[index].generated || std::ranges::contains(query.assignments.first(i), index))
             return fail("invalid or duplicate assignment");
-        sql.append(slot ? ", " : " SET ");
-        sql.identifier(query.table.columns[index].name).append(" = ").parameter(prefix, ++slot);
+        sql.append(i ? ", " : " SET ");
+        sql.identifier(query.table.columns[index].name).append(" = ");
+        if (query.calculations.empty() || query.calculations[i].operation == arithmetic_op::none) {
+            sql.parameter(prefix, ++slot);
+        } else {
+            auto c = query.calculations[i];
+            if (!valid_calculation(c, [&](column_ref field) {
+                    return field.source_index == 0 && field.field_index < query.table.columns.size();
+                }))
+                return fail("invalid computed assignment");
+            append_calculation(sql, filter.sources, c, prefix, slot);
+        }
     }
     if (!query.all_rows) {
         sql.append(" WHERE ");
@@ -47,6 +64,8 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
             append_column(sql, filter.sources, term.column);
         });
     }
+    if (!append_returning(sql, query.table, query.returning))
+        return fail("invalid RETURNING column");
     return std::move(sql).finish();
 }
 

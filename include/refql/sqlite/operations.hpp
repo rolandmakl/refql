@@ -47,6 +47,7 @@ public:
     return prepare_ordered_insert(db, table, options.get<rowid_keys>(), use);
 }
 
+[[nodiscard]] result<statement> prepare_insert_handle(connection&, insert_description);
 [[nodiscard]] result<statement> prepare_mutation_handle(connection&, mutation_description);
 [[nodiscard]] result<std::int64_t> execute_mutation(connection&, mutation_request<statement>);
 [[nodiscard]] result<std::int64_t> execute_mutation(statement&, mutation_request<statement>);

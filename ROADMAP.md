@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M12 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M13 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -274,6 +274,33 @@ both engines, including a grouped employee count view, renamed and
 reordered projection targets, a join back to a table, prepared reads,
 borrowed results and externally created views. Applications continue
 to own creation timing and migrations.
+
+## M13 — Relational queries and writes
+
+The [query guide](docs/RELATIONAL_QUERIES.md) and [shared tests](tests/shared/relational.hpp)
+cover typed and dynamic builders on SQLite and PostgreSQL. All operations
+use the existing ADL boundary and caller-controlled transactions.
+
+| Increment | Status and deliverable |
+|---|---|
+| M13a | Complete. Compare in-scope fields of matching types, including qualified join sources. |
+| M13b | Complete. Checked binary numeric expressions in projections and update assignments. |
+| M13c | Complete. Inclusive `between`, `like` and literal prefix, suffix and substring matches. |
+| M13d | Complete. Distinct rows and `count_distinct`, including runtime field selection. |
+| M13e | Complete. `exists`, `first` and `one` with explicit empty and multiple-row outcomes. |
+| M13f | Complete. Scalar IN subqueries, EXISTS and NOT EXISTS with optional equality correlation. |
+| M13g | Complete. Explicit comparison joins alongside declared relationships for inner and left joins. |
+| M13h | Complete. INSERT SELECT with checked source layout and typed or runtime destination fields. |
+| M13i | Complete. Single-row upserts with supplied primary or unique keys and a skip-on-conflict option. |
+| M13j | Complete. Eager RETURNING projections for inserts, upserts, updates and erases. |
+| M13k | Complete. `union_all`, `union_distinct`, `intersect` and `except` with output layout validation. |
+
+## M14 — Common table expressions and window functions
+
+| Increment | Status and deliverable |
+|---|---|
+| M14a | Planned. Common table expressions with scoped query sources (formerly M13l). |
+| M14b | Planned. Window functions with explicit partitioning and ordering (formerly M13m). |
 
 ## O1–O7 — Runtime optimization pass
 
@@ -615,6 +642,8 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11c — Packaging | Complete ([local packages](docs/PACKAGING.md), [MIT License](LICENSE)) |
 | M11d — Installed consumer verification | Complete ([test](tests/package/verify.cmake)) |
 | M12 — Common refql additions | Complete ([guide](docs/RELATIONS.md), [tests](tests/shared/relations.hpp)) |
+| M13 — Relational queries and writes | Complete ([guide](docs/RELATIONAL_QUERIES.md), [tests](tests/shared/relational.hpp)) |
+| M14 — Common table expressions and window functions | Planned |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

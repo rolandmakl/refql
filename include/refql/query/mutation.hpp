@@ -7,11 +7,18 @@
 #include <variant>
 #include <vector>
 
-#include <refql/query/execution.hpp>
+#include <refql/query/returning.hpp>
 
 namespace refql {
 
 namespace detail {
+
+template<class T, class F, class V>
+concept computed_assignment = computed<std::remove_cvref_t<V>>
+    && std::same_as<typename F::value_type, typename std::remove_cvref_t<V>::value_type>
+    && (std::remove_cvref_t<V>::template accepts<single_scope<T, void>>())
+    && (is_optional<typename F::member_type>
+        || !std::remove_cvref_t<V>::template nullable<single_scope<T, void>>());
 
 template<class T, class F, class V>
 concept assignable_field = std::same_as<typename F::owner_type, T>
@@ -19,27 +26,44 @@ concept assignable_field = std::same_as<typename F::owner_type, T>
     && (single_scope<T, void>::template accepts<T, typename F::role_type>())
     && (!entity_descriptor<T>::columns[F::index].primary_key)
     && (!entity_descriptor<T>::columns[F::index].generated)
-    && (compatible_operand<typename F::value_type, V>
+    && (computed_assignment<T, F, V> || compatible_operand<typename F::value_type, V>
         || (is_optional<typename F::member_type>
             && (std::same_as<std::remove_cvref_t<V>, std::nullopt_t>
                 || compatible_operand<typename F::member_type, V>)));
 
 template<class F, class V>
-typename F::member_type assignment_value(V&& value)
+auto assignment_value(V&& value)
 {
-    if constexpr (std::same_as<std::remove_cvref_t<V>, std::nullopt_t>
-                  || std::same_as<typename F::member_type, std::remove_cvref_t<V>>)
+    if constexpr (computed<std::remove_cvref_t<V>>)
         return std::forward<V>(value);
+    else if constexpr (std::same_as<std::remove_cvref_t<V>, std::nullopt_t>
+                  || std::same_as<typename F::member_type, std::remove_cvref_t<V>>)
+        return typename F::member_type(std::forward<V>(value));
     else
-        return own_operand<typename F::value_type>(std::forward<V>(value));
+        return typename F::member_type(own_operand<typename F::value_type>(std::forward<V>(value)));
 }
+
+template<class T, class V>
+consteval calculation assignment_shape()
+{
+    if constexpr (computed<V>)
+        return V::template describe<single_scope<T, void>>();
+    return {};
+}
+
+template<std::size_t Index, class V>
+struct assignment_entry
+{
+    static constexpr auto index = Index;
+    using type = V;
+};
 
 // SET retains optional members so that NULL uses the member's own codec.
 template<class T, std::size_t... I>
 auto assignment_types(std::index_sequence<I...>) -> std::variant<member_at<T, I>...>;
 
 template<class T>
-struct mutation_base
+struct mutation_base : returnable<T>
 {
     using entity_type = T;
 
@@ -63,6 +87,7 @@ class dynamic_mutation : public mutation_base<T>
     dynamic_select_query<T> filter_;
     std::vector<std::size_t> columns_;
     std::vector<value_type> values_;
+    std::vector<calculation> calculations_;
     bool all_ = false;
     std::optional<error> error_;
 
@@ -82,15 +107,21 @@ class dynamic_mutation : public mutation_base<T>
         return std::unexpected(*error_);
     }
 
-    template<std::size_t I>
-    void append(member_at<T, I> value)
+    template<std::size_t I, class V>
+    void append(V value)
     {
         if (std::ranges::contains(columns_, I)) {
             error_ = mutation_error<Kind>("duplicate assignment");
             return;
         }
         columns_.push_back(I);
-        values_.emplace_back(std::in_place_index<I>, std::move(value));
+        calculations_.push_back(assignment_shape<T, V>());
+        if constexpr (computed<V>) {
+            if constexpr (V::parameter)
+                values_.emplace_back(std::in_place_index<I>, value.right);
+        } else {
+            values_.emplace_back(std::in_place_index<I>, std::move(value));
+        }
     }
 
 public:
@@ -99,13 +130,14 @@ public:
 
     dynamic_mutation() = default;
 
-    template<std::size_t... I>
+    template<std::size_t... I, class... V>
     explicit dynamic_mutation(dynamic_select_query<T> filter, bool all, std::index_sequence<I...>,
-                              std::tuple<member_at<T, I>...>&& values)
+                              std::tuple<V...>&& values)
         : filter_(std::move(filter)), all_(all)
     {
         columns_.reserve(sizeof...(I));
         values_.reserve(sizeof...(I));
+        calculations_.reserve(sizeof...(I));
         std::apply([&](auto&&... value) { (append<I>(std::move(value)), ...); }, std::move(values));
     }
 
@@ -160,12 +192,12 @@ public:
     {
         if (error_)
             return std::unexpected(*error_);
-        if (columns_.size() != values_.size() || (Kind == crud_operation::update && columns_.empty()))
+        if (columns_.size() != calculations_.size() || (Kind == crud_operation::update && columns_.empty()))
             return std::unexpected(mutation_error<Kind>("missing or incomplete assignments"));
         auto predicate = filter_.description().predicate;
         if (predicate.empty() != all_)
             return std::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
-        return mutation_description{table, Kind, columns_, predicate, all_};
+        return mutation_description{table, Kind, columns_, predicate, all_, calculations_};
     }
 
     void visit(auto& bind) const
@@ -176,33 +208,36 @@ public:
     }
 };
 
-template<class T, crud_operation Kind, class Filter = select_query<T>, bool All = false, std::size_t... I>
+template<class T, crud_operation Kind, class Filter = select_query<T>, bool All = false, class... Entries>
 class mutation : public mutation_base<T>
 {
     Filter filter_;
-    std::tuple<member_at<T, I>...> values_;
-    static constexpr std::array<std::size_t, sizeof...(I)> columns_{I...};
+    std::tuple<typename Entries::type...> values_;
+    static constexpr std::array<std::size_t, sizeof...(Entries)> columns_{Entries::index...};
+    static constexpr std::array<calculation, sizeof...(Entries)> calculations_{
+        assignment_shape<T, typename Entries::type>()...};
     static constexpr bool filtered = !Filter::description.predicate.empty();
 
 public:
     static constexpr auto kind = Kind;
-    static constexpr bool ready = (All || filtered) && (Kind == crud_operation::erase || sizeof...(I) != 0);
+    static constexpr bool ready = (All || filtered) && (Kind == crud_operation::erase || sizeof...(Entries) != 0);
 
-    mutation(Filter filter, std::tuple<member_at<T, I>...> values)
+    mutation(Filter filter, std::tuple<typename Entries::type...> values)
         : filter_(std::move(filter)), values_(std::move(values)) {}
 
     [[nodiscard]] auto dynamic(this auto self)
     {
         return dynamic_mutation<T, Kind>(std::move(self.filter_).dynamic(), All,
-                                         std::index_sequence<I...>{}, std::move(self.values_));
+                                         std::index_sequence<Entries::index...>{}, std::move(self.values_));
     }
 
     template<class F, class V>
-        requires (Kind == crud_operation::update) && assignable_field<T, F, V> && ((I != F::index) && ...)
+        requires (Kind == crud_operation::update) && assignable_field<T, F, V> && ((Entries::index != F::index) && ...)
     [[nodiscard]] auto set(this auto self, F, V&& value)
     {
-        auto added = std::tuple<typename F::member_type>{assignment_value<F>(std::forward<V>(value))};
-        return mutation<T, Kind, Filter, All, I..., F::index>(
+        auto added = std::tuple{assignment_value<F>(std::forward<V>(value))};
+        using entry = assignment_entry<F::index, std::tuple_element_t<0, decltype(added)>>;
+        return mutation<T, Kind, Filter, All, Entries..., entry>(
             std::move(self.filter_), std::tuple_cat(std::move(self.values_), std::move(added)));
     }
 
@@ -210,7 +245,7 @@ public:
     [[nodiscard]] auto where(this auto self, P predicate)
     {
         auto filter = std::move(self.filter_).where(std::move(predicate));
-        return mutation<T, Kind, decltype(filter), false, I...>(std::move(filter), std::move(self.values_));
+        return mutation<T, Kind, decltype(filter), false, Entries...>(std::move(filter), std::move(self.values_));
     }
 
     [[nodiscard]] auto where(this auto self, typename dynamic_select_query<T>::predicate_type predicate)
@@ -221,17 +256,23 @@ public:
 
     [[nodiscard]] auto all_rows(this auto self) requires (!filtered && !All)
     {
-        return mutation<T, Kind, Filter, true, I...>(std::move(self.filter_), std::move(self.values_));
+        return mutation<T, Kind, Filter, true, Entries...>(std::move(self.filter_), std::move(self.values_));
     }
 
     result<mutation_description> describe(table_metadata table) const
     {
-        return mutation_description{table, Kind, columns_, Filter::description.predicate, All};
+        return mutation_description{table, Kind, columns_, Filter::description.predicate, All, calculations_};
     }
 
     void visit(auto& bind) const
     {
-        std::apply([&](const auto&... value) { (bind(value), ...); }, values_);
+        auto write = [&]<class V>(const V& value) {
+            if constexpr (computed<V>)
+                value.visit(bind);
+            else
+                bind(value);
+        };
+        std::apply([&](const auto&... value) { (write(value), ...); }, values_);
         filter_.visit(bind);
     }
 };
@@ -243,35 +284,72 @@ result<std::int64_t> dispatch_mutation(DB& db, const Query& query, mutation_desc
     return execute_mutation(db, {description, write});
 }
 
-template<class Query, class Handle>
+template<class Query, class Handle, class Projection = void>
 class prepared_mutation
 {
     Handle handle_;
     table_metadata table_;
     std::vector<std::size_t> assignments_;
     std::vector<expression_node> predicate_;
+    std::vector<calculation> calculations_;
+    std::vector<projection_term> returning_;
 
 public:
     prepared_mutation(Handle&& handle, mutation_description d)
         : handle_(std::move(handle)), table_(d.table), assignments_(std::from_range, d.assignments),
-          predicate_(std::from_range, d.predicate) {}
+          predicate_(std::from_range, d.predicate), calculations_(std::from_range, d.calculations),
+          returning_(std::from_range, d.returning) {}
 
     prepared_mutation(const prepared_mutation&) = delete;
     prepared_mutation& operator=(const prepared_mutation&) = delete;
     prepared_mutation(prepared_mutation&&) = default;
     prepared_mutation& operator=(prepared_mutation&&) = delete;
 
-    [[nodiscard]] result<std::int64_t> execute(const Query& query)
+    result<mutation_description> check(const Query& query)
     {
         auto shape = query.describe(table_);
         if (!shape)
             return std::unexpected(std::move(shape.error()));
         if (!std::ranges::equal(assignments_, shape->assignments)
-            || !std::ranges::equal(predicate_, shape->predicate))
+            || !std::ranges::equal(predicate_, shape->predicate)
+            || !std::ranges::equal(calculations_, shape->calculations))
             return std::unexpected(mutation_error<Query::kind>("query shape differs from prepared operation"));
-        return dispatch_mutation(handle_, query, *shape);
+        return shape;
+    }
+
+    [[nodiscard]] result<std::int64_t> execute(const Query& query) requires std::is_void_v<Projection>
+    {
+        return check(query).and_then([&](auto shape) { return dispatch_mutation(handle_, query, shape); });
+    }
+
+    [[nodiscard]] auto execute(const returning_write<Query, Projection>& query) requires (!std::is_void_v<Projection>)
+    {
+        return check(query.command).and_then([&](auto) -> result<typename returning_write<Query, Projection>::output> {
+            if (!std::ranges::equal(returning_, query.fields()))
+                return std::unexpected(mutation_error<Query::kind>("different RETURNING projection"));
+            auto write = query_writer(query.command, "returning");
+            return collect_rows(handle_, query.projection, {}, write);
+        });
     }
 };
+
+template<class DB, executable_mutation Query, class Projection>
+auto prepare_mutation(DB& db, const returning_write<Query, Projection>& query)
+{
+    auto table = describe_table(db, std::type_identity<typename Query::entity_type>{});
+    return query.command.describe(table).and_then([&](mutation_description description) {
+        description.returning = query.fields();
+        auto prepare = [&]() -> decltype(prepare_mutation_handle(db, description)) {
+            if (description.returning.empty())
+                return std::unexpected(mutation_error<Query::kind>("empty RETURNING projection"));
+            return prepare_mutation_handle(db, description);
+        };
+        return prepare().transform([&](auto&& handle) {
+            return prepared_mutation<Query, std::remove_cvref_t<decltype(handle)>, Projection>(
+                std::move(handle), description);
+        });
+    });
+}
 
 template<class DB, executable_mutation Query>
 auto prepare_mutation(DB& db, const Query& query)
@@ -313,6 +391,24 @@ template<table_entity T>
 [[nodiscard]] auto dynamic_erase()
 {
     return detail::dynamic_mutation<T, crud_operation::erase>{};
+}
+
+template<class DB, detail::executable_mutation Q, class P>
+[[nodiscard]] auto execute(DB& db, const detail::returning_write<Q, P>& query)
+{
+    return detail::prepare_mutation(db, query).and_then([&](auto&& plan) { return plan.execute(query); });
+}
+
+template<class DB, detail::executable_mutation Q, class P> requires (Q::kind == crud_operation::update)
+[[nodiscard]] auto prepare_update(DB& db, const detail::returning_write<Q, P>& query)
+{
+    return detail::prepare_mutation(db, query);
+}
+
+template<class DB, detail::executable_mutation Q, class P> requires (Q::kind == crud_operation::erase)
+[[nodiscard]] auto prepare_erase(DB& db, const detail::returning_write<Q, P>& query)
+{
+    return detail::prepare_mutation(db, query);
 }
 
 /// Execute one statement and return its direct affected row count.

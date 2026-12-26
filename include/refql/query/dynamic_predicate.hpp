@@ -83,7 +83,11 @@ public:
             for (auto& node : nodes_)
                 if (node.operation != expression_op::logical_and && node.operation != expression_op::logical_or
                     && node.operation != expression_op::logical_not)
+                {
                     node.column.source_index = source;
+                    if (node.compares_fields())
+                        node.other.source_index = source;
+                }
             operands_.reserve(predicate.operands_.size());
             for (auto& value : predicate.operands_)
                 operands_.emplace_back(std::in_place_index<source>, std::move(value));

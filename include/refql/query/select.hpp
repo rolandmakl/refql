@@ -40,7 +40,7 @@ struct select_query : detail::selectable<T, Role, typename Plan::scope_type>
     static constexpr auto nodes = std::define_static_array(detail::predicate_nodes<P, scope_type>());
     static constexpr std::array<sort_term, sizeof...(Order)> ordering{Order::template term<scope_type>()...};
     static constexpr select_description description{nodes, ordering, Limit, Offset, {}, scope_type::sources,
-                                                     Plan::terms};
+                                                     Plan::terms, {}, {}, Plan::distinct};
 
     [[nodiscard]] auto paging() const { return std::pair{limit_count, offset_count}; }
 
@@ -80,6 +80,12 @@ public:
     [[nodiscard]] constexpr auto left_join(this auto self, source_token<U, R>, Key, Parent = {})
     {
         return add_join<join_kind::left, source_token<U, R>, Key, Parent>(std::move(self));
+    }
+
+    [[nodiscard]] auto distinct(this auto self)
+    {
+        return select_query<T, P, Limit, Offset, Role, detail::distinct_plan<Plan>, Order...>{
+            {}, std::move(self.predicate), self.limit_count, self.offset_count};
     }
 
     [[nodiscard]] auto dynamic(this auto self)
