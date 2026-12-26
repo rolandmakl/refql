@@ -124,6 +124,12 @@ template<std::meta::info Member>
     requires detail::persisted_field<Member>
 inline constexpr field_expression<Member> field{};
 
+template<std::meta::info Member, class Role>
+consteval std::string_view sql_name_of(field_expression<Member, Role>)
+{
+    return sql_name_of(Member);
+}
+
 namespace detail {
 
 template<class Scope, column_ref Column>

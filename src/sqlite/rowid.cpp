@@ -123,7 +123,11 @@ result<void> rowid_insert::execute(ordered_insert_request<statement, rowid_resul
     struct release
     {
         detail::connection_state& session;
-        ~release() { session.rowid_busy = false; }
+        ~release()
+        {
+            session.rowid_busy = false;
+            session.marks.cleanup(session);
+        }
     } guard{session};
 
     for (std::size_t i = 0; i < request.count; ++i) {

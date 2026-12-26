@@ -63,6 +63,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 ## Documentation
 
 - [Bulk lookups](docs/CRUD.md#bulk-lookups) and [typed and dynamic updates and erases](docs/MUTATIONS.md)
+- [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback
 - [Keyset pagination](docs/KEYSET.md) for continuing a typed or dynamic query after a record
 - [Prepared SELECTs](docs/PREPARED_SELECT.md) for repeated queries with changing values

@@ -41,6 +41,9 @@ CMake discovery from versions actually tested.
 | [Borrowed views](BORROWED_VIEWS.md) | Checked TEXT and BLOB views from the current statement | Checked binary text and bytea views from the current row |
 | Streaming | Statement stepping | Single-row or [chunked mode](STREAMING.md#postgresql-chunked-streaming), early close drains results |
 | Multiple open streams per connection | Yes, serialize calls | One active stream |
+| [SQL views](RELATIONS.md#sql-views) | Read-only mappings and parameter-free definitions, including counts | Same, also checked non-count aggregates in definitions |
+| [Catalog inspection](RELATIONS.md#names-and-introspection) | Main database | Public schema |
+| [Savepoints](RELATIONS.md#savepoints) | Nested RAII guards, reusable rollback | Same, with deferred cleanup on a reserved session |
 | Transaction guard | Deferred, immediate or exclusive | Explicit BEGIN, failed transaction requires rollback |
 | Native diagnostics | Primary and extended codes | Result status and SQLSTATE where available |
 

@@ -4,6 +4,8 @@
 #include <libpq-fe.h>
 #include <refql/postgres/connection.hpp>
 
+#include "../sql/savepoints.hpp"
+
 namespace refql::postgres::detail {
 
 std::unexpected<error> failure(std::string operation, std::string message);
@@ -43,6 +45,12 @@ struct arguments
 
 struct connection_state
 {
+    sql::savepoints marks;
+    bool transaction_active() const noexcept;
+    bool savepoint_busy() const noexcept { return busy; }
+    result<void> savepoint_command(const std::string& sql);
+    bool cleanup_command(const std::string& sql) noexcept;
+
     std::unique_ptr<PGconn, decltype(&PQfinish)> db{nullptr, PQfinish};
 
     bool busy = false;

@@ -14,12 +14,21 @@ struct installed_item
     [[=refql::primary_key{}]] int id;
 };
 
+struct [[=refql::sql_view{"installed_view"}]] installed_view
+{
+    int id;
+};
+
 bool check(auto& db)
 {
     auto tx = db.begin_transaction();
     if (!tx || !refql::create_table<installed_item>(db) || !refql::insert(db, installed_item{42}))
         return false;
-    auto rows = refql::execute(db, refql::select<installed_item>());
+    auto mark = tx->make_savepoint();
+    if (!mark || !refql::create_view(db, refql::select<installed_item>().project<installed_view>())
+        || !mark->commit() || !refql::view_exists<installed_view>(db).value_or(false))
+        return false;
+    auto rows = refql::execute(db, refql::select<installed_view>());
     return rows && rows->size() == 1 && rows->front().id == 42 && tx->rollback();
 }
 

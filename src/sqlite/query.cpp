@@ -15,19 +15,21 @@ std::unexpected<error> invalid_query(const char* message)
     return detail::failure(SQLITE_MISUSE, "select", message);
 }
 
+void append_order(sql::builder& out, sort_term sort)
+{
+    out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
+}
+
 result<std::string> select_statement(sqlite3* db, select_description query, std::size_t max_slots)
 {
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
         return std::unexpected(std::move(status.error()));
-    auto ordering = [](sql::builder& out, sort_term sort) {
-        out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
-    };
     if (auto boundary = sql::range_boundary(query.predicate))
-        return sql::range_statement(query, *boundary, "main.", '?', detail::append_aggregate, ordering,
+        return sql::range_statement(query, *boundary, "main.", '?', detail::append_aggregate, append_order,
                                     sql::range_plan::flat_union, sqlite3_limit(db, SQLITE_LIMIT_COMPOUND_SELECT, -1));
     auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate, ordering);
+    sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate, append_order);
     if (query.has_limit)
         statement.append(" LIMIT ").parameter('?', ++slot);
     else if (query.has_offset)
@@ -38,6 +40,19 @@ result<std::string> select_statement(sqlite3* db, select_description query, std:
 }
 
 } // namespace
+
+result<void> execute_create_view(connection& db, std::string_view name,
+                                 std::span<const std::string_view> columns, select_description query)
+{
+    // The checked aggregates call a SQLITE_DIRECTONLY function. Never
+    // persist a definition which would fail later when the view is read.
+    auto checked = [](const auto& term) { return term.input != aggregate_input::none; };
+    if (std::ranges::any_of(query.projection, checked) || std::ranges::any_of(query.ordering, checked)
+        || std::ranges::any_of(query.having, checked))
+        return detail::failure(SQLITE_MISUSE, "create_view", "aggregate requires direct execution");
+    return sql::create_view(db, "main.", name, columns, query, detail::append_aggregate,
+                            append_order);
+}
 
 result<statement> prepare_select_handle(connection& db, select_description description)
 {

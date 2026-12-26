@@ -18,7 +18,7 @@
 namespace refql {
 
 template<class T>
-concept crud_entity = reflected_record<T>
+concept crud_entity = table_entity<T>
     && (entity_descriptor<T>::key_index < entity_descriptor<T>::columns.size());
 
 namespace detail {

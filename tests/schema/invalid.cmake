@@ -7,6 +7,10 @@ if(status EQUAL 0)
     message(FATAL_ERROR "Invalid schemas compiled successfully")
 endif()
 foreach(reason IN ITEMS
+        "expected a persisted field"
+        "SQL view cannot declare a table or index"
+        "SQL view cannot declare constraints or indexes"
+        "choose either references or foreign_key"
         "a composite index needs at least two columns"
         "unknown composite index column"
         "repeated composite index column"

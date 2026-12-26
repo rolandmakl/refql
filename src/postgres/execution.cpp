@@ -97,6 +97,7 @@ PGresult* detail::connection_state::finish_busy(PGresult* error) noexcept
     };
     if (std::exchange(pending_rollback, false))
         consume(PQexec(db.get(), "ROLLBACK"));
+    marks.cleanup(*this);
     for (const auto& name : pending_close)
         consume(PQclosePrepared(db.get(), name.c_str()));
     pending_close.clear();
@@ -114,12 +115,43 @@ result<transaction> connection::begin_transaction()
     return transaction(state_);
 }
 
+bool detail::connection_state::transaction_active() const noexcept
+{
+    if (!db)
+        return false;
+    auto status = PQtransactionStatus(db.get());
+    return status == PQTRANS_INTRANS || status == PQTRANS_INERROR || status == PQTRANS_ACTIVE;
+}
+
+result<void> detail::connection_state::savepoint_command(const std::string& sql)
+{
+    auto result = receive(PQexec(db.get(), sql.c_str()), "savepoint");
+    if (!result)
+        return std::unexpected(std::move(result.error()));
+    return {};
+}
+
+bool detail::connection_state::cleanup_command(const std::string& sql) noexcept
+{
+    auto* response = PQexec(db.get(), sql.c_str());
+    const bool ok = response && PQresultStatus(response) == PGRES_COMMAND_OK;
+    PQclear(response);
+    return ok;
+}
+
 bool transaction::active() const noexcept
 {
-    if (!state_ || !state_->db)
-        return false;
-    auto status = PQtransactionStatus(state_->db.get());
-    return status == PQTRANS_INTRANS || status == PQTRANS_INERROR || status == PQTRANS_ACTIVE;
+    return state_ && state_->transaction_active();
+}
+
+result<savepoint> transaction::make_savepoint()
+{
+    if (!active() || state_->savepoint_busy())
+        return detail::failure("savepoint", "transaction inactive or connection busy");
+    auto id = state_->marks.open(*state_);
+    if (!id)
+        return std::unexpected(std::move(id.error()));
+    return savepoint(state_, *id);
 }
 
 transaction::~transaction() noexcept
@@ -132,6 +164,7 @@ transaction::~transaction() noexcept
         else
             PQclear(PQexec(state_->db.get(), "ROLLBACK"));
     }
+    state_->marks.clear();
     state_->guard = false;
 }
 
@@ -140,12 +173,15 @@ result<void> transaction::finish(bool commit)
     if (!active() || state_->busy)
         return detail::failure("transaction", "transaction inactive or connection busy");
     auto* db = state_->db.get();
+    if (commit && !state_->marks.stack.empty())
+        return detail::failure("commit", "unfinished savepoint");
     // PostgreSQL would accept COMMIT in a failed transaction as ROLLBACK.
     if (commit && PQtransactionStatus(db) == PQTRANS_INERROR)
         return detail::failure("commit", "transaction aborted, rollback required");
     auto command = commit ? "COMMIT" : "ROLLBACK";
     auto outcome = state_->receive(PQexec(db, command), command);
     if (!active()) {
+        state_->marks.clear();
         state_->guard = false;
         state_.reset();
     }
@@ -155,3 +191,7 @@ result<void> transaction::finish(bool commit)
 }
 
 } // namespace refql::postgres
+
+namespace refql {
+template class basic_savepoint<postgres::detail::connection_state, postgres::transaction>;
+} // namespace refql

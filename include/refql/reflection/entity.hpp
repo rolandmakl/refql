@@ -36,6 +36,8 @@ struct identifier
 } // namespace detail
 
 struct table { detail::identifier name; };
+struct sql_view { detail::identifier name; };
+struct references { std::meta::info target; };
 struct column { detail::identifier name; };
 struct primary_key { bool generated = false; };
 struct unique {};
@@ -99,7 +101,19 @@ consteval bool has_column_attributes(std::meta::info entity)
 {
     return annotation<column>(entity) || annotation<primary_key>(entity)
         || annotation<unique>(entity) || annotation<indexed>(entity)
-        || annotation<not_null>(entity) || annotation<foreign_key>(entity);
+        || annotation<not_null>(entity) || annotation<foreign_key>(entity)
+        || annotation<references>(entity);
+}
+
+consteval std::optional<foreign_key> link_of(std::meta::info field)
+{
+    auto fk = annotation<foreign_key>(field);
+    if (auto link = annotation<references>(field)) {
+        if (fk)
+            throw "refql: choose either references or foreign_key";
+        return foreign_key{link->target};
+    }
+    return fk;
 }
 
 template<reflected_record T>
@@ -108,10 +122,15 @@ consteval auto persisted_members()
     if (has_column_attributes(^^T) || annotation<transient>(^^T))
         throw "refql: field annotation on a record type";
 
+    const bool view = annotation<sql_view>(^^T).has_value();
+    if (view && (annotation<table>(^^T)
+        || !std::meta::annotations_of_with_type(^^T, ^^composite_index).empty()))
+        throw "refql: SQL view cannot declare a table or index";
+
     constexpr auto context = std::meta::access_context::unchecked();
     for (auto member : std::meta::members_of(^^T, context)) {
         if (std::meta::is_variable(member) && (has_column_attributes(member)
-            || annotation<transient>(member) || annotation<table>(member)
+            || annotation<transient>(member) || annotation<table>(member) || annotation<sql_view>(member)
             || !std::meta::annotations_of_with_type(member, ^^composite_index).empty()))
             throw "refql: annotation on a static data member";
     }
@@ -120,6 +139,11 @@ consteval auto persisted_members()
     for (auto field : record_descriptor<T>::members) {
         if (!std::meta::annotations_of_with_type(field, ^^composite_index).empty())
             throw "refql: composite index belongs on the record type";
+        if (view && (annotation<foreign_key>(field) || annotation<primary_key>(field)
+            || annotation<indexed>(field) || annotation<unique>(field)))
+            throw "refql: SQL view cannot declare constraints or indexes, use references for joins";
+        if (annotation<sql_view>(field))
+            throw "refql: sql_view annotation belongs on the record type";
         if (annotation<table>(field))
             throw "refql: table annotation belongs on the record type";
         if (annotation<transient>(field)) {
@@ -134,6 +158,11 @@ consteval auto persisted_members()
 
 consteval std::string_view table_name_of(std::meta::info type)
 {
+    if (auto view = annotation<sql_view>(type)) {
+        if (annotation<table>(type))
+            throw "refql: conflicting table and sql_view annotations";
+        return view->name.text;
+    }
     if (auto renamed = annotation<table>(type))
         return renamed->name.text;
     return std::meta::has_identifier(type) ? std::meta::identifier_of(type) : std::string_view{};
@@ -149,7 +178,7 @@ consteval std::string_view column_name_of(std::meta::info field)
 template<std::meta::info Field>
 consteval std::optional<reference_metadata> describe_reference()
 {
-    constexpr auto fk = annotation<foreign_key>(Field);
+    constexpr auto fk = link_of(Field);
     if constexpr (!fk) {
         return std::nullopt;
     } else if constexpr (!std::meta::is_nonstatic_data_member(fk->target)) {
@@ -162,7 +191,9 @@ consteval std::optional<reference_metadata> describe_reference()
         using target_type = [:std::meta::type_of(target):];
         static_assert(reflected_record<owner>, "refql: foreign key target requires a record");
         static_assert(!annotation<transient>(target), "refql: foreign key target is transient");
-        static_assert(annotation<primary_key>(target) || annotation<unique>(target),
+        constexpr bool logical = annotation<references>(Field).has_value();
+        static_assert(logical || !annotation<sql_view>(parent), "refql: foreign key cannot target a view");
+        static_assert(logical || annotation<primary_key>(target) || annotation<unique>(target),
                       "refql: foreign key target must be primary or unique");
         static_assert(std::same_as<typename unwrap_optional<source_type>::type,
                                    typename unwrap_optional<target_type>::type>,
@@ -178,7 +209,7 @@ consteval std::optional<reference_metadata> describe_reference()
                 throw "refql: SET NULL or SET DEFAULT requires an optional foreign key";
         }
 
-        return reference_metadata{table_name_of(parent), column_name_of(target), fk->on_delete, fk->on_update};
+        return reference_metadata{table_name_of(parent), column_name_of(target), fk->on_delete, fk->on_update, logical};
     }
 }
 
@@ -212,6 +243,40 @@ consteval column_metadata describe_column()
 }
 
 } // namespace detail
+
+template<class T>
+concept view_entity = reflected_record<T> && (detail::annotation<sql_view>(^^T).has_value());
+
+template<class T>
+concept table_entity = reflected_record<T> && !view_entity<T>;
+
+/// Persisted identifier with static storage. Quoting belongs to the backend.
+consteval std::string_view sql_name_of(std::meta::info entity)
+{
+    if (std::meta::is_nonstatic_data_member(entity)) {
+        if (detail::annotation<transient>(entity) || !std::meta::is_public(entity)
+            || std::meta::is_bit_field(entity))
+            throw "refql: expected a persisted field";
+        return detail::column_name_of(entity);
+    }
+    if (std::meta::is_variable(entity))
+        entity = std::meta::type_of(entity);
+    if (std::meta::is_type(entity)) {
+        auto type = std::meta::dealias(std::meta::remove_cvref(entity));
+        if (std::meta::is_class_type(type)) {
+            auto name = detail::table_name_of(type);
+            if (!name.empty())
+                return name;
+        }
+    }
+    throw "refql: expected a named record or persisted member";
+}
+
+template<reflected_record T>
+consteval std::string_view sql_name_of() { return sql_name_of(^^T); }
+
+template<reflected_record T>
+consteval std::string_view sql_name_of(const T&) { return sql_name_of<T>(); }
 
 // Relational view of a record. The raw record_descriptor still sees every field.
 /// Compile-time persisted member and constraint metadata. Transient members are excluded.

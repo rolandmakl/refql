@@ -172,14 +172,15 @@ void run(auto& db)
     for (auto& value : input)
         value.id += 500;
     input.back().id = input.front().id;
-    require(db.execute("SAVEPOINT bulk_error"));
+    auto point = require(tx.make_savepoint());
     CHECK(!prepared.execute(input));
-    require(db.execute("ROLLBACK TO bulk_error"));
+    require(point.rollback());
     CHECK(!refql::insert_many(db, input, refql::without_keys));
-    require(db.execute("ROLLBACK TO bulk_error"));
+    require(point.rollback());
     auto count_plan = require(refql::prepare_insert_many<item>(db, input.size(), without_keys | batch_size{64}));
     CHECK(!count_plan.execute(input));
-    require(db.execute("ROLLBACK TO bulk_error"));
+    require(point.rollback());
+    require(point.commit());
     CHECK(!require(refql::find<item>(db, input.front().id)));
     input.back().id = -1;
     check_keys(require(prepared.execute(input)));

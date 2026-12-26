@@ -70,6 +70,7 @@ consteval auto match_record()
 template<class T, class R>
 struct named_projection : record_projection<T, R>
 {
+    static constexpr auto output_names = entity_descriptor<R>::names;
     static constexpr std::span<const projection_term> fields()
     {
         static constexpr auto terms = *match_record<T, R>();
@@ -226,6 +227,7 @@ struct mapped_projection
 {
     using entity_type = T;
     using row_type = R;
+    static constexpr std::array output_names{sql_name_of(Bindings::member)...};
     static constexpr std::array terms{selection<Scope, typename Bindings::item>::term()...};
     static constexpr std::span<const projection_term> fields() { return terms; }
 

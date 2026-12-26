@@ -1,3 +1,8 @@
+add_executable(schema_names names.cpp)
+target_link_libraries(schema_names PRIVATE refql::refql)
+target_compile_options(schema_names PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME schema.names COMMAND schema_names)
+
 add_executable(schema_dispatch dispatch.cpp)
 target_link_libraries(schema_dispatch PRIVATE refql::refql)
 target_compile_options(schema_dispatch PRIVATE -Wall -Wextra -Wpedantic)
@@ -7,7 +12,7 @@ if(NOT REFQL_BUILD_SQLITE)
     return()
 endif()
 
-foreach(test IN ITEMS schema foreign_key validation maintenance)
+foreach(test IN ITEMS schema foreign_key validation maintenance relations)
     add_executable(sqlite_${test} ${test}.cpp)
     target_link_libraries(sqlite_${test} PRIVATE refql::sqlite_mapping)
     target_compile_options(sqlite_${test} PRIVATE -Wall -Wextra -Wpedantic)

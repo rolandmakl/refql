@@ -23,6 +23,7 @@ struct reference_metadata
     std::string_view column;
     referential_action on_delete;
     referential_action on_update;
+    bool logical = false;
 };
 
 struct column_metadata
@@ -35,6 +36,11 @@ struct column_metadata
     bool indexed;
     std::optional<reference_metadata> reference;
     bool integer = false; // Built-in integer member, excluding bool and custom codecs.
+
+    constexpr const reference_metadata* constraint() const noexcept
+    {
+        return reference && !reference->logical ? &*reference : nullptr;
+    }
 };
 
 enum class index_order { native, ascending, descending };

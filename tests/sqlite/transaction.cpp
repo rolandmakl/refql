@@ -91,7 +91,9 @@ int main()
     {
         auto tx = require(db.begin_transaction());
         require(db.execute("INSERT INTO t VALUES (2)"));
+        auto mark = require(tx.make_savepoint());
         CHECK(!db.execute("INSERT OR ROLLBACK INTO t VALUES (1)"));
+        CHECK(!mark.active() && !mark.commit() && !mark.rollback());
         CHECK(!tx.active() && !tx.commit());
     }
     CHECK(count() == 1);

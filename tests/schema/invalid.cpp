@@ -129,3 +129,17 @@ void invalid_indexes()
     (void)schema_sql<duplicate_index>();
     (void)schema_sql<misplaced_index>();
 }
+
+struct [[=refql::table{"base"}, =refql::sql_view{"v"}]] conflicting_relation { int id; };
+struct [[=refql::sql_view{"v"}]] constrained_view { [[=refql::primary_key{}]] int id; };
+struct duplicate_link {
+    [[=refql::references{^^parent::id}, =refql::foreign_key{^^parent::id}]] int parent_id;
+};
+
+void invalid_views()
+{
+    (void)refql::sql_name_of(^^parent::cache);
+    (void)refql::entity_descriptor<conflicting_relation>::columns;
+    (void)refql::entity_descriptor<constrained_view>::columns;
+    (void)refql::entity_descriptor<duplicate_link>::columns;
+}

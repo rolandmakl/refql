@@ -10,10 +10,18 @@
 #include <memory>
 #include <utility>
 
+#include "../sql/savepoints.hpp"
+
 namespace refql::sqlite::detail {
 
 struct connection_state
 {
+    sql::savepoints marks;
+    bool transaction_active() const noexcept;
+    bool savepoint_busy() const noexcept { return rowid_busy; }
+    result<void> savepoint_command(const std::string& sql);
+    bool cleanup_command(const std::string& sql) noexcept;
+
     REFQL_COPY_PROTECTOR(connection_state);
     REFQL_MOVE_PROTECTOR(connection_state);
     connection_state() = default;

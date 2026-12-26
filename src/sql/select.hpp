@@ -376,6 +376,31 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     }
 }
 
+inline result<void> create_view(auto& db, std::string_view schema, std::string_view name,
+                                std::span<const std::string_view> columns, select_description query,
+                                auto aggregate, auto ordering)
+{
+    // A stored definition has no parameter slots, including LIMIT/OFFSET.
+    if (auto status = validate(query, 0, -1, -1); !status)
+        return status;
+    if (columns.empty() || columns.size() != query.projection.size())
+        return std::unexpected(error{-1, -1, "view projection width mismatch", "create_view"});
+    auto text = select_buffer(query);
+    text.append("CREATE VIEW ").append(schema).identifier(name).append(" (");
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        if (i)
+            text.append(", ");
+        text.identifier(columns[i]);
+    }
+    text.append(") AS ");
+    std::size_t slot = 0;
+    append_select(text, query, schema, '?', slot, aggregate, ordering);
+    auto created = db.execute(std::move(text).finish());
+    if (!created)
+        return std::unexpected(std::move(created.error()));
+    return {};
+}
+
 } // namespace refql::sql
 
 #endif // REFQL_SQL_SELECT_H

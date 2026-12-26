@@ -14,7 +14,7 @@ target_include_directories(refql_postgres PUBLIC "$<BUILD_INTERFACE:${PROJECT_SO
 target_compile_options(refql_postgres PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(refql_postgres PRIVATE PostgreSQL::PostgreSQL)
 
-add_library(refql_postgres_mapping EXCLUDE_FROM_ALL schema.cpp validation.cpp)
+add_library(refql_postgres_mapping EXCLUDE_FROM_ALL schema.cpp validation.cpp inspection.cpp)
 target_compile_options(refql_postgres_mapping PRIVATE -Wall -Wextra -Wpedantic)
 add_library(refql::postgres_mapping ALIAS refql_postgres_mapping)
 target_link_libraries(refql_postgres_mapping PUBLIC refql::refql refql::postgres)

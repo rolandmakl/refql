@@ -288,28 +288,28 @@ auto prepare_mutation(DB& db, const Query& query)
 } // namespace detail
 
 /// Build a single-table UPDATE. Add assignments and either a predicate or all_rows().
-template<reflected_record T>
+template<table_entity T>
 [[nodiscard]] auto update()
 {
     return detail::mutation<T, crud_operation::update>({}, {});
 }
 
 /// Build a single-table DELETE. Add a predicate or explicitly request all_rows().
-template<reflected_record T>
+template<table_entity T>
 [[nodiscard]] auto erase()
 {
     return detail::mutation<T, crud_operation::erase>({}, {});
 }
 
 /// Build a mutable UPDATE with checked runtime column selection.
-template<reflected_record T>
+template<table_entity T>
 [[nodiscard]] auto dynamic_update()
 {
     return detail::dynamic_mutation<T, crud_operation::update>{};
 }
 
 /// Build a mutable DELETE with checked runtime predicates.
-template<reflected_record T>
+template<table_entity T>
 [[nodiscard]] auto dynamic_erase()
 {
     return detail::dynamic_mutation<T, crud_operation::erase>{};

@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include <refql/error.hpp>
+#include <refql/savepoint.hpp>
 #include <refql/detail/record_source.hpp>
 #include <refql/refql.hpp>
 
@@ -105,6 +106,9 @@ public:
     [[nodiscard]] result<void> bind(int slot, unsigned type, std::optional<std::string> bytes);
 };
 
+class transaction;
+using savepoint = basic_savepoint<detail::connection_state, transaction>;
+
 /// Transaction guard. Roll back an aborted transaction before attempting further work.
 class transaction
 {
@@ -119,6 +123,7 @@ public:
     transaction& operator=(transaction&&) = delete;
     ~transaction() noexcept;
 
+    [[nodiscard]] result<savepoint> make_savepoint();
     [[nodiscard]] bool active() const noexcept;
     [[nodiscard]] result<void> commit() { return finish(true); }
     [[nodiscard]] result<void> rollback() { return finish(false); }

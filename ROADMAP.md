@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M11d are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M12 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -253,6 +253,27 @@ applications build and run from source.
 **Acceptance for local packaging** — Move the installed prefix, then build
 and run independent consumers using only installed targets. Exercise common
 headers, each driver and reflected operations on enabled backends.
+
+## M12 — Common refql additions
+
+The [shared API](docs/RELATIONS.md) uses the existing ADL boundary for
+common free functions. Native resources remain in the C++23 drivers.
+Backend-specific extensions belong to separate milestones.
+
+| Increment | Status and deliverable |
+|---|---|
+| M12a | Complete. Move-only savepoints, nesting, repeatable rollback, explicit acceptance and scope cleanup. [Bulk recovery](tests/shared/bulk.hpp) and [busy streams](tests/postgres/streaming.cpp). |
+| M12b.1 | Complete. [Compile-time persisted names](tests/schema/names.cpp) for records, objects, reflected members and field tokens. |
+| M12b.2 | Complete. Read-only `sql_view` mappings and logical `references` for joins on tables and views. |
+| M12b.3 | Complete. Explicit `create_view` from parameter-free named projections. SQLite rejects definitions requiring direct-only aggregate checks. |
+| M12c.1 | Complete. List and test for tables and views. Inspect columns, primary keys, indexes and foreign keys by mapped type or runtime name. |
+| M12c.2 | Complete. Validate view kind and exposed columns. Support mixed schema reports with existing table validation. |
+
+The [shared integration suite](tests/shared/relations.hpp) exercises
+both engines, including a grouped employee count view, renamed and
+reordered projection targets, a join back to a table, prepared reads,
+borrowed results and externally created views. Applications continue
+to own creation timing and migrations.
 
 ## O1–O7 — Runtime optimization pass
 
@@ -593,6 +614,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11b — Documentation and examples | Complete ([API](docs/API.md), [examples](examples/README.md)) |
 | M11c — Packaging | Complete ([local packages](docs/PACKAGING.md), [MIT License](LICENSE)) |
 | M11d — Installed consumer verification | Complete ([test](tests/package/verify.cmake)) |
+| M12 — Common refql additions | Complete ([guide](docs/RELATIONS.md), [tests](tests/shared/relations.hpp)) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

@@ -7,6 +7,9 @@
 
 namespace refql::sqlite {
 
+[[nodiscard]] result<void> execute_create_view(connection&, std::string_view name,
+    std::span<const std::string_view> columns, select_description);
+
 struct rowid_result { std::int64_t value; };
 
 template<std::same_as<std::int64_t> T>

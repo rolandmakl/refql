@@ -93,12 +93,18 @@ constexpr table_definition describe_table(connection&, std::type_identity<T>)
     return detail::definition<T>();
 }
 
-template<mappable_record T>
+template<mappable_record T> requires table_entity<T>
 [[nodiscard]] std::vector<std::string> schema_sql()
 {
     return detail::schema_statements(detail::definition<T>());
 }
 
+[[nodiscard]] result<std::vector<std::string>> execute_list_relations(connection&, relation_kind);
+[[nodiscard]] result<std::optional<relation_kind>> execute_relation_kind(connection&, std::string_view);
+[[nodiscard]] result<std::vector<inspected_column>> execute_inspect_columns(connection&, std::string_view);
+[[nodiscard]] result<std::vector<inspected_index>> execute_inspect_indexes(connection&, std::string_view);
+[[nodiscard]] result<std::vector<inspected_foreign_key>> execute_inspect_foreign_keys(connection&, std::string_view);
+[[nodiscard]] result<schema_report> execute_validate_view(connection&, table_definition, validation_mode);
 [[nodiscard]] result<void> execute_create_table(connection&, table_definition);
 [[nodiscard]] result<schema_report> execute_validate_table(connection&, table_definition, validation_mode);
 

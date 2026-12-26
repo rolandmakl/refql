@@ -10,7 +10,7 @@ namespace refql::detail {
 struct infer_parent {};
 
 template<std::meta::info Member, class Role>
-    requires (annotation<foreign_key>(Member).has_value())
+    requires (link_of(Member).has_value())
 constexpr auto join_key(field_expression<Member, Role> key) { return key; }
 
 template<std::meta::info Member>

@@ -488,7 +488,9 @@ Separate schema generation from schema migration. Creating a table for a new dat
 
 - Generate explicit `CREATE TABLE` and index statements for the supported model.
 - Use [M4.2 validation](docs/VALIDATION.md) to compare the same metadata and codec types with SQLite's live schema. The compiled inspector in `refql::sqlite_mapping` decodes metadata rows through M3. It reports drift separately from database errors.
-- M9 adds `validate_schema<Ts...>` in [common headers](include/refql/schema.hpp). It calls `validate_table<T>` in request order through the existing ADL contract. It inspects only the requested tables and opens no transaction.
+- M9 adds `validate_schema<Ts...>` in [common headers](include/refql/schema.hpp). It inspects the requested mappings in order and opens no transaction. M12 extends this to mixed tables and views through `validate_table<T>` and `validate_view<T>`.
+- [M12](docs/RELATIONS.md) shares savepoint semantics between the C++23 drivers. Each move-only guard owns one mark and observes the connection through a weak pointer.
+- Common reflection resolves unquoted persisted identifiers. Named projections supply the columns of explicit CREATE VIEW operations. ADL selects the backend renderer and catalog queries. Logical references use the join planner without adding constraints to generated schemas.
 - M10 adds a [PostgreSQL inspector](src/postgres/validation.cpp) over `pg_catalog`. Its binary codecs require matching physical types even in compatible mode. Generated operations target the public schema.
 - The SQLite driver owns [transaction modes](docs/SQLITE.md#transactions) and an explicit [foreign-key scan](include/refql/sqlite/integrity.hpp) of stored rows. These C++23 operations work without mapped records. Scanning is independent of validating the schema and enabling enforcement.
 - Applications own version storage, migration steps, transaction boundaries and the decision to replace disposable data. The [maintenance example](docs/MAINTENANCE.md) uses stable table and column annotations across a C++ rename. No migration runner or history table belongs to the library.

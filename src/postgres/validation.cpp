@@ -1,5 +1,6 @@
 #include <refql/postgres/schema.hpp>
 #include "identifier.hpp"
+#include "inspect.hpp"
 #include "../sql/indexes.hpp"
 
 namespace refql::postgres {
@@ -33,30 +34,7 @@ struct reference
     bool enabled;
 };
 
-template<class T>
-result<std::vector<T>> inspect(connection& db, const parameter_list& params, std::string_view query)
-{
-    std::string sql = R"(WITH tab AS (
-        SELECT t.oid, t.relkind FROM pg_catalog.pg_class t
-        JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = 'public' AND t.relname::text = $1)
-    )";
-    sql += query;
-    auto rows = db.execute(sql, params);
-    if (!rows)
-        return std::unexpected(std::move(rows.error()));
-    refql::detail::record_decoder<T> decoder;
-    std::vector<T> values;
-    const int count = rows->row_count();
-    values.reserve(count);
-    for (int i = 0; i < count; ++i) {
-        auto value = decoder.decode(*rows->row(i));
-        if (!value)
-            return std::unexpected(std::move(value.error()));
-        values.push_back(std::move(*value));
-    }
-    return values;
-}
+using detail::inspect;
 
 std::string action(std::string_view code)
 {
@@ -135,7 +113,7 @@ void compare(schema_report& report, table_definition table, validation_mode mode
             check(plain ? issue::unexpected_index : issue::missing_index, col.indexed, plain);
 
         std::string expected;
-        if (auto& fk = col.reference)
+        if (auto* fk = col.constraint())
             expected = describe(fk->table, fk->column, detail::action_sql(fk->on_delete),
                                 detail::action_sql(fk->on_update));
         std::string actual;

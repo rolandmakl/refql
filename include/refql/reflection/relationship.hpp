@@ -34,11 +34,11 @@ consteval std::size_t column_index()
 // Keep the reflected endpoints available to the query layer. The entity
 // descriptor remains responsible for validating the foreign key and actions.
 template<std::meta::info Member>
-    requires detail::persisted_field<Member> && (detail::annotation<foreign_key>(Member).has_value())
+    requires detail::persisted_field<Member> && (detail::link_of(Member).has_value())
 struct relationship
 {
     static constexpr auto source_member = Member;
-    static constexpr auto target_member = detail::annotation<foreign_key>(Member)->target;
+    static constexpr auto target_member = detail::link_of(Member)->target;
     using source_type = detail::member_owner<source_member>;
     using target_type = detail::member_owner<target_member>;
 

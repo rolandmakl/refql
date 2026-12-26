@@ -14,7 +14,13 @@ int main()
 {
 #ifdef USE_SQLITE
     auto db = refql::sqlite::connection::open(":memory:");
-    return !db || !db->execute("CREATE TABLE example (id INTEGER)");
+    if (!db)
+        return 1;
+    auto tx = db->begin_transaction();
+    if (!tx)
+        return 1;
+    auto mark = tx->make_savepoint();
+    return !mark || !db->execute("CREATE TABLE example (id INTEGER)") || !mark->commit() || !tx->commit();
 #else
     return refql::postgres::client_version() < 170000;
 #endif

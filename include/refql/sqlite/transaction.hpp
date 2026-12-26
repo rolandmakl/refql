@@ -2,6 +2,7 @@
 #define REFQL_SQLITE_TRANSACTION_H
 
 #include <refql/error.hpp>
+#include <refql/savepoint.hpp>
 #include <refql/refql.hpp>
 
 #include <memory>
@@ -17,6 +18,9 @@ enum class transaction_mode
     exclusive,
 };
 
+class transaction;
+using savepoint = basic_savepoint<detail::connection_state, transaction>;
+
 /// An unfinished transaction attempts rollback on destruction. Explicit rollback reports failures.
 class transaction
 {
@@ -27,6 +31,7 @@ public:
     transaction& operator=(transaction&&) = delete;
     ~transaction() noexcept;
 
+    [[nodiscard]] result<savepoint> make_savepoint();
     [[nodiscard]] bool active() const noexcept;
     [[nodiscard]] result<void> commit();
     [[nodiscard]] result<void> rollback();
@@ -38,7 +43,7 @@ private:
 
     explicit transaction(std::shared_ptr<detail::connection_state>) noexcept;
 
-    result<void> finish(const char* operation);
+    result<void> finish(bool commit);
 };
 
 } // namespace refql::sqlite

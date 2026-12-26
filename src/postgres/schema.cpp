@@ -23,7 +23,7 @@ std::vector<std::string> detail::schema_statements(table_definition table)
             sql += " PRIMARY KEY";
         if (column.unique)
             sql += " UNIQUE";
-        if (const auto& fk = column.reference) {
+        if (const auto* fk = column.constraint()) {
             sql += " REFERENCES public." + quote_identifier(fk->table)
                 + "(" + quote_identifier(fk->column) + ") ON DELETE ";
             sql += action_sql(fk->on_delete);

@@ -11,6 +11,7 @@ blocking I/O.
 |---|---|
 | Connection | Move-only. Dependent resources retain connection state. Close reports active dependents. |
 | Transaction guard | Move-constructible. Commit or roll back explicitly. Destruction attempts rollback. |
+| [Savepoint](RELATIONS.md#savepoints) | Move-constructible. An unfinished mark rolls back on destruction. Ending the transaction invalidates its marks. |
 | SQLite statement | Owns a prepared statement. Reset before reuse, clear retained bindings when necessary. |
 | SQLite row view | Borrowed until the next step, reset, finalization or statement destruction. |
 | Raw record decoder | Copyable. Tracks one layout through a weak source reference. Each decoded record owns its values. |

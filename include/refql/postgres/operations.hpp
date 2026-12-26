@@ -7,6 +7,9 @@
 
 namespace refql::postgres {
 
+[[nodiscard]] result<void> execute_create_view(connection&, std::string_view name,
+    std::span<const std::string_view> columns, select_description);
+
 struct table_definition : table_metadata
 {
     std::span<const data_type> types;

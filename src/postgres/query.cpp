@@ -57,18 +57,28 @@ void append_ordered_guard(sql::builder& out, const select_description& query)
     out.append(ascending ? ") > (LEAST($1, $2), $3)" : ") < (GREATEST($1, $2), $3)");
 }
 
+void append_order(sql::builder& out, sort_term sort, const select_description& query)
+{
+    bool ascending = sort.direction == sort_direction::ascending;
+    out.append(ascending ? " ASC" : " DESC");
+    if (!non_null_column(query, sort))
+        out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
+}
+
 } // namespace
+
+result<void> execute_create_view(connection& db, std::string_view name,
+                                 std::span<const std::string_view> columns, select_description query)
+{
+    return sql::create_view(db, "public.", name, columns, query, detail::append_aggregate,
+                            [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); });
+}
 
 result<std::string> detail::select_statement(select_description query, parameter_list& params)
 {
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
         return std::unexpected(std::move(status.error()));
-    auto ordering = [&](sql::builder& out, sort_term sort) {
-        bool ascending = sort.direction == sort_direction::ascending;
-        out.append(ascending ? " ASC" : " DESC");
-        if (!non_null_column(query, sort))
-            out.append(ascending ? " NULLS FIRST" : " NULLS LAST");
-    };
+    auto ordering = [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); };
     if (auto boundary = sql::range_boundary(query.predicate)) {
         const auto plan = refql::detail::indexed_order(query.sources.front().table, query.ordering, false)
             ? sql::range_plan::limited_union : sql::range_plan::filter;

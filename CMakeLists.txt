@@ -25,7 +25,7 @@ target_compile_options(refql_reflection INTERFACE -freflection)
 
 if(REFQL_BUILD_SQLITE)
     add_subdirectory(src/sqlite)
-    add_library(refql_sqlite_mapping EXCLUDE_FROM_ALL src/sqlite/schema.cpp src/sqlite/validation.cpp)
+    add_library(refql_sqlite_mapping EXCLUDE_FROM_ALL src/sqlite/schema.cpp src/sqlite/validation.cpp src/sqlite/inspection.cpp)
     target_compile_options(refql_sqlite_mapping PRIVATE -Wall -Wextra -Wpedantic)
     add_library(refql::sqlite_mapping ALIAS refql_sqlite_mapping)
     target_link_libraries(refql_sqlite_mapping PUBLIC refql::reflection refql::sqlite)

@@ -16,7 +16,12 @@ All I/O is explicit and synchronous.
 | [`refql::record_decoder<T>`](MAPPING.md#reusing-a-raw-record-decoder) | `decoder.decode(row)` returns an owning record and reuses the layout within a raw result |
 | `refql::create_table<T>(db)` | Create the table and annotated indexes. The caller chooses transaction boundaries |
 | `refql::validate_table<T>(db, mode)` | Return a checked schema report. The default mode is exact |
-| `refql::validate_schema<A, B>(db, mode)` | Inspect only the listed tables and collect drift in order |
+| `refql::validate_schema<A, B>(db, mode)` | Inspect the listed tables and views and collect drift in order |
+| [`tx.make_savepoint()`](RELATIONS.md#savepoints) | Move-only guard with reusable rollback and explicit acceptance via commit |
+| [`refql::sql_name_of(^^T::member)`](RELATIONS.md#names-and-introspection) | Compile-time persisted identifier, also available for types, objects and typed fields |
+| [`refql::create_view(db, query)`](RELATIONS.md#sql-views) | Create an ordinary SQL view from a parameter-free named projection |
+| `refql::validate_view<T>(db, mode)` | Check the exposed columns of a mapped SQL view |
+| [Catalog inspection](RELATIONS.md#names-and-introspection) | List tables and views, test existence or inspect columns, primary keys, indexes and foreign keys |
 
 Use `[[=refql::table{"books"}]]` on a type and `[[=refql::column{"title"}]]`
 on a member to override names. Member policies include `primary_key`,

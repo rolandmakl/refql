@@ -6,6 +6,25 @@
 
 namespace refql {
 
+/// Explicit DDL from a named, parameter-free projection. Output names follow
+/// projection order, even when into<> assignments reorder the record members.
+template<class DB, class Query, class Projection>
+    requires view_entity<typename Projection::row_type> && requires { Projection::output_names; }
+[[nodiscard]] result<void> create_view(DB& db, const projected_query<Query, Projection>& definition)
+{
+    using view = typename Projection::row_type;
+    auto target = describe_table(db, std::type_identity<view>{});
+    auto sources = Query::scope_type::describe_sources(db);
+    return detail::with_description(definition.base, definition.projection, sources,
+        [&](select_description query) -> result<void> {
+            auto bound = [](auto node) { return node.operand_count != 0; };
+            if (query.has_limit || query.has_offset || std::ranges::any_of(query.predicate, bound)
+                || std::ranges::any_of(query.having, bound))
+                return std::unexpected(error{-1, -1, "bound parameters are unsupported in view definitions", "create_view"});
+            return execute_create_view(db, target.name, Projection::output_names, query);
+        });
+}
+
 /// Run a SELECT synchronously and return a vector of owning results. Decoding failures discard partial output.
 template<class DB, detail::entity_query Query>
 [[nodiscard]] auto execute(DB& db, const Query& query)

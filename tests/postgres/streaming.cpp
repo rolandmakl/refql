@@ -14,6 +14,15 @@ int main()
     {
         auto tx = require(db.begin_transaction());
         contract::streaming(db);
+        auto active_rows = [&] {
+            auto mark = require(tx.make_savepoint());
+            require(db.execute(R"(DELETE FROM "M10 player" WHERE id = 4)"));
+            auto rows = require(refql::stream(db, base));
+            CHECK(!mark.rollback() && !mark.commit() && !tx.make_savepoint());
+            return rows; // Mark cleanup must wait until the cursor drains.
+        }();
+        require(active_rows.close());
+        CHECK(require(refql::execute(db, base)).size() == 4);
         {
             auto prepared = require(db.prepare("SELECT 1"));
             auto rows = require(refql::stream(db, base));

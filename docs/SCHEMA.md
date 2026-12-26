@@ -59,6 +59,8 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | Annotation | Meaning |
 |---|---|
 | `table{"users"}` | Override the unqualified C++ type name. Anonymous types need an explicit table name for DDL. |
+| [`sql_view{"summary"}`](RELATIONS.md#sql-views) | Map an ordinary view for read queries. |
+| `references{^^user::id}` | Declare a logical join without a database constraint. |
 | `column{"display_name"}` | Override the member name for DDL and result matching. |
 | `primary_key{}` | One optional key declaration per table. Its value must be supplied and non-NULL. |
 | `primary_key{.generated = true}` | M5 opt-in for a generated `std::int64_t` key. |

@@ -1432,3 +1432,26 @@ in open-source and proprietary applications with a short notice requirement.
 The repository file is the source for CPack and all installed packages,
 including the common headers. The relocation test verifies that the installed
 copy matches it byte for byte.
+
+## D077 — Scoped savepoints
+
+M12a gives both C++23 transaction guards a common savepoint interface.
+A caller can rewind repeatedly during batch recovery, then accept the
+inner work explicitly. Only the outer commit persists it. Unfinished
+guards discard changes because an early error return can leave a scope
+without throwing. Invalidation follows transaction nesting. Deferred
+cleanup respects a reserved session and outstanding marks block commit.
+
+## D078 — SQL views, logical references and introspection
+
+M12b and M12c extend M9. A read-only mapping describes an existing view
+independently of its source SQL. An optional application-issued creation
+operation uses a named projection and the existing SELECT renderer.
+Keep parameters on reads and preserve SQLite's direct-only aggregate
+checks by rejecting incompatible definitions. Logical references enable
+typed joins without suggesting a database-enforced constraint.
+
+Use the same compile-time naming rules for table, view and member
+inspection. Runtime names are bound values. Return owning catalog data
+and leave unavailable properties unknown. Validation checks exposed
+shape and leaves data checks to the codecs. See the [contract](RELATIONS.md).

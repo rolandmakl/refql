@@ -2,7 +2,8 @@
 
 `inner_join` and `left_join` add one [source](SOURCES.md) at a time.
 Pass the new source first and the referencing column second. The column's
-[foreign-key annotation](SCHEMA.md#foreign-keys) supplies the target.
+[foreign-key annotation](SCHEMA.md#foreign-keys) or
+[logical reference](RELATIONS.md#sql-views) supplies the target.
 Source order determines which rows a left join preserves.
 
 ## Example

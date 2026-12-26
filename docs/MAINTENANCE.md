@@ -23,8 +23,10 @@ for (const auto& table : report->tables)
 ```
 
 Pass one or more reflected records. The compiler expands the type list
-into calls to [validate_table](VALIDATION.md). At runtime the backend
-inspects each requested table in order, including any repeated requests.
+into calls to [validate_table](VALIDATION.md) or [validate_view](RELATIONS.md#sql-views).
+At runtime the backend inspects each requested mapping in order, including
+any repeated requests. For discovery by name, see
+[catalog inspection](RELATIONS.md#names-and-introspection).
 The default mode is `refql::validation_mode::exact`. Pass
 `refql::validation_mode::compatible` as the second argument to apply
 the same relaxed rules to every table.

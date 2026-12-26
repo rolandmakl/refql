@@ -2,7 +2,7 @@
 
 A source identifies one occurrence of an entity in a query. Give it a role
 type when two occurrences need distinct identities. A relationship describes
-an existing foreign key. Neither operation performs I/O or follows the
+a foreign key or a [logical reference](RELATIONS.md#sql-views). Neither operation performs I/O or follows the
 relationship. Use an [explicit join](JOINS.md) to read related rows.
 
 ## Example
@@ -75,7 +75,7 @@ to collect the same rows eagerly.
 
 Include `<refql/reflection/relationship.hpp>` for standalone access.
 `relationship<^^T::member>` requires a persisted member with a
-[foreign key](SCHEMA.md#foreign-keys). It exposes the following information.
+[foreign key](SCHEMA.md#foreign-keys) or a logical `references` annotation. It exposes the following information.
 
 | Property | Meaning |
 |---|---|
