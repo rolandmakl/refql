@@ -1,3 +1,4 @@
+#include <refql/refql.hpp>
 #include <refql/sqlite/statement.hpp>
 #include "select.hpp"
 #include "state.hpp"
@@ -13,9 +14,9 @@ sqlite3_stmt* statement::handle() const noexcept
 
 result<void> statement::check_binding(int index) const
 {
-    if (!state_ || state_->status != detail::phase::ready)
+    if (!state_ || state_->status != detail::phase::ready) REFQL_UNLIKELY
         return detail::failure(SQLITE_MISUSE, "bind", "statement is not ready");
-    if (index < 1 || index > sqlite3_bind_parameter_count(state_->stmt))
+    if (index < 1 || index > sqlite3_bind_parameter_count(state_->stmt)) REFQL_UNLIKELY
         return detail::failure(SQLITE_RANGE, "bind", "parameter index out of range");
     return {};
 }
@@ -27,14 +28,14 @@ result<void> statement::integer_overflow()
 
 result<void> statement::bind(int index, std::nullptr_t)
 {
-    if (auto ok = check_binding(index); !ok)
+    if (auto ok = check_binding(index); !ok) REFQL_UNLIKELY
         return ok;
     return detail::check(state_->connection->db, sqlite3_bind_null(state_->stmt, index), "bind");
 }
 
 result<void> statement::bind(int index, std::int64_t value)
 {
-    if (auto ok = check_binding(index); !ok)
+    if (auto ok = check_binding(index); !ok) REFQL_UNLIKELY
         return ok;
     int rc = sqlite3_bind_int64(state_->stmt, index, value);
     return detail::check(state_->connection->db, rc, "bind");
@@ -42,9 +43,9 @@ result<void> statement::bind(int index, std::int64_t value)
 
 result<void> statement::bind(int index, double value)
 {
-    if (auto ok = check_binding(index); !ok)
+    if (auto ok = check_binding(index); !ok) REFQL_UNLIKELY
         return ok;
-    if (!std::isfinite(value))
+    if (!std::isfinite(value)) REFQL_UNLIKELY
         return detail::failure(SQLITE_MISMATCH, "bind", "expected a finite REAL");
     int rc = sqlite3_bind_double(state_->stmt, index, value);
     return detail::check(state_->connection->db, rc, "bind");
@@ -52,14 +53,14 @@ result<void> statement::bind(int index, double value)
 
 result<void> statement::bind(int index, const char* value)
 {
-    if (!value)
+    if (!value) REFQL_UNLIKELY
         return detail::failure(SQLITE_MISUSE, "bind", "use nullptr to bind SQL NULL");
     return bind(index, std::string_view(value));
 }
 
 result<void> statement::bind(int index, std::string_view value)
 {
-    if (auto ok = check_binding(index); !ok)
+    if (auto ok = check_binding(index); !ok) REFQL_UNLIKELY
         return ok;
     // A null pointer would bind SQL NULL even for a zero-length value.
     const int rc = sqlite3_bind_text64(state_->stmt, index, value.empty() ? "" : value.data(),
@@ -69,7 +70,7 @@ result<void> statement::bind(int index, std::string_view value)
 
 result<void> statement::bind(int index, std::span<const std::byte> value)
 {
-    if (auto ok = check_binding(index); !ok)
+    if (auto ok = check_binding(index); !ok) REFQL_UNLIKELY
         return ok;
     const int rc = value.empty() ? sqlite3_bind_zeroblob(state_->stmt, index, 0)
                                  : sqlite3_bind_blob64(state_->stmt, index, value.data(),
@@ -125,7 +126,7 @@ result<void> detail::statement_reader::read_all(statement& stmt, operation_callb
         auto next = advance(stmt.state_.get());
         if (next.code == SQLITE_DONE)
             return {};
-        if (next.code != SQLITE_ROW) [[unlikely]]
+        if (next.code != SQLITE_ROW) REFQL_UNLIKELY
             return next.failure(stmt.state_.get());
         const row_view row(stmt.state_);
         if (auto decoded = read(row); !decoded)

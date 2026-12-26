@@ -1347,3 +1347,21 @@ each target with its own values. Both predicates share key parameters.
 ADL selects the direct or prepared path after common sizing. Key checks,
 affected counts and caller transaction boundaries stay the same. Erases
 already restrict the target keys directly and retain their existing SQL.
+
+## D071 — Branch hints on decoding and binding failures
+
+Accepted for C12. Use `REFQL_UNLIKELY` on failed field reads and error
+propagation in the shared decoder and PostgreSQL codecs. Keep the existing
+SQLite extraction and stepping hints behind the same macro. NULL frequency
+depends on the data, so optional NULL checks retain ordinary control flow.
+All checks and diagnostics remain in place.
+
+C12c and C12d apply the same hint to parameter validation failures.
+SQLite checks statement readiness, parameter indices and invalid values.
+PostgreSQL checks slot order, type and payload length. Binding SQL NULL
+or an empty value remains an ordinary operation on both backends.
+
+[`refql.hpp`](../include/refql/refql.hpp) checks each C++20 statement
+attribute independently on GCC and Clang. Unsupported hints expand to
+nothing. The [timings](BRANCH_HINTS.md) depend on query shape and compiler
+code generation. Measure additional sites before extending the hints.

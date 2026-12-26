@@ -7,6 +7,7 @@
 
 #include <refql/error.hpp>
 #include <refql/reflection/entity.hpp>
+#include <refql/refql.hpp>
 
 namespace refql::detail {
 
@@ -78,15 +79,15 @@ template<class T>
     std::size_t field = 0;
     result<void> status;
     visit_columns(object, [&]<class Member>(std::string_view name, Member& value) {
-        if (!status)
+        if (!status) REFQL_UNLIKELY
             return;
         auto decoded = read_value<Member>(row, (*columns)[field++]);
-        if (!decoded)
+        if (!decoded) REFQL_UNLIKELY
             status = field_error(name, std::move(decoded.error()));
         else
             value = std::move(*decoded);
     });
-    if (!status)
+    if (!status) REFQL_UNLIKELY
         return std::unexpected(std::move(status.error()));
     return object;
 }

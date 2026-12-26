@@ -55,6 +55,11 @@ Run `./dev postgres benchmark-change` for the [B13 comparison](KEY_PREFILTER.md)
 of ordinary updates, prefiltered updates and erases. It records generic
 plans and 90 timing cases across five table sizes on a disposable server.
 
+The [C12 branch hint comparison](BRANCH_HINTS.md) measures shared and
+PostgreSQL decoding hints independently and together. A separate
+[binding comparison](BRANCH_HINTS.md#parameter-binding) covers parameter
+binding, point lookups and bulk inserts on both backends.
+
 Run `./dev postgres benchmark-stream` for the separate
 [P7 and P7f comparison](CHUNKED_STREAMING.md) of wall time, process CPU time,
 first-row delay and peak client memory for owning and borrowed streams.

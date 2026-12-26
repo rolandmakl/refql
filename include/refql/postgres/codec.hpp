@@ -12,6 +12,7 @@
 #include <refql/detail/integer.hpp>
 #include <refql/detail/optional.hpp>
 #include <refql/postgres/connection.hpp>
+#include <refql/refql.hpp>
 
 namespace refql::postgres {
 
@@ -217,7 +218,7 @@ template<bindable T>
     constexpr auto type = std::to_underlying(codec<value>::type);
     if constexpr (refql::detail::is_optional<T>) {
         auto bytes = row.nullable_value(index, type);
-        if (!bytes)
+        if (!bytes) REFQL_UNLIKELY
             return std::unexpected(std::move(bytes.error()));
         if (!*bytes)
             return std::nullopt;
@@ -226,7 +227,7 @@ template<bindable T>
         });
     } else {
         auto bytes = row.value(index, type);
-        if (!bytes)
+        if (!bytes) REFQL_UNLIKELY
             return std::unexpected(std::move(bytes.error()));
         return codec<value>::decode(*bytes);
     }

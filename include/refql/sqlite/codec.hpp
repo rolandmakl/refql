@@ -2,6 +2,7 @@
 
 #include <refql/detail/integer.hpp>
 #include <refql/detail/optional.hpp>
+#include <refql/refql.hpp>
 #include <refql/sqlite/statement.hpp>
 
 #include <chrono>
@@ -88,7 +89,7 @@ private:
             if (status == extract_status::null)
                 return std::nullopt;
         }
-        if (status != extract_status::ok) [[unlikely]]
+        if (status != extract_status::ok) REFQL_UNLIKELY
             return extraction_error(status);
         if constexpr (refql::detail::is_optional<Output>)
             return codec<T>::decode(value).transform([](T&& decoded) {

@@ -1,5 +1,22 @@
 #pragma once
 
+// Statement attributes, used after the condition: if (failed) REFQL_UNLIKELY ...
+#if (defined(__GNUC__) || defined(__clang__)) && __cplusplus >= 202002L && defined(__has_cpp_attribute)
+#  if __has_cpp_attribute(likely)
+#    define REFQL_LIKELY [[likely]]
+#  endif
+#  if __has_cpp_attribute(unlikely)
+#    define REFQL_UNLIKELY [[unlikely]]
+#  endif
+#endif
+
+#ifndef REFQL_LIKELY
+#  define REFQL_LIKELY
+#endif
+#ifndef REFQL_UNLIKELY
+#  define REFQL_UNLIKELY
+#endif
+
 #define REFQL_COPY_PROTECTOR(Type)          \
     Type(const Type&) = delete;             \
     Type& operator=(const Type&) = delete

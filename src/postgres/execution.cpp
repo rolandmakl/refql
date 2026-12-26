@@ -1,14 +1,16 @@
 #include "state.hpp"
 
+#include <refql/refql.hpp>
+
 #include <limits>
 
 namespace refql::postgres {
 
 result<void> parameter_list::bind(int slot, unsigned type, std::optional<std::string> bytes)
 {
-    if (slot != static_cast<int>(size()) + 1 || slot > 65535 || !type)
+    if (slot != static_cast<int>(size()) + 1 || slot > 65535 || !type) REFQL_UNLIKELY
         return detail::failure("bind", "invalid parameter slot or type");
-    if (bytes && bytes->size() > std::numeric_limits<int>::max())
+    if (bytes && bytes->size() > std::numeric_limits<int>::max()) REFQL_UNLIKELY
         return detail::failure("bind", "parameter exceeds libpq length limit");
     values_.push_back({type, std::move(bytes)});
     return {};
