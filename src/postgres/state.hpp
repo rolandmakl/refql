@@ -53,6 +53,11 @@ struct connection_state
 
     std::unique_ptr<PGconn, decltype(&PQfinish)> db{nullptr, PQfinish};
 
+    std::string schema = "public";
+    std::string prefix = "public.";
+    result<void> configure_schema(std::string_view name);
+
+    bool notice_registered = false;
     bool busy = false;
     bool guard = false;
     bool pending_rollback = false;
@@ -62,6 +67,12 @@ struct connection_state
 
     PGresult* finish_busy(PGresult* error = nullptr) noexcept;
     result<result_buffer> receive(PGresult* raw, const char* operation);
+};
+
+struct session
+{
+    static const auto& state(const connection& db) { return db.state_; }
+    static bool available(const connection& db) { return db.handle() && !db.state_->busy; }
 };
 
 } // namespace refql::postgres::detail

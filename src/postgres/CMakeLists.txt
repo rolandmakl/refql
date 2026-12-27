@@ -1,5 +1,14 @@
 add_library(refql_postgres
         driver.cpp
+        types.cpp
+        objects.cpp
+        locks.cpp
+        large_object.cpp
+        settings.cpp
+        diagnostics.cpp
+        cancellation.cpp
+        notifications.cpp
+        explain.cpp
         execution.cpp
         pipeline.cpp
         copy.cpp

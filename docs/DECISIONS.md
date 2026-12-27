@@ -1120,7 +1120,7 @@ iteration retain their optional row result. See the [S4 measurements](SQLITE_MAT
 | Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
-| Backend portability | D037 covers PostgreSQL 17. Revisit other schemas and driver versions when needed. |
+| Backend portability | D037 covers PostgreSQL 17. D087 adds connection-scoped schemas. |
 | Distribution | D074 covers local packaging. Release distribution and public API stability policy remain open. |
 
 ## Alternatives not to pursue by default
@@ -1536,3 +1536,74 @@ loading is an explicit trusted-code operation. Enable just the C API for
 the call and restore its previous setting. The reflected overloads reuse
 the existing field metadata and SELECT binding order. New driver code
 uses C++20 facilities alongside the project's existing result type.
+
+## D085 — Native PostgreSQL controls and diagnostics
+
+Keep the existing connection-string overload and unqualified BEGIN.
+Structured options use separate libpq keyword values. Transaction keywords
+come from checked enums, and session settings use bound arguments. Reuse
+the normal read description and binding order for EXPLAIN. Give ANALYZE
+its own entry point because it executes the command.
+
+Copy PostgreSQL diagnostics before clearing the result. A trailing
+`std::any` on `refql::error` lets the driver attach typed data to errors
+from both common and native calls. This preserves value semantics and
+keeps libpq out of common headers. The layout change requires a rebuild.
+Notice subscriptions keep a stable callback address across moves and
+contain exceptions at the C boundary.
+
+## D086 — PostgreSQL cancellation and notification ownership
+
+Keep normal execution synchronous. Only explicit cancellation creates
+a second libpq handle. The stop callback runs on the requesting thread
+and finishes before the execution wrapper returns. A late cancellation
+can race with successful completion, so the server result is authoritative.
+
+Reserve an idle connection for one LISTEN subscription and reject existing
+subscriptions before claiming it. This keeps transaction boundaries and
+notification consumption unambiguous. Use libpq for readiness waits and
+close the session if cleanup cannot confirm UNLISTEN. See the
+[native guide](POSTGRES_NATIVE.md) for lifetimes and error handling.
+
+## D087 — PostgreSQL native values and qualified names
+
+M16h–M16j extend D037. Keep the existing type mappings, including whole
+seconds for `sys_seconds`. Explicit PostgreSQL types carry extra precision,
+separate local and UTC timestamps, and preserve decimal scale and interval
+components. Binary OIDs drive binding, decoding, DDL and validation.
+Array shape and element OID are checked before allocating decoded elements.
+
+Choose one mapping schema when opening a connection, defaulting to
+`public`. Cache a quoted prefix for generated SQL and bind the unquoted name
+during inspection. This keeps prepared plans and schema checks consistent
+without session-wide changes to name resolution. Dots remain literal
+identifier characters. Native operations can name a different schema
+explicitly. Routine arguments still travel through binary parameters.
+
+## D088 — PostgreSQL resources and protocol ownership
+
+M16k–M16m and M16q reuse the driver's exclusive session reservation.
+COPY input requires a caller-owned transaction. Failed producers abort
+input and early consumer exits drain output before the connection is
+reused. The existing typed binary insert path retains its OID checks.
+Raw COPY is an explicit wire-format interface.
+
+Large objects reserve the transaction until their descriptor closes.
+Persistent objects require a separate unlink operation. Advisory locks
+default to transaction scope. Session locks use explicit matching unlocks
+because they can outlive transactions and accumulate multiple acquisitions.
+
+The general pipeline shares the ordered insert transport and sync
+boundaries. It accepts a bounded window of parameterized commands and
+buffers the final results in input order. Restrict command forms so a
+COPY exchange or transaction command cannot interrupt protocol ownership.
+A failed command stops later windows and leaves recovery to the caller.
+
+## D089 — PostgreSQL materialized views and administration
+
+M16n–M16p treat materialized views as read-only reflected views. Native
+inspection reports population and index status. Definitions reuse the
+existing read renderer and reject bound values because the definition
+persists. Refresh, table maintenance and extension changes are explicit.
+The driver never schedules maintenance, installs extensions during open,
+commits a transaction to allow VACUUM, or adds CASCADE to a drop command.

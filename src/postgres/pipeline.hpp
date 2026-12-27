@@ -1,5 +1,5 @@
-#ifndef REFQL_POSTGRES_PIPELINE_H
-#define REFQL_POSTGRES_PIPELINE_H
+#ifndef REFQL_POSTGRES_DETAIL_PIPELINE_H
+#define REFQL_POSTGRES_DETAIL_PIPELINE_H
 
 #include <refql/postgres/operations.hpp>
 
@@ -14,4 +14,4 @@ public:
 
 } // namespace refql::postgres::detail
 
-#endif // REFQL_POSTGRES_PIPELINE_H
+#endif // REFQL_POSTGRES_DETAIL_PIPELINE_H

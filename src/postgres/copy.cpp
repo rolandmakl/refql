@@ -1,4 +1,5 @@
 #include <refql/postgres/operations.hpp>
+#include <refql/postgres/copy.hpp>
 #include "identifier.hpp"
 #include "state.hpp"
 
@@ -45,15 +46,22 @@ result<void> check_target(PGconn* db, const std::string& target, const auto& col
 class copy_session
 {
     detail::connection_state& state_;
+    const char* operation_;
     bool sending_ = false;
+    bool receiving_ = false;
     bool released_ = false;
 
     native_result end(const char* reason) noexcept
     {
         auto db = state_.db.get();
-        sending_ = false;
         native_result result(nullptr, PQclear);
-        if (PQputCopyEnd(db, reason) != 1) {
+        if (receiving_) {
+            char* bytes = nullptr;
+            while (PQgetCopyData(db, &bytes, 0) > 0)
+                PQfreemem(bytes);
+            receiving_ = false;
+        }
+        if (std::exchange(sending_, false) && PQputCopyEnd(db, reason) != 1) {
             state_.db.reset();
             return result;
         }
@@ -78,28 +86,54 @@ class copy_session
     }
 
 public:
-    explicit copy_session(detail::connection_state& state) : state_(state) { state.busy = true; }
+    explicit copy_session(detail::connection_state& state, const char* op = operation)
+        : state_(state), operation_(op) { state.busy = true; }
     REFQL_COPY_PROTECTOR(copy_session);
     REFQL_MOVE_PROTECTOR(copy_session);
 
     ~copy_session() noexcept
     {
-        if (sending_)
+        if (sending_ || receiving_)
             end("refql aborted COPY");
         if (!released_)
             release();
     }
 
-    result<void> start(const std::string& sql, std::size_t count)
+    result<void> start(const std::string& sql, std::size_t count, bool input = true)
     {
         auto db = state_.db.get();
         native_result ready(PQexecParams(db, sql.c_str(), 0, nullptr, nullptr, nullptr, nullptr, 0), PQclear);
-        if (!ready || PQresultStatus(ready.get()) != PGRES_COPY_IN)
-            return detail::native_error(db, ready.get(), operation);
-        sending_ = true;
-        if (!PQbinaryTuples(ready.get()) || PQnfields(ready.get()) != static_cast<int>(count))
-            return detail::failure(operation, "unexpected COPY format");
+        if (!ready || PQresultStatus(ready.get()) != (input ? PGRES_COPY_IN : PGRES_COPY_OUT))
+            return detail::native_error(db, ready.get(), operation_);
+        sending_ = input;
+        receiving_ = !input;
+        if (count && (!PQbinaryTuples(ready.get()) || PQnfields(ready.get()) != static_cast<int>(count)))
+            return detail::failure(operation_, "unexpected COPY format");
         return {};
+    }
+
+    result<void> deliver(const copy_sink& sink)
+    {
+        auto db = state_.db.get();
+        for (;;) {
+            char* bytes = nullptr;
+            int n = PQgetCopyData(db, &bytes, 0);
+            if (n < 0) {
+                receiving_ = false;
+                if (n == -1)
+                    return {};
+                // Read the command result for the server SQLSTATE, if present.
+                auto status = complete();
+                if (!status)
+                    return std::unexpected(status.error());
+                return detail::failure(operation_, "COPY output failed");
+            }
+            std::unique_ptr<char, decltype(&PQfreemem)> data(bytes, PQfreemem);
+            if (auto status = sink({bytes, static_cast<std::size_t>(n)}); !status)
+                return status;
+            if (state_.pending_rollback)
+                return detail::failure(operation_, "transaction guard released during COPY");
+        }
     }
 
     result<std::int64_t> complete()
@@ -107,12 +141,15 @@ public:
         auto final = end(nullptr);
         auto cleanup = release();
         if (final && PQresultStatus(final.get()) != PGRES_COMMAND_OK)
-            return detail::native_error(nullptr, final.get(), operation);
+            return detail::native_error(nullptr, final.get(), operation_);
         if (!final || !state_.db)
-            return detail::failure(operation, "failed to finish COPY");
+            return detail::failure(operation_, "failed to finish COPY");
         if (cleanup)
             return detail::native_error(nullptr, cleanup.get(), "COPY cleanup");
-        return state_.receive(final.release(), operation).and_then(&result_buffer::affected_rows);
+        auto command = state_.receive(final.release(), operation_);
+        if (!command)
+            return std::unexpected(command.error());
+        return command->affected_rows();
     }
 };
 
@@ -161,10 +198,92 @@ public:
     }
 };
 
+result<std::string> copy_command(connection& db, const object_name& obj, const copy_options& options, bool input)
+{
+    if (!detail::session::available(db) || PQisnonblocking(db.handle())
+        || PQpipelineStatus(db.handle()) != PQ_PIPELINE_OFF)
+        return detail::failure("copy", "expected an available blocking connection");
+    if (input && db.transaction_status() != transaction_state::in_transaction)
+        return detail::failure("copy_from", "COPY input requires an active transaction");
+    auto name = qualified_name(db, obj);
+    if (!name)
+        return std::unexpected(name.error());
+    std::string sql = "COPY " + *name;
+    bool first = true;
+    for (const auto& column : options.columns) {
+        if (!detail::valid_identifier(column))
+            return detail::failure("copy", "invalid column");
+        sql += first ? " (" : ", ";
+        sql += detail::quote_identifier(column);
+        first = false;
+    }
+    if (!first)
+        sql += ")";
+    sql += input ? " FROM STDIN (FORMAT " : " TO STDOUT (FORMAT ";
+    switch (options.format) {
+    case copy_format::csv: sql += "csv"; break;
+    case copy_format::text: sql += "text"; break;
+    case copy_format::binary:
+        if (options.header)
+            return detail::failure("copy", "binary format cannot have a header row");
+        sql += "binary";
+        break;
+    default: return detail::failure("copy", "unknown format");
+    }
+    sql += options.header ? ", HEADER)" : ")";
+    return sql;
+}
+
 } // namespace
 
+result<std::int64_t> copy_from(connection& db, const object_name& obj, const copy_source& source, copy_options options)
+{
+    if (!source)
+        return detail::failure("copy_from", "missing source");
+    auto sql = copy_command(db, obj, options, true);
+    if (!sql)
+        return std::unexpected(sql.error());
+    auto state = detail::session::state(db);
+    copy_session session(*state, "copy_from");
+    if (auto started = session.start(*sql, 0); !started)
+        return std::unexpected(started.error());
+    for (;;) {
+        auto chunk = source();
+        if (!chunk)
+            return std::unexpected(chunk.error());
+        if (state->pending_rollback)
+            return detail::failure("copy_from", "transaction guard released during COPY");
+        if (!*chunk)
+            break;
+        std::string_view bytes = **chunk;
+        while (!bytes.empty()) {
+            auto n = std::min<std::size_t>(bytes.size(), 65536);
+            if (PQputCopyData(state->db.get(), bytes.data(), static_cast<int>(n)) != 1)
+                return detail::native_error(state->db.get(), nullptr, "copy_from");
+            bytes.remove_prefix(n);
+        }
+    }
+    return session.complete();
+}
+
+result<std::int64_t> copy_to(connection& db, const object_name& obj, const copy_sink& sink, copy_options options)
+{
+    if (!sink)
+        return detail::failure("copy_to", "missing sink");
+    auto sql = copy_command(db, obj, options, false);
+    if (!sql)
+        return std::unexpected(sql.error());
+    auto state = detail::session::state(db);
+    copy_session session(*state, "copy_to");
+    if (auto started = session.start(*sql, 0, false); !started)
+        return std::unexpected(started.error());
+    if (auto status = session.deliver(sink); !status)
+        return std::unexpected(status.error());
+    return session.complete();
+}
+
 copy_insert::copy_insert(connection& db, table_definition table)
-    : state_(db.state_), target_(detail::target(table)), sql_("COPY " + target_ + " (")
+    : state_(db.state_), target_(detail::target(table, db.schema_prefix())), sql_("COPY " + target_ + " (")
 {
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
         const auto& column = table.columns[i];

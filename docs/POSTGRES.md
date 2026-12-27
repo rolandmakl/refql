@@ -1,4 +1,8 @@
-# PostgreSQL backend (M10)
+# PostgreSQL backend
+
+See the [native PostgreSQL guide](POSTGRES_NATIVE.md) for session options,
+diagnostics, cancellation, notifications, query plans, native codecs,
+qualified names, routines, data transfer and maintenance.
 
 The optional backend targets PostgreSQL **17**, tested with server and libpq
 **17.12**. The test image pins that server patch by digest in [dev](../dev).
@@ -33,7 +37,8 @@ Run the commands above in the project terminal for disposable integration
 tests. For a direct CTest or IDE run, set `REFQL_TEST_POSTGRES` in the test
 environment to a libpq connection string for an **empty, disposable**
 PostgreSQL 17 database reachable from the test process. The test role needs
-permission to create temporary tables and objects in `public`. Keep credentials
+permission to create temporary tables, schemas and objects in `public`.
+The extension test exercises hstore if available and uninstalled. Keep credentials
 outside the checkout. Without that variable the PostgreSQL tests report
 a skip (exit 77). The library itself never reads this test variable.
 
@@ -49,8 +54,10 @@ ctest --test-dir build/pg --output-on-failure
 Both flags are independent. `./dev test` runs the common tests without
 either backend. `./dev postgres test` adds PostgreSQL only. Link `refql::postgres` for the C++23
 driver or `refql::postgres_mapping` for the C++26 reflected API. The latter
-links the driver, schema implementation and common headers. Rebuild consumers
-after upgrading because `refql::error` gained a trailing `std::string sqlstate`.
+links the driver, schema implementation and common headers. Rebuild both
+drivers and their consumers after upgrading. M16d adds a trailing
+`std::any details` after `refql::error::sqlstate`. M16i also extends
+`postgres::open_options` with a schema name. Both change binary layout.
 
 ## Using the same entities and operations
 
@@ -142,17 +149,21 @@ object with both connection types in one process.
 The [codecs](../include/refql/postgres/codec.hpp) check binary type OIDs,
 lengths, integer ranges and precision. Even NULL must have the expected
 type. Cast raw SQL results explicitly when necessary. Timestamp encoding
-uses microseconds relative to 2000-01-01 UTC. Fractional seconds and
-infinities fail decoding. A [custom codec](../tests/postgres/custom.cpp)
+uses microseconds relative to 2000-01-01 UTC. The whole-second codec rejects fractional
+seconds and infinities. See [native values](POSTGRES_NATIVE.md#native-values)
+for microsecond timestamps, exact decimals, UUIDs, JSON and arrays. A [custom codec](../tests/postgres/custom.cpp)
 can reuse a supported physical type. Use a matching encode/decode contract
 and validate application-specific values there.
 
 ## Schema and CRUD
 
-Generated operations qualify tables in `public` and quote identifiers.
+Generated operations qualify tables in the connection schema (default
+`public`) and quote identifiers.
 Identifiers are case-sensitive and limited to 63 bytes. A dot in an
-annotation is part of the name. Use native SQL for other schemas.
-`postgres::schema_sql<T>()` previews table and index statements.
+annotation is part of the name. Pass a schema separately to
+`connection::open(conninfo, schema)` or set `open_options::schema`.
+`postgres::schema_sql<T>(db)` previews that connection's table and index
+statements. The no-argument overload uses `public`.
 Create referenced tables first. Creation executes each statement separately.
 Wrap calls in an explicit transaction for atomic schema changes.
 

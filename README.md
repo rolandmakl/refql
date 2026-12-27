@@ -63,6 +63,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 ## Documentation
 
 - [Native SQLite configuration, backups, incremental BLOBs, callbacks and extensions](docs/SQLITE_NATIVE.md)
+- [Native PostgreSQL types, schemas, routines, COPY, large objects and pipelines](docs/POSTGRES_NATIVE.md)
 - [Bulk lookups](docs/CRUD.md#bulk-lookups) and [typed and dynamic updates and erases](docs/MUTATIONS.md)
 - [CTEs, recursive queries and window functions](docs/ANALYTICS.md)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)

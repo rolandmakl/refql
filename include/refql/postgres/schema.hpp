@@ -37,7 +37,7 @@ constexpr table_definition definition()
     return {entity_descriptor<T>::metadata, types};
 }
 
-std::vector<std::string> schema_statements(table_definition table);
+std::vector<std::string> schema_statements(table_definition table, std::string_view prefix = "public.");
 
 } // namespace detail
 
@@ -51,6 +51,12 @@ template<mappable_record T> requires table_entity<T>
 [[nodiscard]] std::vector<std::string> schema_sql()
 {
     return detail::schema_statements(detail::definition<T>());
+}
+
+template<mappable_record T> requires table_entity<T>
+[[nodiscard]] std::vector<std::string> schema_sql(const connection& db)
+{
+    return detail::schema_statements(detail::definition<T>(), db.schema_prefix());
 }
 
 [[nodiscard]] result<std::vector<std::string>> execute_list_relations(connection&, relation_kind);

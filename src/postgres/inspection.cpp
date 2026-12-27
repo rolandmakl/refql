@@ -9,18 +9,20 @@ result<std::vector<std::string>> execute_list_relations(connection& db, relation
     parameter_list params;
     if (auto bound = bind_value(params, 1, kind == relation_kind::view); !bound)
         return std::unexpected(std::move(bound.error()));
+    if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
+        return std::unexpected(std::move(bound.error()));
     return detail::catalog_rows<sql::relation_name>(db, params, R"(
         SELECT t.relname::text AS name
         FROM pg_catalog.pg_class t JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = 'public' AND t.relkind IN ('r', 'p', 'f', 'v')
-              AND (t.relkind = 'v') = $1 ORDER BY t.relname
+        WHERE n.nspname::text = $2 AND t.relkind IN ('r', 'p', 'f', 'v', 'm')
+              AND (t.relkind IN ('v', 'm')) = $1 ORDER BY t.relname
     )").transform(sql::names);
 }
 
 result<std::optional<relation_kind>> execute_relation_kind(connection& db, std::string_view name)
 {
     return detail::inspect<sql::relation_type>(db, R"(
-        SELECT relkind = 'v' AS is_view FROM tab WHERE relkind IN ('r', 'p', 'f', 'v')
+        SELECT relkind IN ('v', 'm') AS is_view FROM tab WHERE relkind IN ('r', 'p', 'f', 'v', 'm')
     )", name).transform(sql::kind);
 }
 
@@ -29,7 +31,7 @@ result<std::vector<inspected_column>> execute_inspect_columns(connection& db, st
     return detail::inspect<inspected_column>(db, R"(
         SELECT a.attname::text AS name, row_number() OVER (ORDER BY a.attnum)::int AS position,
                pg_catalog.format_type(a.atttypid, a.atttypmod) AS declared_type,
-               CASE WHEN tab.relkind <> 'v' THEN NOT a.attnotnull END AS nullable,
+               CASE WHEN tab.relkind NOT IN ('v', 'm') THEN NOT a.attnotnull END AS nullable,
                CASE WHEN a.attgenerated = '' THEN pg_catalog.pg_get_expr(d.adbin, d.adrelid) END
                     AS default_expression,
                a.attgenerated <> '' OR a.attidentity <> '' AS generated,

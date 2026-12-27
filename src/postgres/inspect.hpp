@@ -30,7 +30,7 @@ result<std::vector<T>> inspect(connection& db, const parameter_list& params, std
     std::string sql = R"(WITH tab AS (
         SELECT t.oid, t.relkind FROM pg_catalog.pg_class t
         JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = 'public' AND t.relname::text = $1)
+        WHERE n.nspname::text = $2 AND t.relname::text = $1)
     )";
     sql += query;
     return catalog_rows<T>(db, params, sql);
@@ -41,6 +41,8 @@ result<std::vector<T>> inspect(connection& db, std::string_view query, std::stri
 {
     parameter_list params;
     if (auto bound = bind_value(params, 1, std::string(name)); !bound)
+        return std::unexpected(std::move(bound.error()));
+    if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
         return std::unexpected(std::move(bound.error()));
     return inspect<T>(db, params, query);
 }

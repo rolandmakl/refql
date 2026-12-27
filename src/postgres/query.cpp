@@ -72,9 +72,9 @@ void append_order(sql::builder& out, sort_term sort, const select_description& q
 
 result<prepared_statement> prepare_insert_handle(connection& db, insert_description description)
 {
-    auto text = sql::insert_sql(description, "public.", '$', [](select_description source) {
+    auto text = sql::insert_sql(description, db.schema_prefix(), '$', [&](select_description source) {
         parameter_list params;
-        return detail::select_statement(source, params);
+        return detail::select_statement(source, params, db.schema_prefix());
     });
     if (!text)
         return std::unexpected(std::move(text.error()));
@@ -84,14 +84,14 @@ result<prepared_statement> prepare_insert_handle(connection& db, insert_descript
 result<void> execute_create_view(connection& db, std::string_view name,
                                  std::span<const std::string_view> columns, select_description query)
 {
-    return sql::create_view(db, "public.", name, columns, query, detail::append_aggregate,
+    return sql::create_view(db, db.schema_prefix(), name, columns, query, detail::append_aggregate,
                             [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); });
 }
 
-result<std::string> detail::select_statement(select_description query, parameter_list& params)
+result<std::string> detail::select_statement(select_description query, parameter_list& params, std::string_view schema)
 {
     if (query.combination)
-        return sql::combination_sql(query, "public.", '$', 65535, detail::append_aggregate, append_order);
+        return sql::combination_sql(query, schema, '$', 65535, detail::append_aggregate, append_order);
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
         return std::unexpected(std::move(status.error()));
     auto ordering = [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); };
@@ -99,11 +99,11 @@ result<std::string> detail::select_statement(select_description query, parameter
         const auto plan = refql::detail::indexed_order(query.sources.front().table, query.ordering, false)
             ? sql::range_plan::limited_union : sql::range_plan::filter;
         params.reserve(boundary->operand_index - 1 + boundary->operand_count + query.has_limit);
-        return sql::range_statement(query, *boundary, "public.", '$', detail::append_aggregate, ordering, plan);
+        return sql::range_statement(query, *boundary, schema, '$', detail::append_aggregate, ordering, plan);
     }
     auto statement = sql::select_buffer(query);
     std::size_t slot = 0;
-    sql::append_select(statement, query, "public.", '$', slot, detail::append_aggregate, ordering,
+    sql::append_select(statement, query, schema, '$', slot, detail::append_aggregate, ordering,
                        append_ordered_guard);
     if (query.has_limit)
         statement.append(" LIMIT ").parameter('$', ++slot);
@@ -116,7 +116,7 @@ result<std::string> detail::select_statement(select_description query, parameter
 result<void> execute_select(connection& db, select_request<parameter_list, row_view> request)
 {
     parameter_list params;
-    auto sql = detail::select_statement(request.query, params);
+    auto sql = detail::select_statement(request.query, params, db.schema_prefix());
     if (!sql)
         return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
@@ -130,7 +130,7 @@ result<void> execute_select(connection& db, select_request<parameter_list, row_v
 result<prepared_statement> prepare_select_handle(connection& db, select_description query)
 {
     parameter_list params;
-    auto sql = detail::select_statement(query, params);
+    auto sql = detail::select_statement(query, params, db.schema_prefix());
     if (!sql)
         return std::unexpected(std::move(sql.error()));
     return db.prepare(*sql);
@@ -223,7 +223,7 @@ result<cursor> open_select(connection& db, open_select_request<parameter_list> r
                            chunked options, active_wait wait)
 {
     parameter_list params;
-    auto sql = detail::select_statement(request.query, params);
+    auto sql = detail::select_statement(request.query, params, db.schema_prefix());
     if (!sql)
         return std::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)

@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M15 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M16 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -340,6 +340,32 @@ use C++20 idioms with the existing C++23 result contract.
 | M15m | Optional FTS5 creation and ranked searches |
 | M15n | Optional JSON validation, conversion, extraction and JSONB |
 | M15o | Explicit trusted native extension loading and owned SQLite module registration |
+
+## M16 — Native PostgreSQL backend expansion
+
+Complete. The [native guide](docs/POSTGRES_NATIVE.md) covers
+the opt-in driver operations. Existing connection strings, plain `BEGIN`,
+blocking execution and common ADL requests retain their defaults.
+
+| Step | Delivered |
+|---|---|
+| M16a | Structured connection options, connection metadata and transaction status |
+| M16b | Transaction isolation, read access and optional deferrability |
+| M16c | Typed session and transaction-local timeouts and application name |
+| M16d | Owning server diagnostics, SQLSTATE predicates and scoped notice handling |
+| M16e | One-shot cancellation handles and stop-token execution |
+| M16f | Scoped LISTEN, polling, timed waits and bound NOTIFY payloads |
+| M16g | EXPLAIN and explicit EXPLAIN ANALYZE for raw, typed and dynamic queries, text and JSON plans |
+| M16h | Checked UUID, JSON, JSONB, date, time, timestamp, interval, exact numeric and one-dimensional array codecs |
+| M16i | Connection-scoped schema qualification for generated statements, validation and catalog inspection |
+| M16j | Bound function and procedure calls, scalar and reflected row decoding |
+| M16k | Streaming text, CSV and binary COPY in both directions |
+| M16l | Session and transaction advisory locks, shared and exclusive, blocking and try calls |
+| M16m | Transaction-bound RAII large objects with 64-bit positioning and truncation |
+| M16n | Materialized views from SQL, typed and dynamic reads, inspection and explicit refresh |
+| M16o | Relation-specific VACUUM, ANALYZE and REINDEX |
+| M16p | Extension discovery and explicit create, update and drop operations |
+| M16q | Windowed pipelines of parameterized commands with ordered results and indexed errors |
 
 ## O1–O7 — Runtime optimization pass
 
@@ -685,6 +711,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M13 — Relational queries and writes | Complete ([guide](docs/RELATIONAL_QUERIES.md), [tests](tests/shared/relational.hpp)) |
 | M14 — Common table expressions and window functions | Complete ([guide](docs/ANALYTICS.md), [tests](tests/shared/analytics.hpp)) |
 | M15 — Native SQLite expansion | Complete ([guide](docs/SQLITE_NATIVE.md), [tests](tests/sqlite/)) |
+| M16 — Native PostgreSQL expansion | Complete ([guide](docs/POSTGRES_NATIVE.md), [tests](tests/postgres/)) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

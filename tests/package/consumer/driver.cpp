@@ -22,6 +22,7 @@ int main()
     auto mark = tx->make_savepoint();
     return !mark || !db->execute("CREATE TABLE example (id INTEGER)") || !mark->commit() || !tx->commit();
 #else
-    return refql::postgres::client_version() < 170000;
+    auto uuid = refql::postgres::uuid::parse("550e8400-e29b-41d4-a716-446655440000");
+    return !uuid || refql::postgres::client_version() < 170000;
 #endif
 }

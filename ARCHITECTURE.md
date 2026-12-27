@@ -547,6 +547,22 @@ across moves. Two C++26 conveniences resolve BLOB field names and send
 the existing SELECT description and operand visitor to SQLite for query
 plans. Neither requires new common requests.
 
+[M16a–M16g](docs/POSTGRES_NATIVE.md) keep session options, notices,
+cancellation, notifications and query plans in the PostgreSQL driver.
+Cancellation uses a separate libpq handle. A listener reserves one idle
+session for its lifetime. The reflected plan overloads reuse the existing
+read description, SQL renderer and operand visitor. The common error
+can own backend diagnostics without depending on libpq or retaining a
+result buffer.
+
+[M16h–M16q](docs/POSTGRES_NATIVE.md#native-values) store the mapping schema
+on the connection. SQL generation uses its quoted prefix and catalog
+lookups bind the original name. Native codecs share the binary parameter,
+row and schema contracts. General COPY and pipeline calls reuse the
+existing bulk protocol handling. A large-object descriptor reserves the
+session so transaction and savepoint cleanup cannot invalidate it mid-call.
+No native operation introduces a new common ADL request.
+
 ## 10. Repository shape
 
 ```text

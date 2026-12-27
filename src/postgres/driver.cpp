@@ -1,4 +1,5 @@
 #include "state.hpp"
+#include "identifier.hpp"
 
 #include <charconv>
 #include <concepts>
@@ -12,14 +13,6 @@ namespace detail {
 std::unexpected<error> failure(std::string operation, std::string message)
 {
     return std::unexpected(error{-1, -1, std::move(message), std::move(operation)});
-}
-
-std::unexpected<error> native_error(PGconn* db, PGresult* result, const char* operation)
-{
-    const char* state = result ? PQresultErrorField(result, PG_DIAG_SQLSTATE) : nullptr;
-    auto message = result ? PQresultErrorMessage(result) : PQerrorMessage(db);
-    int status = result ? PQresultStatus(result) : -1;
-    return std::unexpected(error{status, status, message, operation, state ? state : ""});
 }
 
 result<result_buffer> connection_state::receive(PGresult* raw, const char* operation)
@@ -46,12 +39,45 @@ result<result_buffer> connection_state::receive(PGresult* raw, const char* opera
 
 } // namespace detail
 
+result<void> detail::connection_state::configure_schema(std::string_view name)
+{
+    if (!valid_identifier(name))
+        return failure("open", "invalid schema name");
+    if (name != "public") {
+        schema = name;
+        prefix = quote_identifier(name) + ".";
+    }
+    return {};
+}
+
+std::string_view connection::schema() const noexcept
+{
+    return state_ ? std::string_view(state_->schema) : std::string_view{};
+}
+
+std::string_view connection::schema_prefix() const noexcept
+{
+    return state_ ? std::string_view(state_->prefix) : std::string_view{};
+}
+
 result<connection> connection::open(std::string_view conninfo)
 {
-    if (conninfo.contains('\0'))
+    return open(conninfo, "public");
+}
+
+result<connection> connection::open(std::string_view conninfo, std::string_view schema)
+{
+    if (conninfo.find('\0') != conninfo.npos)
         return detail::failure("open", "embedded NUL in connection options");
     auto state = std::make_shared<detail::connection_state>();
+    if (auto status = state->configure_schema(schema); !status)
+        return std::unexpected(status.error());
     state->db.reset(PQconnectdb(std::string(conninfo).c_str()));
+    return initialize(std::move(state));
+}
+
+result<connection> connection::initialize(std::shared_ptr<detail::connection_state> state)
+{
     if (!state->db)
         return detail::failure("open", "libpq allocation failed");
     auto db = state->db.get();

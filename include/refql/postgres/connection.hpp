@@ -1,6 +1,7 @@
 #ifndef REFQL_POSTGRES_CONNECTION_H
 #define REFQL_POSTGRES_CONNECTION_H
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -20,7 +21,7 @@ namespace refql::postgres {
 
 class copy_insert;
 
-namespace detail { struct connection_state; struct arguments; class pipeline; }
+namespace detail { struct connection_state; struct session; struct arguments; class pipeline; }
 
 [[nodiscard]] int client_version() noexcept;
 
@@ -106,6 +107,29 @@ public:
     [[nodiscard]] result<void> bind(int slot, unsigned type, std::optional<std::string> bytes);
 };
 
+struct open_options
+{
+    std::string host{};
+    std::optional<int> port{};
+    std::string database{};
+    std::string user{};
+    std::string application_name{};
+    std::chrono::seconds connect_timeout{};
+    std::string password{};
+    std::string schema = "public";
+};
+
+enum class isolation_level { server_default, read_committed, repeatable_read, serializable };
+enum class access_mode { server_default, read_only, read_write };
+enum class transaction_state { idle, active, in_transaction, failed, unknown };
+
+struct transaction_options
+{
+    isolation_level isolation{};
+    access_mode access{};
+    std::optional<bool> deferrable{};
+};
+
 class transaction;
 using savepoint = basic_savepoint<detail::connection_state, transaction>;
 
@@ -152,9 +176,11 @@ public:
     [[nodiscard]] result<void> close();
 };
 
-/// Move-only blocking PostgreSQL connection. A stream, pipeline or binary COPY reserves the session until it finishes.
+/// Move-only blocking connection. Streams, pipelines, binary COPY and listeners reserve the session.
 class connection
 {
+    friend struct detail::session;
+    static result<connection> initialize(std::shared_ptr<detail::connection_state>);
     friend class cursor;
     friend class copy_insert;
     std::shared_ptr<detail::connection_state> state_;
@@ -166,12 +192,26 @@ public:
 
     /// Connect with libpq options and set UTF-8 client encoding.
     [[nodiscard]] static result<connection> open(std::string_view conninfo);
+    [[nodiscard]] static result<connection> open(const open_options&);
+    [[nodiscard]] static result<connection> open(std::string_view conninfo, std::string_view schema);
+    /// Borrowed for the lifetime of the open session.
+    [[nodiscard]] std::string_view schema() const noexcept;
+    [[nodiscard]] std::string_view schema_prefix() const noexcept;
+    [[nodiscard]] result<int> server_version() const;
+    [[nodiscard]] result<std::string> database() const;
+    [[nodiscard]] result<std::string> user() const;
+    [[nodiscard]] result<std::string> host() const;
+    [[nodiscard]] result<std::string> port() const;
+    [[nodiscard]] result<int> backend_pid() const;
+    [[nodiscard]] result<transaction_state> transaction_status() const;
+    [[nodiscard]] result<bool> ssl_in_use() const;
     [[nodiscard]] result<void> close();
     [[nodiscard]] pg_conn* handle() const noexcept;
     /// Execute one parameterized statement and buffer all results. COPY is unsupported.
     [[nodiscard]] result<result_buffer> execute(std::string_view sql, const parameter_list& parameters = {});
     [[nodiscard]] result<prepared_statement> prepare(std::string_view sql);
     [[nodiscard]] result<transaction> begin_transaction();
+    [[nodiscard]] result<transaction> begin_transaction(transaction_options);
 };
 
 } // namespace refql::postgres

@@ -1,6 +1,7 @@
 #ifndef REFQL_ERROR_H
 #define REFQL_ERROR_H
 
+#include <any>
 #include <expected>
 #include <string>
 
@@ -14,6 +15,7 @@ struct error
     std::string message;
     std::string operation;
     std::string sqlstate{};
+    std::any details{}; // Optional owning backend diagnostic, empty for local errors.
 };
 
 /// Checked success value or an owning error. Inspect the result before dereferencing.

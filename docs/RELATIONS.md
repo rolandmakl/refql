@@ -138,7 +138,9 @@ Each operation that takes a name also accepts a record type.
 | `inspect_indexes(db, name)` | `inspect_indexes<T>(db)` | Physical indexes with ordered key terms, including expression slots |
 | `inspect_foreign_keys(db, name)` | `inspect_foreign_keys<T>(db)` | References with paired columns in constraint order |
 
-The scope is SQLite `main` or PostgreSQL `public`. Missing objects yield
+The scope is SQLite `main` or the PostgreSQL connection schema (default
+`public`). PostgreSQL view inspection includes materialized views.
+Missing objects yield
 false from existence checks and an error from inspection. A present
 object can have an empty key, index or foreign key list. Default expressions
 and declared types retain native spellings. Unavailable properties remain

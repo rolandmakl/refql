@@ -3,9 +3,9 @@
 
 namespace refql::postgres {
 
-std::vector<std::string> detail::schema_statements(table_definition table)
+std::vector<std::string> detail::schema_statements(table_definition table, std::string_view prefix)
 {
-    auto name = target(table);
+    auto name = target(table, prefix);
     std::string sql = "CREATE TABLE " + name + " (";
     std::vector<std::string> statements;
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
@@ -24,7 +24,9 @@ std::vector<std::string> detail::schema_statements(table_definition table)
         if (column.unique)
             sql += " UNIQUE";
         if (const auto* fk = column.constraint()) {
-            sql += " REFERENCES public." + quote_identifier(fk->table)
+            sql += " REFERENCES ";
+            sql += prefix;
+            sql += quote_identifier(fk->table)
                 + "(" + quote_identifier(fk->column) + ") ON DELETE ";
             sql += action_sql(fk->on_delete);
             sql += " ON UPDATE ";
@@ -41,7 +43,7 @@ std::vector<std::string> detail::schema_statements(table_definition table)
 
 result<void> execute_create_table(connection& db, table_definition table)
 {
-    for (auto& sql : detail::schema_statements(table)) {
+    for (auto& sql : detail::schema_statements(table, db.schema_prefix())) {
         auto outcome = db.execute(sql);
         if (!outcome)
             return std::unexpected(std::move(outcome.error()));

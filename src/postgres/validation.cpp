@@ -77,7 +77,7 @@ void compare(schema_report& report, table_definition table, validation_mode mode
             issues.push_back({issue::enforcement_disabled, fk.column_name, "enabled", "disabled"});
         if (!fk.supported)
             issues.push_back({issue::unsupported_definition, fk.column_name,
-                              "validated single-column public reference", fk.parent});
+                              "validated single-column same-schema reference", fk.parent});
         if (!known(fk.column_name))
             issues.push_back({issue::foreign_key_mismatch, fk.column_name, "absent", fk.parent});
     }
@@ -133,6 +133,8 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
     parameter_list params;
     if (auto bound = bind_value(params, 1, report.table); !bound)
         return std::unexpected(std::move(bound.error()));
+    if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
+        return std::unexpected(std::move(bound.error()));
     auto tables = inspect<relation>(db, params, "SELECT relkind::text AS kind FROM tab");
     if (!tables)
         return std::unexpected(std::move(tables.error()));
@@ -177,7 +179,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
     auto refs = inspect<reference>(db, params, R"(
         SELECT a.attname::text AS column_name, p.relname::text AS parent, b.attname::text AS target,
                c.confdeltype::text AS on_delete, c.confupdtype::text AS on_update,
-               (cardinality(c.conkey) = 1 AND n.nspname = 'public' AND NOT c.condeferrable
+               (cardinality(c.conkey) = 1 AND n.nspname::text = $2 AND NOT c.condeferrable
                 AND c.convalidated AND c.confmatchtype = 's') AS supported,
                (current_setting('session_replication_role') <> 'replica' AND NOT EXISTS
                   (SELECT FROM pg_catalog.pg_trigger g WHERE g.tgconstraint = c.oid

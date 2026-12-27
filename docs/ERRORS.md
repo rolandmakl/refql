@@ -26,6 +26,7 @@ inspection can still report drift. Check `report.valid()` and its issues.
 | `message` | Owning diagnostic text, potentially including sensitive server details |
 | `code`, `extended_code` | SQLite primary and extended codes or PostgreSQL result status where available |
 | `sqlstate` | PostgreSQL server SQLSTATE when supplied, empty otherwise |
+| `details` | Optional owning backend data. Use [`postgres::diagnostics_of(error)`](POSTGRES_NATIVE.md#diagnostics-and-notices) for PostgreSQL |
 
 A common validation or PostgreSQL client failure can carry `-1` with no
 SQLSTATE. SQLite codec failures use SQLite diagnostics. Use structured

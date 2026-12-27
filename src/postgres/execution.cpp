@@ -106,9 +106,35 @@ PGresult* detail::connection_state::finish_busy(PGresult* error) noexcept
 
 result<transaction> connection::begin_transaction()
 {
+    return begin_transaction({});
+}
+
+result<transaction> connection::begin_transaction(transaction_options options)
+{
     if (!handle() || state_->busy || state_->guard || PQtransactionStatus(handle()) != PQTRANS_IDLE)
         return detail::failure("begin", "connection unavailable or transaction already active");
-    auto begun = execute("BEGIN");
+    std::string sql = "BEGIN";
+    switch (options.isolation) {
+    case isolation_level::server_default: break;
+    case isolation_level::read_committed: sql += " ISOLATION LEVEL READ COMMITTED"; break;
+    case isolation_level::repeatable_read: sql += " ISOLATION LEVEL REPEATABLE READ"; break;
+    case isolation_level::serializable: sql += " ISOLATION LEVEL SERIALIZABLE"; break;
+    default: return detail::failure("begin", "invalid isolation level");
+    }
+    switch (options.access) {
+    case access_mode::server_default: break;
+    case access_mode::read_only: sql += " READ ONLY"; break;
+    case access_mode::read_write: sql += " READ WRITE"; break;
+    default: return detail::failure("begin", "invalid access mode");
+    }
+    if (options.deferrable.value_or(false)) {
+        if (options.isolation != isolation_level::serializable || options.access != access_mode::read_only)
+            return detail::failure("begin", "DEFERRABLE requires SERIALIZABLE READ ONLY");
+        sql += " DEFERRABLE";
+    } else if (options.deferrable.has_value()) {
+        sql += " NOT DEFERRABLE";
+    }
+    auto begun = execute(sql);
     if (!begun)
         return std::unexpected(std::move(begun.error()));
     state_->guard = true;

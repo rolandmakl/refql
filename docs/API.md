@@ -3,8 +3,8 @@
 Choose the driver and mapping targets in the [feature matrix](FEATURES.md).
 Include the backend header and the common headers below. The concrete
 connection selects the implementation by [argument-dependent lookup](BACKENDS.md).
-All I/O is explicit and synchronous. SQLite also exposes
-[native operations](SQLITE_NATIVE.md) directly in `refql::sqlite`.
+All I/O is explicit and synchronous. The native APIs live in
+[`refql::sqlite`](SQLITE_NATIVE.md) and [`refql::postgres`](POSTGRES_NATIVE.md).
 
 ## Records and tables
 

@@ -6,7 +6,8 @@
 
 namespace refql::postgres::detail {
 
-result<std::string> select_statement(select_description query, parameter_list& params);
+result<std::string> select_statement(select_description query, parameter_list& params,
+                                     std::string_view schema = "public.");
 
 inline result<void> read_all(const result_buffer& rows, operation_callback<const row_view> read,
                              row_reservation reserve = {})
