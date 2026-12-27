@@ -565,7 +565,7 @@ remain unchanged by default. See [D067](docs/DECISIONS.md#d067--opt-in-postgresq
 Complete. [`REFQL_LIKELY` and `REFQL_UNLIKELY`](include/refql/refql.hpp)
 use standard statement attributes on GCC and Clang when supported and
 expand to nothing otherwise. See the [compiler probes](tests/cpp/branch_hints.cpp)
-and [decoding and binding measurements](docs/BRANCH_HINTS.md).
+and [branch hint measurements](docs/BRANCH_HINTS.md).
 
 | Step | Delivered |
 |---|---|
@@ -573,6 +573,7 @@ and [decoding and binding measurements](docs/BRANCH_HINTS.md).
 | C12b | Mark failed [PostgreSQL binary reads](include/refql/postgres/codec.hpp) while leaving optional NULL values unhinted |
 | C12c | Mark [SQLite binding failures](src/sqlite/statement.cpp) for invalid statement state, parameter index or value |
 | C12d | Mark [PostgreSQL binding failures](src/postgres/execution.cpp) for invalid slot, type or payload length |
+| C12e | Audit M12–M14 and mark [window validation failures](docs/BRANCH_HINTS.md#window-validation) in the shared SQL generator |
 
 ## P7 — PostgreSQL chunked streaming
 
@@ -683,7 +684,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C6.1 — Composite keyset comparisons | Complete |
 | P6 — PostgreSQL index bounds for expanded page predicates | Complete |
 | B12 — PostgreSQL lateral lookups | Complete ([measurements](docs/LATERAL_LOOKUPS.md)) |
-| C12 — C++ branch prediction | C12a–C12d complete ([measurements](docs/BRANCH_HINTS.md)) |
+| C12 — C++ branch prediction | C12a–C12e complete ([measurements](docs/BRANCH_HINTS.md)) |
 | P7 — PostgreSQL chunked streaming | P7a–P7f complete ([measurements](docs/CHUNKED_STREAMING.md)) |
 | B13 — PostgreSQL bulk update and erase plans | Complete ([measurements](docs/KEY_PREFILTER.md)) |
 | C11.1 — Directional composite indexes | Complete ([guide](docs/SCHEMA.md#composite-indexes)) |

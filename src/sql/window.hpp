@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <refql/query/description.hpp>
+#include <refql/refql.hpp>
 #include "builder.hpp"
 
 namespace refql::sql {
@@ -39,11 +40,11 @@ inline bool valid_window(projection_term t, window_description w, auto valid)
                || (t.window >= lag && !valid(t.column)))
         return false;
     for (auto key : w.partition)
-        if (!valid(key) || std::ranges::count(w.partition, key) != 1)
+        if (!valid(key) || std::ranges::count(w.partition, key) != 1) REFQL_UNLIKELY
             return false;
     for (auto order : w.ordering)
         if (order.aggregate != aggregate_kind::none || !valid(order.column)
-            || (order.direction != sort_direction::ascending && order.direction != sort_direction::descending))
+            || (order.direction != sort_direction::ascending && order.direction != sort_direction::descending)) REFQL_UNLIKELY
             return false;
 
     if (w.first == frame_edge::unspecified)

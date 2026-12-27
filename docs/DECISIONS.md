@@ -1367,6 +1367,14 @@ attribute independently on GCC and Clang. Unsupported hints expand to
 nothing. The [timings](BRANCH_HINTS.md) depend on query shape and compiler
 code generation. Measure additional sites before extending the hints.
 
+C12e extends this rule to shared SQL generation. Mark failures while
+validating window projections, parameter counts, partition keys and sort
+terms. Whether a query contains a window remains an ordinary branch.
+The [M12–M14 audit](BRANCH_HINTS.md#window-validation) found that adding
+hints more broadly could slow unrelated query shapes. Compare a candidate
+with the same build without that hint and check the surrounding operation
+on each affected backend.
+
 ## D072 — Explicit composite index directions
 
 C11.1 extends D064 with `asc("name")` and `desc("name")` on persisted

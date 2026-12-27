@@ -42,12 +42,14 @@ Do not implement subsequent milestones automatically or expand the scope of a ta
 - Do not silently coerce invalid, overflowing, or incompatible database values. Define and test NULL semantics, conversions, and error propagation.
 - Do not introduce hidden I/O, implicit transactions, automatic retries, global mutable state, or unbounded caches without a justified and documented contract.
 - Avoid an absolute no-heap rule: this is a desktop/server library, not MCU firmware. Use allocations deliberately and optimize based on evidence.
+- Review new and changed hot paths for branch prediction, especially per-row, per-field and per-parameter loops. Use `REFQL_UNLIKELY` for exceptional failures or `REFQL_LIKELY` for a consistently dominant success path. Apply only one hint per branch using `<refql/refql.hpp>`. Leave data-dependent choices such as NULLs, empty results and query shapes unhinted.
 - Preserve raw SQL and backend-native capabilities. Avoid a lowest-common-denominator API.
 - Use the existing style if one is established. Until then, prefer `snake_case` for library APIs and conventional C++ formatting; exact conventions remain provisional.
 
 ## Testing and toolchain
 
 - Maintain reproducible compiler and dependency configuration. Pin a working compiler/container version once verified.
+- Before retaining branch hints, benchmark against the same code without the proposed hints on each affected backend. Check both the hot path and the surrounding operation. Preserve all validation and diagnostics. See [D071](docs/DECISIONS.md#d071--branch-hints-on-decoding-and-binding-failures) and the [branch hint measurements](docs/BRANCH_HINTS.md).
 - Keep minimal feature probes for reflection, expansion statements, annotations, and any other experimental feature used. Do not infer support from a standard mode or compiler version alone.
 - Check actual feature-test macros, documented flags, and compile/runtime behavior when available. Distinguish language support from standard-library support.
 - Prefer automated tests and small examples. Test success and failure paths, lifetime behavior, NULLs, type conversion, and rollback. Use temporary files for persistence/reopening and in-memory SQLite for suitable unit/integration tests.

@@ -106,3 +106,49 @@ Prepared writes included transaction start, count or generated-key
 checks and rollback. Count-only inserts used four groups of 128 rows.
 Key retrieval used 512 rows with a pipeline window of 64 on PostgreSQL.
 COPY used 2,048 rows. PostgreSQL vacuuming ran between rounds.
+
+## Window validation
+
+C12e reviewed the M12–M14 additions. Five `REFQL_UNLIKELY` hints cover
+invalid window projections, invalid specifications and parameter overflow
+in [SELECT validation](../src/sql/select.hpp), plus invalid partition keys
+and ordering terms in [window validation](../src/sql/window.hpp). Both
+backends use these checks. All five branches already return on failure,
+so the success path needs no second hint.
+
+The wider trial included catalog reads, projection decoding, checked
+SQLite arithmetic, prepared query shape matching and compound SQL
+generation. Gains in isolated projection decoding reversed across builds.
+Broad SQL validation hints slowed plain SQLite SELECT generation.
+Catalog reads and arithmetic showed no consistent improvement.
+Those hints were dropped.
+
+The final comparison used a temporary GCC 16.2 Release probe against
+`865fb9d` on SQLite 3.46.1 in memory and PostgreSQL 17.12 over Docker
+loopback. Each of three process launches ran two warm-ups and 15 measured
+rounds. The client ran on one logical CPU. Each round randomized the
+order of the baseline, a second copy of the baseline as a control, and
+the annotated build. Percentages are median paired changes in wall time.
+Negative means faster.
+
+| SQL generation | SQLite baseline | Hints | Control | PostgreSQL baseline | Hints | Control |
+|---|---:|---:|---:|---:|---:|---:|
+| Plain three-field projection | 269 ns | −0.8% | −1.0% | 262 ns | +0.2% | +0.8% |
+| Two-row rolling sum | 341 ns | −3.7% | +0.6% | 396 ns | −3.2% | +0.4% |
+| CTE filtering row numbers | 615 ns | −3.3% | −0.3% | 622 ns | −1.8% | −0.4% |
+| UNION ALL | 604 ns | −0.1% | −1.8% | 598 ns | −0.8% | +0.3% |
+
+The probe built the query description and called each backend's SQL
+generator 9,000 times per round, or 4,000 times for the ranking CTE.
+A rolling sum took about 13 ns less to render on each backend. A prepared
+SELECT incurs that cost once, before the first execution.
+
+One-shot rolling sums included SQL generation, preparation, execution
+and eager decoding. Each round averaged 120 queries for 20 rows or two
+queries for 8,192 rows. The small rendering gain did not produce a
+consistent end-to-end speedup.
+
+| Rows | SQLite baseline | Hints | Control | PostgreSQL baseline | Hints | Control |
+|---|---:|---:|---:|---:|---:|---:|
+| 20 | 23.0 µs | +1.0% | +2.1% | 135.4 µs | +0.6% | +0.3% |
+| 8,192 | 6.54 ms | +1.2% | −0.3% | 6.35 ms | −0.1% | −0.3% |

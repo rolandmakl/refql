@@ -7,6 +7,7 @@
 
 #include <refql/error.hpp>
 #include <refql/query/description.hpp>
+#include <refql/refql.hpp>
 #include "identifier.hpp"
 #include "window.hpp"
 
@@ -203,13 +204,13 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     std::size_t window = 0;
     for (auto field : query.projection) {
         if (field.window != window_kind::none) {
-            if (aggregated || window == query.windows.size() || !valid_projection(field))
+            if (aggregated || window == query.windows.size() || !valid_projection(field)) REFQL_UNLIKELY
                 return invalid_query("unexpected window expression");
             auto spec = query.windows[window++];
-            if (!valid_window(field, spec, [&](column_ref c) { return valid_expression({c}, grouped); }))
+            if (!valid_window(field, spec, [&](column_ref c) { return valid_expression({c}, grouped); })) REFQL_UNLIKELY
                 return invalid_query("invalid window expression");
             std::size_t count = has_argument(field.window) + has_offset(spec.first) + has_offset(spec.last);
-            if (count > max_slots)
+            if (count > max_slots) REFQL_UNLIKELY
                 return overflow();
             max_slots -= count;
             continue;
