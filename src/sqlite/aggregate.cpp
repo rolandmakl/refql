@@ -85,7 +85,7 @@ result<void> register_aggregate_check(sqlite3* db)
     return check(db, rc, "register arithmetic check");
 }
 
-void append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
+std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
 {
     using enum aggregate_kind;
     switch (term.aggregate) {
@@ -100,11 +100,12 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
     sql::append_column(out, sources, term.column);
     out.append(")");
     if (term.aggregate == count || term.aggregate == count_distinct)
-        return;
+        return {};
     // FILTER preserves the original operand and its collation.
     out.append(" FILTER (WHERE refql_aggregate_input(");
     sql::append_column(out, sources, term.column);
     out.append(", ").number(std::to_underlying(term.input)).append("))");
+    return {};
 }
 
 } // namespace refql::sqlite::detail

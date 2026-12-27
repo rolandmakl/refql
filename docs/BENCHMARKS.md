@@ -66,6 +66,14 @@ Run `./dev postgres benchmark-stream` for the separate
 [P7 and P7f comparison](CHUNKED_STREAMING.md) of wall time, process CPU time,
 first-row delay and peak client memory for owning and borrowed streams.
 
+Run `./dev sqlite benchmark-analytics` and `./dev postgres benchmark-analytics`
+for the separate [M14 comparison](ANALYTICS.md#measurements) of simple
+and recursive CTEs, rolling sums and per-group rankings.
+
+Run `./dev sqlite benchmark-analytics-compare` and
+`./dev postgres benchmark-analytics-compare` to compare CTEs and windows
+with conventional SQL and C++ on [100,000 rows](ANALYTICS.md#comparing-algorithms-on-100000-rows).
+
 The M11 baseline measures the cost of each level of refql against native
 database calls on the same backend. See the [complete SQLite results](benchmarks/sqlite.md)
 and [complete PostgreSQL results](benchmarks/postgres.md) for all 127

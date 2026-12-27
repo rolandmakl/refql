@@ -4,6 +4,7 @@
 #include <refql/query/prepared_select.hpp>
 #include <refql/query/mutation.hpp>
 #include <refql/query/insert.hpp>
+#include <refql/query/cte.hpp>
 
 namespace refql {
 

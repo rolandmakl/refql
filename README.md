@@ -63,6 +63,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 ## Documentation
 
 - [Bulk lookups](docs/CRUD.md#bulk-lookups) and [typed and dynamic updates and erases](docs/MUTATIONS.md)
+- [CTEs, recursive queries and window functions](docs/ANALYTICS.md)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback

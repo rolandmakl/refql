@@ -1,6 +1,17 @@
 find_package(benchmark 1.9 CONFIG REQUIRED)
 
 function(refql_benchmarks backend)
+    foreach(workload IN ITEMS analytics analytics_compare)
+        set(target bench_${backend}_${workload})
+        add_executable(${target} EXCLUDE_FROM_ALL ${workload}.cpp)
+        target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${backend})
+        target_link_libraries(${target} PRIVATE refql::${backend}_mapping benchmark::benchmark)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(backend STREQUAL postgres)
+            target_link_libraries(${target} PRIVATE PostgreSQL::PostgreSQL)
+        endif()
+    endforeach()
+
     add_executable(bench_${backend} main.cpp)
     target_include_directories(bench_${backend} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${backend})
     target_link_libraries(bench_${backend} PRIVATE refql::${backend}_mapping benchmark::benchmark)

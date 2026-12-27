@@ -57,7 +57,7 @@ void append_domain(sql::builder& out, aggregate_input input, auto field)
 
 } // namespace
 
-void append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
+std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
 {
     using enum aggregate_kind;
     auto field = [&] { sql::append_column(out, sources, term.column); };
@@ -76,7 +76,7 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
         out.append("::double precision");
     out.append(")");
     if (term.aggregate == count || term.aggregate == count_distinct)
-        return;
+        return {};
 
     // A row-dependent invalid boolean cast signals 22P02 even when
     // MIN/MAX would otherwise hide an invalid input.
@@ -87,10 +87,12 @@ void append_aggregate(sql::builder& out, std::span<const source_description> sou
     out.append(" THEN TRUE ELSE ('refql invalid aggregate input of type ' || pg_typeof(");
     field();
     out.append(")::text)::boolean END)");
+    // Finish the cast after any OVER clause.
     if (term.aggregate == average)
-        out.append(")::double precision");
-    else if (term.aggregate == sum && !real)
-        out.append(")::bigint"); // Check overflow after PostgreSQL widens SUM(bigint).
+        return ")::double precision";
+    if (term.aggregate == sum && !real)
+        return ")::bigint";
+    return {};
 }
 
 } // namespace refql::postgres::detail

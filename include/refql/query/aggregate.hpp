@@ -16,6 +16,8 @@ namespace refql {
 
 namespace detail {
 
+struct window_specification {};
+
 template<class T>
 concept typed_field = std::same_as<T, field_expression<T::member, typename T::role_type>>;
 
@@ -113,6 +115,9 @@ struct aggregate_expression
 
     using value_type = typename decltype(result_type())::type;
     using operand_type = typename unwrap_optional<value_type>::type;
+
+    template<std::derived_from<window_specification> Window> requires (Kind != aggregate_kind::count_distinct)
+    [[nodiscard]] auto over(Window window) const;
 
     template<class Scope>
     static constexpr bool accepted = Kind == aggregate_kind::count_rows || in_scope<Field, Scope>;

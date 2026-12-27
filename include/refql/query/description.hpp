@@ -12,6 +12,8 @@ namespace refql {
 struct source_description
 {
     table_metadata table;
+    const void* cte = nullptr;
+    std::size_t binding = std::dynamic_extent;
 };
 
 struct column_ref
@@ -44,12 +46,32 @@ struct calculation
     constexpr bool operator==(const calculation&) const = default;
 };
 
+enum class window_kind
+{
+    none, aggregate, row_number, rank, dense_rank, percent_rank, cume_dist,
+    ntile, lag, lead, first_value, last_value, nth_value
+};
+
+enum class frame_edge { unspecified, unbounded_preceding, preceding, current_row, following, unbounded_following };
+
+constexpr bool has_offset(frame_edge edge)
+{
+    return edge == frame_edge::preceding || edge == frame_edge::following;
+}
+
+constexpr bool has_argument(window_kind kind)
+{
+    using enum window_kind;
+    return kind == lag || kind == lead || kind == nth_value || kind == ntile;
+}
+
 struct projection_term
 {
     column_ref column{}; // Unused for count_rows.
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
     calculation arithmetic{};
+    window_kind window = window_kind::none;
     constexpr bool operator==(const projection_term&) const = default;
 };
 
@@ -165,6 +187,14 @@ constexpr bool indexed_order(table_metadata table, std::span<const sort_term> or
 
 } // namespace detail
 
+struct window_description
+{
+    std::span<const column_ref> partition;
+    std::span<const sort_term> ordering;
+    frame_edge first = frame_edge::unspecified;
+    frame_edge last = frame_edge::unspecified;
+};
+
 struct query_combination;
 
 struct select_description
@@ -183,9 +213,11 @@ struct select_description
     std::span<const expression_node> having{};
     bool distinct = false;
     const query_combination* combination = nullptr;
+    // One entry per OVER expression in projection order.
+    std::span<const window_description> windows{};
 };
 
-enum class combination_kind { union_all, union_distinct, intersect, except, exists, not_exists, in, probe };
+enum class combination_kind { union_all, union_distinct, intersect, except, exists, not_exists, in, probe, with };
 
 // Borrowed for synchronous dispatch, just like the source and predicate spans.
 struct query_combination
@@ -195,6 +227,10 @@ struct query_combination
     select_description right{};
     column_ref outer{std::dynamic_extent, 0};
     column_ref inner{};
+    // WITH wraps its body (left) and one definition (right).
+    const void* cte = nullptr;
+    std::span<const std::string_view> names{};
+    bool recursive = false;
 };
 
 } // namespace refql

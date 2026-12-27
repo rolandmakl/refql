@@ -1475,3 +1475,25 @@ in one statement. Preserve primary keys on updates. Eager RETURNING
 finishes the command before handing rows to the caller. A decoding error
 can occur after a successful write, so applications that need to undo
 such writes must own a transaction. See [writing rows](RELATIONAL_QUERIES.md#writing-rows).
+
+## D081 — Scoped CTE sources
+
+M14 extends the owned query tree from D079. A CTE token identifies a
+read-only source by record and tag. Its definition owns the query and
+supplies the column order. Runtime projections must match the declared
+layout positionally. Separate aliases allow repeated occurrences without
+duplicating bindings. Common code checks dependency order and allows
+one self reference in an explicit recursive step. The SQL backends
+assign local names and leave materialization to the engine. A prepared
+compound read captures runtime structure throughout the tree.
+
+## D082 — Window projections and runtime specifications
+
+Window expressions share typed projection decoders. Partition keys,
+ordering and frame kinds are structural choices. Navigation arguments
+and frame distances are checked bound values. A dynamic specification
+owns its selections and `over` captures it by value. For mixed projections
+the runtime prefix occupies one dynamic row and window results retain
+their individual C++ types. Aggregate input checks remain inside the
+aggregate. PostgreSQL result casts enclose the entire window expression.
+Use a [CTE](ANALYTICS.md) to filter window output in another query scope.

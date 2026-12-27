@@ -494,6 +494,20 @@ RETURNING reuse the prepared handle's row reader and the existing projection
 decoders. Count-only writes use its affected-row operation. The application
 controls rollback if decoding fails after a write.
 
+**[CTEs and windows (M14)](docs/ANALYTICS.md).** The source role
+distinguishes a statement-local definition from a mapped relation.
+The common layer validates dependency order, supplies the output
+record's metadata and visits definition operands before body operands.
+Aliases preserve the definition identity. The compiled SQL renderer
+allocates statement-local names and resolves references in lexical scope.
+
+Window projections retain typed function results and own their operands.
+The SELECT description borrows partition, ordering and frame metadata
+only during dispatch. Both the connection and prepared handle overloads
+are selected by ADL in common code. A prepared compound operation checks
+runtime correlation fields and the structure of every leaf, including
+window specifications, before binding new values.
+
 ## 8. Schema lifecycle
 
 Separate schema generation from schema migration. Creating a table for a new database can be derived from entity metadata, but changing a C++ struct does not authorize destructive modification of existing data.

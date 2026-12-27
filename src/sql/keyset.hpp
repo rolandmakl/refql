@@ -58,11 +58,9 @@ inline std::string range_statement(select_description query, expression_node bou
                                    std::string_view schema, char prefix, auto aggregate, auto ordering,
                                    range_plan plan, std::size_t max_branches = 0)
 {
-    bool calculated = false;
-    for (const auto& term : query.projection) {
-        boundary.operand_index += term.arithmetic.parameter;
-        calculated |= term.arithmetic.operation != arithmetic_op::none;
-    }
+    boundary.operand_index += projection_slots(query);
+    const bool calculated = !query.windows.empty() || std::ranges::any_of(query.projection,
+        [](auto term) { return term.arithmetic.operation != arithmetic_op::none; });
     const auto ranges = keyset_ranges(query, boundary);
     const bool split = !calculated && !query.distinct && query.has_limit && ranges.size() > 1 && plan != range_plan::filter
         && (!max_branches || ranges.size() <= max_branches);

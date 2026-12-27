@@ -8,6 +8,7 @@
 #include <refql/error.hpp>
 #include <refql/query/description.hpp>
 #include "identifier.hpp"
+#include "window.hpp"
 
 // Private SQL helpers for the two compiled backends. Call validate before
 // indexing any borrowed source or rendering the postfix expression stacks.
@@ -168,6 +169,9 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
         return std::unexpected(error{too_big, too_big, "too many parameters", "select"});
     };
     const auto sources = query.sources;
+    for (auto source : sources)
+        if (source.cte && source.binding == std::dynamic_extent)
+            return invalid_query("unbound CTE source");
     if (sources.empty() || query.joins.size() != sources.size() - 1)
         return invalid_query("expected one join per additional source");
     const bool grouped = !query.grouping.empty();
@@ -192,10 +196,24 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             || std::ranges::contains(query.grouping, term.column);
     };
     const bool aggregated = !query.projection.empty()
+        && query.projection.front().window == window_kind::none
         && query.projection.front().aggregate != aggregate_kind::none;
     if (!grouped && aggregated && !query.ordering.empty())
         return invalid_query("ungrouped aggregates cannot order by a source field");
+    std::size_t window = 0;
     for (auto field : query.projection) {
+        if (field.window != window_kind::none) {
+            if (aggregated || window == query.windows.size() || !valid_projection(field))
+                return invalid_query("unexpected window expression");
+            auto spec = query.windows[window++];
+            if (!valid_window(field, spec, [&](column_ref c) { return valid_expression({c}, grouped); }))
+                return invalid_query("invalid window expression");
+            std::size_t count = has_argument(field.window) + has_offset(spec.first) + has_offset(spec.last);
+            if (count > max_slots)
+                return overflow();
+            max_slots -= count;
+            continue;
+        }
         const auto calc = field.arithmetic;
         if (calc.operation != arithmetic_op::none) {
             if (field.aggregate != aggregate_kind::none || field.column != calc.left
@@ -211,6 +229,8 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             || (!grouped && (field.aggregate != aggregate_kind::none) != aggregated))
             return invalid_query("invalid projection or ungrouped bare field");
     }
+    if (window != query.windows.size())
+        return invalid_query("unused window specification");
     std::size_t next = 1;
     for (const auto& join : query.joins) {
         const auto fk = join.foreign_key;
@@ -428,15 +448,25 @@ inline void append_select(builder& sql, select_description query, std::string_vi
                           std::string_view extra_condition = {})
 {
     auto sources = query.sources;
+    std::size_t window = 0;
+    auto column = [&](column_ref c) { append_column(sql, sources, c); };
     auto expression = [&](projection_term term) {
-        if (term.arithmetic.operation != arithmetic_op::none)
+        std::string_view suffix;
+        if (term.window != window_kind::none && term.window != window_kind::aggregate) {
+            append_window_function(sql, term, prefix, slot, column);
+            if (term.window == window_kind::ntile && prefix == '$')
+                suffix = "::bigint";
+        } else if (term.arithmetic.operation != arithmetic_op::none)
             append_calculation(sql, sources, term.arithmetic, prefix, slot);
         else if (term.aggregate == aggregate_kind::none)
             append_column(sql, sources, term.column);
         else if (term.aggregate == aggregate_kind::count_rows)
             sql.append("COUNT(*)");
         else
-            aggregate(sql, sources, term);
+            suffix = aggregate(sql, sources, term);
+        if (term.window != window_kind::none)
+            append_over(sql, query.windows[window++], prefix, slot, column, ordering);
+        sql.append(suffix);
     };
     sql.append(query.distinct ? "SELECT DISTINCT " : "SELECT ");
     bool first = true;
@@ -445,7 +475,7 @@ inline void append_select(builder& sql, select_description query, std::string_vi
             sql.append(", ");
         first = false;
         expression(term);
-        if (term.aggregate == aggregate_kind::none) {
+        if (term.aggregate == aggregate_kind::none && term.window == window_kind::none) {
             auto& table = sources[term.column.source_index].table;
             sql.append(" AS ").identifier(table.columns[term.column.field_index].name);
         }
@@ -457,12 +487,20 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         for (auto field : query.projection)
             project(field);
     }
-    sql.append(" FROM ").append(schema).identifier(sources.front().table.name).append(" AS ");
+    auto relation = [&](source_description source) {
+        if (source.cte)
+            sql.append("c").number(source.binding);
+        else
+            sql.append(schema).identifier(source.table.name);
+        sql.append(" AS ");
+    };
+    sql.append(" FROM ");
+    relation(sources.front());
     append_alias(sql, 0);
     std::size_t next = 1;
     for (const auto& join : query.joins) {
         sql.append(join.kind == join_kind::inner ? " INNER JOIN " : " LEFT JOIN ");
-        sql.append(schema).identifier(sources[next].table.name).append(" AS ");
+        relation(sources[next]);
         append_alias(sql, next++);
         sql.append(" ON ");
         append_column(sql, sources, join.target);
@@ -472,7 +510,7 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     if (!query.predicate.empty()) {
         sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, expression, query.ordering);
-        if (append_guard && std::ranges::none_of(query.projection, [](auto term) { return term.arithmetic.parameter; }))
+        if (append_guard && projection_slots(query) == 0)
             append_guard(sql, query);
     }
     if (!extra_condition.empty())

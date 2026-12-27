@@ -188,12 +188,13 @@ public:
         return self;
     }
 
-    template<detail::aggregate... Aggregates>
-        requires runtime_keys && (sizeof...(Aggregates) == 0 || detail::valid_selection<Group, Aggregates...>)
-    [[nodiscard]] auto project(this auto self, group_keys_t, Aggregates...)
+    template<class... Items>
+        requires runtime_keys && ((detail::aggregate<Items> || detail::window_item<Items>) && ...)
+              && (sizeof...(Items) == 0 || detail::valid_selection<Group, Items...>)
+    [[nodiscard]] auto project(this auto self, group_keys_t, Items... items)
     {
-        using projection = detail::dynamic_group_projection<entity_type, input_scope, Aggregates...>;
-        projection output(self.group_.grouping);
+        using projection = detail::dynamic_group_projection<entity_type, input_scope, Items...>;
+        projection output(self.group_.grouping, std::move(items)...);
         return projected_query<decltype(self), projection>{std::move(self), std::move(output)};
     }
 
@@ -236,6 +237,23 @@ template<class T, class Role, class Scope>
 struct selectable : projectable<T, Role, Scope>
 {
     using typename projectable<T, Role, Scope>::field_type;
+    using projectable<T, Role, Scope>::project;
+
+    // As with group_keys, keep the variable-width prefix in one dynamic_row
+    // and retain a fixed, typed result for each following expression.
+    template<std::ranges::input_range Range, window_item... Items>
+        requires std::same_as<std::ranges::range_value_t<Range>, field_type>
+              && valid_selection<Scope, Items...>
+    [[nodiscard]] auto project(this auto self, Range&& fields, Items... items)
+        -> result<projected_query<decltype(self), dynamic_group_projection<T, Scope, Items...>>>
+    {
+        using projection = dynamic_group_projection<T, Scope, Items...>;
+        auto prefix = dynamic_projection<T, selection_scope_t<T, Scope>>::make(std::forward<Range>(fields));
+        if (!prefix)
+            return std::unexpected(std::move(prefix.error()));
+        return projected_query<decltype(self), projection>{
+            std::move(self), projection(std::move(*prefix), std::move(items)...)};
+    }
 
 private:
     template<class Query>

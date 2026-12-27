@@ -71,21 +71,6 @@ constexpr auto calculate(L, R right)
         return arithmetic_expression<L, Op, typename L::value_type>{typename L::value_type{right}};
 }
 
-// Only expressions with parameters contribute runtime values to the SELECT list.
-template<class... Items>
-struct projection_operands
-{
-    std::tuple<Items...> items;
-    void visit(auto& bind) const
-    {
-        auto operand = [&]<class I>(const I& item) {
-            if constexpr (computed<I>)
-                item.visit(bind);
-        };
-        std::apply([&](const auto&... item) { (operand(item), ...); }, items);
-    }
-};
-
 } // namespace refql::detail
 
 namespace refql {

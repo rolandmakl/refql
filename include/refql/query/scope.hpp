@@ -28,6 +28,35 @@ namespace detail {
 // Distinguish an unqualified field from an explicitly named default source.
 struct unqualified {};
 
+// Identity follows the definition across aliases. It is never used as SQL text.
+template<class Record, class Tag>
+inline constexpr char cte_identity = 0;
+
+template<class Record, class Tag, class Alias = void>
+struct cte_role
+{
+    static constexpr auto identity = &cte_identity<Record, Tag>;
+};
+
+template<class Role>
+inline constexpr const void* cte_id = nullptr;
+
+template<class T, class Tag, class Alias>
+inline constexpr const void* cte_id<cte_role<T, Tag, Alias>> = cte_role<T, Tag, Alias>::identity;
+
+struct shape_only {};
+
+template<class Source, class DB>
+auto describe_source(DB& db)
+{
+    using T = typename Source::entity_type;
+    constexpr auto id = cte_id<typename Source::role_type>;
+    if constexpr (id != nullptr || std::same_as<DB, shape_only>)
+        return source_description{entity_descriptor<T>::metadata, id};
+    else
+        return source_description{describe_table(db, std::type_identity<T>{})};
+}
+
 template<class L, class R>
 concept same_source = std::same_as<typename L::owner_type, typename R::owner_type>
     && (std::same_as<typename L::role_type, typename R::role_type>
@@ -70,7 +99,8 @@ public:
     static constexpr std::array nullability{Sources::nullable...};
     static constexpr std::size_t size = sizeof...(Sources);
     static constexpr std::array sources{
-        source_description{entity_descriptor<typename Sources::entity_type>::metadata}...};
+        source_description{entity_descriptor<typename Sources::entity_type>::metadata,
+                           detail::cte_id<typename Sources::role_type>}...};
 
     template<std::size_t Index>
     using source_at = std::tuple_element_t<Index, std::tuple<Sources...>>;
@@ -101,8 +131,7 @@ public:
     // The executing backend supplies its own table descriptors through ADL.
     static auto describe_sources(auto& db)
     {
-        return std::array{source_description{
-            describe_table(db, std::type_identity<typename Sources::entity_type>{})}...};
+        return std::array{detail::describe_source<Sources>(db)...};
     }
 
     template<class Source>

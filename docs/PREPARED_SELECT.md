@@ -60,6 +60,9 @@ before binding. No query or span into its storage needs to survive preparation.
 
 | Change | Behavior |
 |---|---|
+| Different [window](ANALYTICS.md) offset, bucket count or ROWS distance | Bind the new checked value |
+| Different window partition, ordering or frame edge kind | Prepare a separate statement |
+| Changes inside a CTE, recursive branch, subquery or set operation | Apply the same rules in each branch |
 | Different comparison operand or text length | Bind the new value |
 | Different nonnegative LIMIT or OFFSET value | Bind it when that clause was prepared |
 | Different IN elements with the same count | Bind new elements, preserving order |

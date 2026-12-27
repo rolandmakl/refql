@@ -15,6 +15,7 @@
 #include <refql/query/arithmetic.hpp>
 #include <refql/query/dynamic_projection.hpp>
 #include <refql/query/source.hpp>
+#include <refql/query/window.hpp>
 
 namespace refql {
 
@@ -38,6 +39,32 @@ struct projected_query
 };
 
 namespace detail {
+
+// The same layout check works at constant evaluation and for runtime fields.
+// Type identity includes custom codec types and tracks optionality separately.
+template<class T>
+inline constexpr char column_type_id = 0;
+
+struct column_type
+{
+    const char* type;
+    bool nullable;
+};
+
+template<class T>
+constexpr column_type column_type_of{&column_type_id<typename unwrap_optional<T>::type>, is_optional<T>};
+
+template<class R>
+consteval auto record_types()
+{
+    std::array<column_type, entity_descriptor<R>::members.size()> out{};
+    std::size_t n = 0;
+    template for (constexpr auto member : entity_descriptor<R>::members) {
+        using value = [:std::meta::type_of(member):];
+        out[n++] = column_type_of<value>;
+    }
+    return out;
+}
 
 template<class T, class R = T>
 struct record_projection
@@ -85,7 +112,7 @@ struct named_projection : record_projection<T, R>
 };
 
 template<class Item>
-concept projection_item = typed_field<Item> || aggregate<Item> || computed<Item>;
+concept projection_item = typed_field<Item> || aggregate<Item> || computed<Item> || window_item<Item>;
 
 template<class Scope, class Item>
 struct selection;
@@ -121,10 +148,15 @@ struct selection<Scope, Item>
     static auto read(const auto& row, int position) { return read_value<output>(row, position); }
 };
 
-template<class Scope, aggregate Item>
+template<class Scope, class Item> requires (aggregate<Item> || window_item<Item>)
 struct selection<Scope, Item>
 {
-    static constexpr bool accepted = Item::template accepted<Scope>;
+    static constexpr bool accepted = [] {
+        if constexpr (window_item<Item>)
+            return Item::template accepts<Scope>();
+        else
+            return Item::template accepted<Scope>;
+    }();
     static consteval projection_term term() { return Item::template term<Scope>(); }
 
     static auto read(const auto& row, int position)
@@ -138,7 +170,7 @@ consteval auto selection_type()
 {
     if constexpr (computed<Item>)
         return std::type_identity<typename selection<Scope, Item>::output>{};
-    else if constexpr (aggregate<Item>)
+    else if constexpr (aggregate<Item> || window_item<Item>)
         return std::type_identity<typename Item::value_type>{};
     else
         return std::type_identity<projected_type<Scope, Item>>{};
@@ -152,6 +184,9 @@ consteval bool unique_terms()
 {
     constexpr std::array terms{selection<Scope, Items>::term()...};
     for (auto term : terms) {
+        // Window specifications and offsets can differ at runtime.
+        if (term.window != window_kind::none)
+            continue;
         if (std::ranges::count(terms, term) != 1)
             return false;
         if (term.aggregate == aggregate_kind::count_rows)
@@ -166,7 +201,7 @@ consteval bool unique_terms()
 
 template<class Scope, class... Items>
 concept valid_selection = (sizeof...(Items) > 0) && (projection_item<Items> && ...)
-    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items>) && ...) || (aggregate<Items> && ...))
+    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items> || window_item<Items>) && ...) || (aggregate<Items> && ...))
     && (selection<Scope, Items>::accepted && ...) && (unique_terms<Scope, Items...>());
 
 // Dynamic builders check runtime ordering before dispatch.
@@ -189,6 +224,46 @@ result<Result> decode_tuple(const auto& row, int position, auto&&... previous)
         return decode_tuple<Scope, Result, Rest...>(row, position + 1,
                                                     std::move(previous)..., std::move(*value));
 }
+
+// Only expressions with parameters contribute runtime values to the SELECT list.
+template<class... Items>
+struct projection_operands
+{
+    std::tuple<Items...> items;
+
+    template<class Scope>
+    auto describe_windows() const requires (window_item<Items> || ...)
+    {
+        constexpr std::size_t count = (std::size_t{0} + ... + window_item<Items>);
+        std::array<window_description, count> specs{};
+        std::size_t n = 0;
+        auto add = [&]<class I>(const I& item) {
+            if constexpr (window_item<I>)
+                specs[n++] = item.spec.template describe<Scope>();
+        };
+        std::apply([&](const auto&... item) { (add(item), ...); }, items);
+        return specs;
+    }
+
+    bool valid_arguments() const requires (window_item<Items> || ...)
+    {
+        auto check = []<class I>(const I& item) {
+            if constexpr (window_item<I>)
+                return item.valid();
+            return true;
+        };
+        return std::apply([&](const auto&... item) { return (check(item) && ...); }, items);
+    }
+
+    void visit(auto& bind) const requires ((computed<Items> || window_item<Items>) || ...)
+    {
+        auto operand = [&]<class I>(const I& item) {
+            if constexpr (computed<I> || window_item<I>)
+                item.visit(bind);
+        };
+        std::apply([&](const auto&... item) { (operand(item), ...); }, items);
+    }
+};
 
 template<class T, class Scope, class First, class... Rest>
 struct positional_projection : projection_operands<First, Rest...>

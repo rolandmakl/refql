@@ -12,8 +12,7 @@ inline std::size_t parameter_count(select_description d)
     if (d.combination)
         return parameter_count(d.combination->left) + parameter_count(d.combination->right);
     std::size_t n = d.has_limit + d.has_offset;
-    for (auto term : d.projection)
-        n += term.arithmetic.parameter;
+    n += projection_slots(d);
     for (auto node : d.predicate)
         n += node.operand_count;
     for (auto node : d.having)
@@ -25,12 +24,26 @@ inline result<std::string> combination_sql(select_description root, std::string_
                                            std::size_t maximum, auto aggregate, auto ordering)
 {
     auto invalid = [](const char* reason) { return std::unexpected(error{-1, -1, reason, "select"}); };
+    std::vector<const void*> bindings;
     auto render = [&](this auto& self, select_description query, std::size_t start, std::size_t depth,
                       std::string condition) -> result<std::string> {
         using enum combination_kind;
         if (start > maximum)
             return invalid("too many parameters");
         if (!query.combination) {
+            std::vector<source_description> resolved;
+            if (!bindings.empty() && std::ranges::any_of(query.sources, &source_description::cte)) {
+                resolved.assign(query.sources.begin(), query.sources.end());
+                for (auto& source : resolved) {
+                    if (!source.cte)
+                        continue;
+                    auto it = std::ranges::find(bindings, source.cte);
+                    if (it == bindings.end())
+                        return invalid("unbound CTE source");
+                    source.binding = it - bindings.begin();
+                }
+                query.sources = resolved;
+            }
             if (auto status = validate(query, maximum - start, -1, -1); !status)
                 return std::unexpected(std::move(status.error()));
             // Nested pages use a single disjunction so a correlation applies
@@ -40,8 +53,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 auto boundary = *node;
                 range_slots = boundary.operand_count;
                 boundary.operand_index += start;
-                for (auto term : query.projection)
-                    boundary.operand_index += term.arithmetic.parameter;
+                boundary.operand_index += projection_slots(query);
                 builder ranges(128);
                 ranges.scope = depth;
                 bool first = true;
@@ -70,7 +82,71 @@ inline result<std::string> combination_sql(select_description root, std::string_
             return std::move(text).finish();
         }
 
-        const auto& [kind, left, right, outer, inner] = *query.combination;
+        if (query.combination->kind == with) {
+            const auto base = bindings.size();
+            builder definitions(256);
+            bool recursive = false;
+            while (query.combination && query.combination->kind == with) {
+                const auto& def = *query.combination;
+                if (!def.cte || def.names.empty() || std::ranges::contains(bindings, def.cte))
+                    return invalid("invalid or duplicate CTE");
+                if (bindings.size() != base)
+                    definitions.append(", ");
+                definitions.append("c").number(bindings.size()).append("(");
+                bool first = true;
+                for (auto name : def.names) {
+                    if (!first)
+                        definitions.append(", ");
+                    definitions.identifier(name);
+                    first = false;
+                }
+                definitions.append(") AS (");
+                if (def.recursive) {
+                    recursive = true;
+                    auto parts = def.right.combination;
+                    if (!parts || (parts->kind != union_all && parts->kind != union_distinct))
+                        return invalid("expected recursive UNION");
+                    auto anchor = self(parts->left, start, depth + 1, {});
+                    if (!anchor)
+                        return anchor;
+                    definitions.append("SELECT * FROM (").append(*anchor).append(") AS seed");
+                    definitions.append(parts->kind == union_all ? " UNION ALL " : " UNION ");
+                    bindings.push_back(def.cte);
+                    const auto& step = parts->right;
+                    if (step.combination || !step.windows.empty() || !step.ordering.empty() || step.has_limit || step.has_offset
+                        || !step.grouping.empty() || std::ranges::any_of(step.projection, [](auto term) {
+                            return term.aggregate != aggregate_kind::none;
+                        }))
+                        return invalid("recursive step must be a plain SELECT");
+                    auto next = self(step, start + parameter_count(parts->left), depth + 1, {});
+                    if (!next)
+                        return next;
+                    definitions.append(*next);
+                } else {
+                    auto body = self(def.right, start, depth + 1, {});
+                    if (!body)
+                        return body;
+                    definitions.append(*body);
+                    bindings.push_back(def.cte);
+                }
+                definitions.append(") ");
+                start += parameter_count(def.right);
+                query = def.left;
+            }
+            auto body = self(query, start, depth, std::move(condition));
+            bindings.resize(base);
+            if (!body)
+                return body;
+            definitions.append(*body);
+            return (recursive ? "WITH RECURSIVE " : "WITH ") + std::move(definitions).finish();
+        }
+
+        const auto& node = *query.combination;
+        const auto kind = node.kind;
+        const auto& left = node.left;
+        const auto& right = node.right;
+        const auto outer = node.outer;
+        const auto inner = node.inner;
         if (kind == probe) {
             auto sub = self(left, start, depth + 1, {});
             if (!sub)

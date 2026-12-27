@@ -55,46 +55,20 @@ struct insert_values : returnable<T>
     }
 };
 
-// The same layout check works at constant evaluation and for runtime fields.
-// Type identity includes custom codec types. Only required -> optional widens.
-template<class T>
-inline constexpr char column_type_id = 0;
-
-struct insert_type
-{
-    const char* type;
-    bool nullable;
-};
-
-template<class T>
-constexpr insert_type insert_type_of{&column_type_id<typename unwrap_optional<T>::type>, is_optional<T>};
-
-template<class R>
-consteval auto record_types()
-{
-    std::array<insert_type, entity_descriptor<R>::members.size()> out{};
-    std::size_t n = 0;
-    template for (constexpr auto member : entity_descriptor<R>::members) {
-        using value = [:std::meta::type_of(member):];
-        out[n++] = insert_type_of<value>;
-    }
-    return out;
-}
-
 template<class Q>
 consteval auto select_types()
 {
     using P = output_of_t<Q>;
     if constexpr (requires { typename P::values; })
         return []<class... V>(std::type_identity<std::tuple<V...>>) {
-            return std::array{insert_type_of<V>...};
+            return std::array{column_type_of<V>...};
         }(std::type_identity<typename P::values>{});
     else
         return record_types<typename Q::row_type>();
 }
 
 template<class T>
-constexpr bool compatible_insert(std::span<const std::size_t> columns, std::span<const insert_type> values)
+constexpr bool compatible_insert(std::span<const std::size_t> columns, std::span<const column_type> values)
 {
     constexpr auto target = record_types<T>();
     if (values.empty() || columns.size() != values.size())
@@ -217,7 +191,7 @@ template<table_entity T, detail::read_query Q, std::ranges::input_range Range>
     std::vector<std::size_t> targets;
     for (auto field : fields)
         targets.push_back(field.column().field_index);
-    std::vector<detail::insert_type> types;
+    std::vector<detail::column_type> types;
     if constexpr (!detail::batch_projection<detail::output_of_t<Q>>) {
         constexpr auto layout = detail::select_types<Q>();
         types.assign(layout.begin(), layout.end());
@@ -227,7 +201,7 @@ template<table_entity T, detail::read_query Q, std::ranges::input_range Range>
             template for (constexpr auto column : scope::columns) {
                 using F = typename detail::scoped_field<scope, column>::type;
                 if (term.column == column)
-                    types.push_back(detail::insert_type_of<detail::projected_type<scope, F>>);
+                    types.push_back(detail::column_type_of<detail::projected_type<scope, F>>);
             }
         }
     }

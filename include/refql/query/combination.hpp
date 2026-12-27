@@ -11,6 +11,9 @@ template<class Q>
 concept read_query = requires { typename Q::row_type; typename Q::scope_type; }
     && (entity_query<Q> || requires(const Q& q) { q.base; q.projection; } || requires { Q::combination; });
 
+template<class Q>
+concept compound_read = read_query<Q> && requires { Q::combination; };
+
 template<read_query Q>
 decltype(auto) output_of(const Q& q)
 {
@@ -90,7 +93,15 @@ auto describe_read(DB& db, const Q& q, Run run)
                     if (!std::ranges::equal(left.projection, right.projection))
                         return std::unexpected(error{-1, -1, "runtime projection layouts differ", "set"});
                 }
-                query_combination tree{Q::combination, left, right, q.outer, q.inner};
+                query_combination tree{Q::combination, left, right};
+                if constexpr (Q::combination == combination_kind::with) {
+                    tree.cte = Q::identity;
+                    tree.names = Q::names;
+                    tree.recursive = Q::recursive;
+                } else {
+                    tree.outer = q.outer;
+                    tree.inner = q.inner;
+                }
                 left.combination = &tree;
                 return run(left);
             });
@@ -250,8 +261,20 @@ template<detail::read_query L, detail::read_query R>
     });
 }
 
-template<class DB, combination_kind Kind, class L, class R>
-[[nodiscard]] auto execute(DB& db, const detail::combined_query<Kind, L, R>& query)
+template<detail::preparable_backend DB, detail::compound_read Q>
+[[nodiscard]] auto prepare_select(DB& db, const Q& query)
+{
+    return detail::describe_read(db, query, [&](select_description d) {
+        return prepare_select_handle(db, d).transform([&](auto&& handle) {
+            using plan = detail::prepared_select<Q, Q, detail::output_of_t<Q>,
+                                                 std::remove_cvref_t<decltype(handle)>>;
+            return plan(std::move(handle), {}, d);
+        });
+    });
+}
+
+template<class DB, detail::compound_read Q>
+[[nodiscard]] auto execute(DB& db, const Q& query)
 {
     return detail::describe_read(db, query, [&](select_description d) {
         auto write = detail::query_writer(query, "select");
@@ -259,8 +282,8 @@ template<class DB, combination_kind Kind, class L, class R>
     });
 }
 
-template<class DB, combination_kind Kind, class L, class R, class... Options>
-[[nodiscard]] auto stream(DB& db, const detail::combined_query<Kind, L, R>& query, const Options&... options)
+template<class DB, detail::compound_read Q, class... Options>
+[[nodiscard]] auto stream(DB& db, const Q& query, const Options&... options)
 {
     return detail::describe_read(db, query, [&](select_description d) {
         auto write = detail::query_writer(query, "select");
@@ -268,9 +291,9 @@ template<class DB, combination_kind Kind, class L, class R, class... Options>
     });
 }
 
-template<class DB, combination_kind Kind, class L, class R>
-    requires detail::batch_projection<detail::output_of_t<L>>
-[[nodiscard]] auto execute_batch(DB& db, const detail::combined_query<Kind, L, R>& query)
+template<class DB, detail::compound_read Q>
+    requires detail::batch_projection<detail::output_of_t<Q>>
+[[nodiscard]] auto execute_batch(DB& db, const Q& query)
 {
     return detail::describe_read(db, query, [&](select_description d) {
         auto write = detail::query_writer(query, "select");
@@ -278,14 +301,14 @@ template<class DB, combination_kind Kind, class L, class R>
     });
 }
 
-template<class DB, combination_kind Kind, class L, class R, class Visitor, class... Options>
-    requires detail::cursor_backend<DB, Options...> && detail::view_visitor<Visitor, detail::output_of_t<L>>
-[[nodiscard]] result<void> for_each_view(DB& db, const detail::combined_query<Kind, L, R>& query,
+template<class DB, detail::compound_read Q, class Visitor, class... Options>
+    requires detail::cursor_backend<DB, Options...> && detail::view_visitor<Visitor, detail::output_of_t<Q>>
+[[nodiscard]] result<void> for_each_view(DB& db, const Q& query,
                                          Visitor&& visit, const Options&... options)
 {
     return detail::describe_read(db, query, [&](select_description d) {
         auto write = detail::query_writer(query, "select");
-        return detail::visit_rows<detail::output_of_t<L>>(db, d, write, visit, options...);
+        return detail::visit_rows<detail::output_of_t<Q>>(db, d, write, visit, options...);
     });
 }
 

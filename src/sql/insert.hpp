@@ -10,7 +10,8 @@ inline bool append_returning(builder& sql, table_metadata table, std::span<const
 {
     for (std::size_t i = 0; i < fields.size(); ++i) {
         auto term = fields[i];
-        if (term.aggregate != aggregate_kind::none || term.arithmetic.operation != arithmetic_op::none
+        if (term.window != window_kind::none || term.aggregate != aggregate_kind::none
+            || term.arithmetic.operation != arithmetic_op::none
             || term.column.source_index || term.column.field_index >= table.columns.size())
             return false;
         sql.append(i ? ", " : " RETURNING ").identifier(table.columns[term.column.field_index].name);

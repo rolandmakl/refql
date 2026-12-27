@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M13 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M14 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -299,8 +299,22 @@ use the existing ADL boundary and caller-controlled transactions.
 
 | Increment | Status and deliverable |
 |---|---|
-| M14a | Planned. Common table expressions with scoped query sources (formerly M13l). |
-| M14b | Planned. Window functions with explicit partitioning and ordering (formerly M13m). |
+| M14a.1 | Complete. Read-only `cte<T, Role>` sources, aliases and scoped field resolution. |
+| M14a.2 | Complete. Typed and dynamic definitions, named outputs and runtime layout checks. |
+| M14a.3 | Complete. Dependent definitions, self joins, subqueries, set operations and INSERT SELECT. |
+| M14a.4 | Complete. Recursive UNION ALL and UNION with checked seed and step records. |
+| M14a.5 | Complete. Prepared compound reads, deterministic binding, streaming, borrowed callbacks and runtime batches. |
+| M14b.1 | Complete. Typed and runtime partitions, ordering and checked source membership. |
+| M14b.2 | Complete. Row numbering, ranking, distribution and buckets. |
+| M14b.3 | Complete. Windowed counts, sums, averages and extrema with existing aggregate checks. |
+| M14b.4 | Complete. Lag, lead, first, last and nth values with nullable results and checked offsets. |
+| M14b.5 | Complete. Explicit ROWS frames with validated endpoints and bound distances. |
+| M14b.6 | Complete. Combined ranking and filtering, dynamic projections, prepared shape checks and [benchmarks](docs/ANALYTICS.md#measurements). |
+
+The [guide](docs/ANALYTICS.md) and [shared tests](tests/shared/analytics.hpp)
+cover both SQL backends. Recursive steps use a single plain SELECT.
+RANGE, GROUPS, EXCLUDE, materialization hints and engine-specific recursive
+extensions remain deferred.
 
 ## O1–O7 — Runtime optimization pass
 
@@ -643,7 +657,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M11d — Installed consumer verification | Complete ([test](tests/package/verify.cmake)) |
 | M12 — Common refql additions | Complete ([guide](docs/RELATIONS.md), [tests](tests/shared/relations.hpp)) |
 | M13 — Relational queries and writes | Complete ([guide](docs/RELATIONAL_QUERIES.md), [tests](tests/shared/relational.hpp)) |
-| M14 — Common table expressions and window functions | Planned |
+| M14 — Common table expressions and window functions | Complete ([guide](docs/ANALYTICS.md), [tests](tests/shared/analytics.hpp)) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

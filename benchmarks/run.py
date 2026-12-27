@@ -102,6 +102,13 @@ if __name__ == "__main__":
         compilation(tree, backend)
     elif action in ("benchmark-lookup", "benchmark-change"):
         postgres_key_groups(tree, action.removeprefix("benchmark-"))
+    elif action in ("benchmark-analytics", "benchmark-analytics-compare"):
+        workload = action.removeprefix("benchmark-").replace("-", "_")
+        target = f"bench_{backend}_{workload}"
+        command("cmake", "--build", tree, "--parallel", "3", "--target", target)
+        command(tree / "benchmarks" / target, "--benchmark_min_time=0.1s", "--benchmark_repetitions=7",
+                "--benchmark_enable_random_interleaving=true", "--benchmark_out_format=json",
+                f"--benchmark_out={tree / (workload + '.json')}")
     elif action == "benchmark-stream":
         postgres_streams(tree)
     else:

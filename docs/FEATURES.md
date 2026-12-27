@@ -38,6 +38,8 @@ CMake discovery from versions actually tested.
 | [Cardinality, subqueries and set operations](RELATIONAL_QUERIES.md#cardinality-and-composition) | Yes | Yes |
 | [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
+| [CTEs and recursive queries](ANALYTICS.md#recursive-queries) | Typed, runtime and prepared | Typed, runtime and prepared |
+| [Window functions](ANALYTICS.md#window-results) | Ranking, navigation, aggregates and ROWS frames | Same |
 | [Keyset pagination](KEYSET.md) | Typed and dynamic single-source orders with a primary key | Same |
 | Ordered NULLs | First ascending, last descending | Same, with explicit placement on nullable expressions |
 | [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered, single-row or chunked execution |

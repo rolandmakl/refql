@@ -69,6 +69,8 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 
 | Task | Main entry points | Guide |
 |---|---|---|
+| Define scoped sources | `cte<T, Role>`, `as`, `alias`, `recursive`, `with` | [CTEs](ANALYTICS.md#sources-and-dependencies) |
+| Rank and calculate across rows | `window`, `dynamic_window`, `partition_by`, `order_by`, `rows_between`, `over` | [Window functions](ANALYTICS.md#window-results) |
 | Continue after a record | `keyset()`, `after(last)` | [Keyset pagination](KEYSET.md) |
 | Filter, order and page | `select<T>()`, `field<^^T::member>`, `where`, `order_by`, `limit`, `offset` | [Typed expressions](QUERY.md) |
 | Compose at runtime | `dynamic_select<T>()`, `dynamic()`, `resolve`, `in` | [Dynamic fields](DYNAMIC.md) |

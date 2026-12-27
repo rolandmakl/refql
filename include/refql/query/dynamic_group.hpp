@@ -12,7 +12,7 @@ inline constexpr group_keys_t group_keys{};
 namespace detail {
 
 template<class T, class Scope, class... Aggregates>
-class dynamic_group_projection
+class dynamic_group_projection : public projection_operands<Aggregates...>
 {
     using keys = dynamic_projection<T, selection_scope_t<T, Scope>>;
     using key_row = typename keys::row_type;
@@ -23,11 +23,19 @@ public:
     using row_type = std::conditional_t<sizeof...(Aggregates) == 0, key_row,
         std::tuple<key_row, typename Aggregates::value_type...>>;
 
-    explicit dynamic_group_projection(std::span<const column_ref> grouping)
+    explicit dynamic_group_projection(std::span<const column_ref> grouping, Aggregates... terms)
+        : projection_operands<Aggregates...>{{std::move(terms)...}}
     {
         fields_.reserve(grouping.size() + sizeof...(Aggregates));
         for (auto column : grouping)
             fields_.push_back({column});
+        (fields_.push_back(selection<Scope, Aggregates>::term()), ...);
+    }
+
+    explicit dynamic_group_projection(keys&& prefix, Aggregates... terms)
+        : projection_operands<Aggregates...>{{std::move(terms)...}}, fields_(std::move(prefix.fields_))
+    {
+        fields_.reserve(fields_.size() + sizeof...(Aggregates));
         (fields_.push_back(selection<Scope, Aggregates>::term()), ...);
     }
 

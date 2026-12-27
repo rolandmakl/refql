@@ -29,6 +29,9 @@ template<class Scope, class Projection>
 result<void> validate_select(const Projection& projection, const select_description& description,
                              std::int64_t limit, std::int64_t offset)
 {
+    if constexpr (requires { projection.valid_arguments(); })
+        if (!projection.valid_arguments())
+            return std::unexpected(error{-1, -1, "invalid window offset or frame", "select"});
     if (limit < 0 || offset < 0)
         return std::unexpected(error{-1, -1, "limit or offset outside [0, INT64_MAX]", "select"});
 
@@ -38,6 +41,7 @@ result<void> validate_select(const Projection& projection, const select_descript
         if (projection.fields().empty())
             return std::unexpected(error{-1, -1, "empty projection", "select"});
         if (description.grouping.empty() && !description.ordering.empty()
+            && projection.fields().front().window == window_kind::none
             && projection.fields().front().aggregate != aggregate_kind::none)
             return std::unexpected(error{-1, -1, "ungrouped aggregate cannot order by a source field", "select"});
     }
@@ -54,8 +58,8 @@ result<void> validate_select(const Projection& projection, const select_descript
 
         if constexpr (!static_grouped_scope<Scope>) {
             for (auto field : projection.fields())
-                if (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
-                    && !field.arithmetic.parameter && !allowed({field.arithmetic.right})))
+                if (field.window == window_kind::none && (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
+                    && !field.arithmetic.parameter && !allowed({field.arithmetic.right}))))
                     return std::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
             for (auto node : description.having) {
                 using enum expression_op;
@@ -130,7 +134,7 @@ auto query_writer(const auto& query, const char* operation, const auto&... proje
             if constexpr (requires { projection.visit(bind); })
                 projection.visit(bind);
         };
-        if constexpr (sizeof...(projections))
+        if constexpr (sizeof...(projections) && !requires { query.combination; })
             (project(projections), ...);
         query.visit(bind);
         return status;
@@ -163,7 +167,13 @@ auto with_description(const Query& query, const Projection& projection, const So
     return validate_select<typename Query::scope_type>(projection, description, limit, offset).and_then([&] {
         description.sources = sources;
         description.projection = projection.fields();
-        return run(description);
+        if constexpr (requires { projection.template describe_windows<typename Query::scope_type>(); }) {
+            auto specs = projection.template describe_windows<typename Query::scope_type>();
+            description.windows = specs;
+            return run(description);
+        } else {
+            return run(description);
+        }
     });
 }
 

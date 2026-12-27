@@ -38,11 +38,41 @@ struct runtime_clauses
     }
 };
 
+struct window_shape
+{
+    std::vector<column_ref> partition;
+    std::vector<sort_term> ordering;
+    frame_edge first;
+    frame_edge last;
+
+    explicit window_shape(window_description w)
+        : partition(std::from_range, w.partition), ordering(std::from_range, w.ordering),
+          first(w.first), last(w.last) {}
+
+    bool matches(window_description w) const
+    {
+        return first == w.first && last == w.last && std::ranges::equal(partition, w.partition)
+            && std::ranges::equal(ordering, w.ordering);
+    }
+};
+
 struct runtime_selection
 {
     std::vector<projection_term> fields;
-    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection) {}
-    bool matches(select_description d) const { return std::ranges::equal(fields, d.projection); }
+    std::vector<window_shape> windows;
+
+    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection)
+    {
+        windows.reserve(d.windows.size());
+        for (auto spec : d.windows)
+            windows.emplace_back(spec);
+    }
+
+    bool matches(select_description d) const
+    {
+        return std::ranges::equal(fields, d.projection) && std::ranges::equal(windows, d.windows,
+            [](const window_shape& shape, window_description w) { return shape.matches(w); });
+    }
 };
 
 struct static_clauses
@@ -57,12 +87,59 @@ inline constexpr bool batch_projection = false;
 template<class T, class Scope>
 inline constexpr bool batch_projection<dynamic_projection<T, Scope>> = true;
 
+// Source identities and tree topology are fixed by the query type.
+// Snapshot the runtime choices in every branch, never the bound values.
+struct compound_shape
+{
+    std::vector<std::pair<runtime_clauses, runtime_selection>> leaves;
+    std::vector<std::pair<column_ref, column_ref>> links;
+
+    explicit compound_shape(select_description d)
+    {
+        auto save = [&](this auto& self, select_description branch) -> void {
+            if (auto node = branch.combination) {
+                links.emplace_back(node->outer, node->inner);
+                self(node->left);
+                self(node->right);
+            } else {
+                leaves.emplace_back(branch, branch);
+            }
+        };
+        save(d);
+    }
+
+    bool matches(select_description d) const
+    {
+        auto leaf = leaves.begin();
+        auto link = links.begin();
+        auto check = [&](this auto& self, select_description branch) -> bool {
+            if (auto node = branch.combination) {
+                if (link == links.end() || *link++ != std::pair{node->outer, node->inner})
+                    return false;
+                return self(node->left) && self(node->right);
+            }
+            if (leaf == leaves.end())
+                return false;
+            auto& [clauses, selection] = *leaf++;
+            return clauses.matches(branch) && selection.matches(branch);
+        };
+        return check(d) && leaf == leaves.end() && link == links.end();
+    }
+};
+
 template<class Query, class Base, class Projection, class Handle>
 class prepared_select
 {
-    using clauses = std::conditional_t<requires { Base::description.has_limit; }, static_clauses, runtime_clauses>;
-    using selection = std::conditional_t<requires { Projection::fields(); }, static_clauses, runtime_selection>;
-    using sources = std::array<source_description, Base::scope_type::size>;
+    static constexpr bool compound = requires { Query::combination; };
+    using clauses = std::conditional_t<compound, compound_shape,
+        std::conditional_t<requires { Base::description.has_limit; }, static_clauses, runtime_clauses>>;
+    static constexpr bool fixed_output = [] {
+        if constexpr (requires { Projection::fields(); })
+            return std::ranges::none_of(Projection::fields(), [](auto term) { return term.window != window_kind::none; });
+        return false;
+    }();
+    using selection = std::conditional_t<compound || fixed_output, static_clauses, runtime_selection>;
+    using sources = std::array<source_description, compound ? 0 : Base::scope_type::size>;
 
     Handle handle_;
     sources sources_;
@@ -72,7 +149,7 @@ class prepared_select
     template<retrieval Mode>
     auto run(const Base& base, auto&& projection, auto&... args)
     {
-        return with_description(base, projection, sources_, [&](select_description d) {
+        auto checked = [&](select_description d) {
             auto dispatch = [&] {
                 return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d, args...);
             };
@@ -80,13 +157,21 @@ class prepared_select
                 return decltype(dispatch())(std::unexpected(error{-1, -1,
                     "query shape differs from prepared SELECT", "select"}));
             return dispatch();
-        });
+        };
+        if constexpr (compound) {
+            shape_only metadata;
+            return describe_read(metadata, base, checked);
+        } else {
+            return with_description(base, projection, sources_, checked);
+        }
     }
 
     template<retrieval Mode>
     auto invoke(auto&& query, auto&... args)
     {
-        if constexpr (std::same_as<Query, Base>)
+        if constexpr (compound)
+            return run<Mode>(query, output_of(query), args...);
+        else if constexpr (std::same_as<Query, Base>)
             return run<Mode>(query, Projection{}, args...);
         else
             return run<Mode>(query.base, std::forward<decltype(query)>(query).projection, args...);
