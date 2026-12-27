@@ -81,7 +81,7 @@ options. Compare [types and features](FEATURES.md) before sharing a schema.
 
 Use [the packaging guide](PACKAGING.md) for a standalone CMake application.
 Request `sqlite_mapping` or `postgres_mapping` for reflected records. Request
-`sqlite` or `postgres` for the C++23 drivers alone.
+`sqlite` or `postgres` for the C++20 drivers alone.
 
 ## Build from a source checkout
 
@@ -101,6 +101,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 For PostgreSQL set `REFQL_BUILD_POSTGRES` to `ON` before adding the
 subdirectory and link `refql::postgres_mapping`. Set `REFQL_BUILD_SQLITE`
 to `OFF` for a PostgreSQL-only build. The mapping targets propagate C++26
-and `-freflection`. The raw drivers use C++23. Use the same compiler and
+and `-freflection`. For a C++20 application, set `REFQL_BUILD_MAPPING` to
+`OFF` before `add_subdirectory` and link `refql::sqlite` or `refql::postgres`. Use the same compiler and
 standard library for the application and refql. See the [toolchain and
 IDE guide](DEVELOPMENT.md) for the verified setup.

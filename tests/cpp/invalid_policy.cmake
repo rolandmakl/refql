@@ -1,5 +1,5 @@
 execute_process(
-    COMMAND "${CXX}" -std=c++23 -fsyntax-only -fno-diagnostics-show-caret "-I${INCLUDE_DIR}"
+    COMMAND "${CXX}" -std=c++20 -fsyntax-only "-I${INCLUDE_DIR}"
             "${CMAKE_CURRENT_LIST_DIR}/invalid_policy.cpp"
     RESULT_VARIABLE status
     ERROR_VARIABLE diagnostics)

@@ -71,7 +71,7 @@ if (selected_names)
 
 auto sort = refql::dynamic_field<User>::resolve(sort_by);
 if (!sort)
-    return std::unexpected(sort.error());
+    return refql::unexpected(sort.error());
 query.order_by(sort->descending());
 auto users = refql::execute(database, query);
 ```
@@ -112,10 +112,10 @@ builder accepts individual selectors or a range of them.
 ```cpp
 auto column = refql::dynamic_field<User>::resolve(requested_name);
 if (!column)
-    return std::unexpected(column.error());
+    return refql::unexpected(column.error());
 auto query = refql::select<User>().project(*column);
 if (!query)
-    return std::unexpected(query.error());
+    return refql::unexpected(query.error());
 auto rows = refql::execute(database, *query);
 ```
 
@@ -134,11 +134,11 @@ auto rows = refql::stream(database, refql::select<User>()
     .order_by(refql::field<^^User::id>.ascending())
     .project(refql::field<^^User::username>));
 if (!rows)
-    return std::unexpected(rows.error());
+    return refql::unexpected(rows.error());
 
 for (const auto& username : *rows) {
     if (!username)
-        return std::unexpected(username.error());
+        return refql::unexpected(username.error());
     process(*username);
 }
 ```

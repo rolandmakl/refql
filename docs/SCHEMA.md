@@ -25,7 +25,7 @@ refql::result<void> install(refql::sqlite::connection& db)
 {
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(tx.error());
+        return refql::unexpected(tx.error());
     auto created = refql::sqlite::create_table<user>(db);
     if (!created)
         return created;

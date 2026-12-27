@@ -27,7 +27,7 @@ result<void> read_one(statement& stmt, operation_callback<const row_view> read, 
 {
     auto row = stmt.step();
     if (!row)
-        return std::unexpected(std::move(row.error()));
+        return refql::unexpected(std::move(row.error()));
     if (!*row) {
         if (required)
             return detail::failure(SQLITE_CONSTRAINT, "insert", "expected one inserted row");
@@ -36,7 +36,7 @@ result<void> read_one(statement& stmt, operation_callback<const row_view> read, 
     auto decoded = read(**row);
     auto end = stmt.step();
     if (!end)
-        return std::unexpected(std::move(end.error()));
+        return refql::unexpected(std::move(end.error()));
     if (*end)
         return detail::failure(SQLITE_MISMATCH, required ? "insert" : "find",
                                "multiple rows for a single key");
@@ -64,9 +64,9 @@ std::string change_sql(table_metadata table, bool update)
 result<std::int64_t> modify(statement& stmt, operation_callback<statement> write)
 {
     if (auto bound = write(stmt); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     if (auto done = stmt.execute(); !done)
-        return std::unexpected(std::move(done.error()));
+        return refql::unexpected(std::move(done.error()));
     return sqlite3_changes64(sqlite3_db_handle(stmt.handle()));
 }
 
@@ -108,7 +108,7 @@ result<statement> prepare_mutation_handle(connection& db, mutation_description q
     auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
     auto text = sql::mutation_sql(query, "main.", '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG);
     if (!text)
-        return std::unexpected(std::move(text.error()));
+        return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);
 }
 
@@ -195,7 +195,7 @@ result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count
 {
     auto stmt = prepare_bulk_insert(db, request.table, request.count, bulk_output::count);
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     return modify(*stmt, request.write);
 }
 
@@ -209,7 +209,7 @@ result<void> execute_bulk_insert(statement& stmt, bulk_insert_request<statement,
     for (;;) {
         auto row = stmt.step();
         if (!row)
-            return std::unexpected(std::move(row.error()));
+            return refql::unexpected(std::move(row.error()));
         if (!*row)
             return status;
         if (status)
@@ -221,7 +221,7 @@ result<void> execute_bulk_insert(connection& db, bulk_insert_request<statement, 
 {
     auto stmt = prepare_bulk_insert(db, request.table, request.count);
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     return execute_bulk_insert(*stmt, request);
 }
 

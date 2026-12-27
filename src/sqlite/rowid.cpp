@@ -9,10 +9,10 @@ namespace {
 
 constexpr auto operation = "insert_many";
 
-std::unexpected<error> at_input(std::size_t index, error cause)
+refql::unexpected<error> at_input(std::size_t index, error cause)
 {
     cause.message = "input " + std::to_string(index) + ": " + cause.message;
-    return std::unexpected(std::move(cause));
+    return refql::unexpected(std::move(cause));
 }
 
 result<void> require_transaction(sqlite3* db)
@@ -41,7 +41,7 @@ result<statement> prepare_rowid_check(connection& db, std::string_view table)
     if (!check)
         return check;
     if (auto bound = check->bind(1, table); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return check;
 }
 
@@ -52,7 +52,7 @@ static result<void> inspect_key(statement& check, std::string_view key)
     };
     auto row = check.step();
     if (!row)
-        return std::unexpected(std::move(row.error()));
+        return refql::unexpected(std::move(row.error()));
     if (!*row)
         return mismatch();
     auto& fields = **row;
@@ -65,7 +65,7 @@ static result<void> inspect_key(statement& check, std::string_view key)
         return mismatch();
     auto end = check.step();
     if (!end)
-        return std::unexpected(std::move(end.error()));
+        return refql::unexpected(std::move(end.error()));
     if (*end)
         return mismatch();
     return {};
@@ -87,16 +87,16 @@ result<rowid_insert> prepare_ordered_insert(connection& db, table_metadata table
 {
     if (use == ordered_use::immediate) {
         if (auto active = require_transaction(db.handle()); !active)
-            return std::unexpected(std::move(active.error()));
+            return refql::unexpected(std::move(active.error()));
     }
     if (table.key_index >= table.columns.size() || !table.columns[table.key_index].generated)
         return detail::failure(SQLITE_MISMATCH, operation, "expected a generated key");
     auto insert = prepare_bulk_insert(db, table, 1, bulk_output::count);
     if (!insert)
-        return std::unexpected(std::move(insert.error()));
+        return refql::unexpected(std::move(insert.error()));
     auto check = detail::prepare_rowid_check(db, table.name);
     if (!check)
-        return std::unexpected(std::move(check.error()));
+        return refql::unexpected(std::move(check.error()));
     return rowid_insert(std::move(*insert), std::move(*check), table.columns[table.key_index].name);
 }
 

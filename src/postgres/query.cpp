@@ -77,7 +77,7 @@ result<prepared_statement> prepare_insert_handle(connection& db, insert_descript
         return detail::select_statement(source, params, db.schema_prefix());
     });
     if (!text)
-        return std::unexpected(std::move(text.error()));
+        return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);
 }
 
@@ -93,7 +93,7 @@ result<std::string> detail::select_statement(select_description query, parameter
     if (query.combination)
         return sql::combination_sql(query, schema, '$', 65535, detail::append_aggregate, append_order);
     if (auto status = sql::validate(query, 65535, -1, -1); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     auto ordering = [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); };
     if (auto boundary = sql::range_boundary(query.predicate)) {
         const auto plan = refql::detail::indexed_order(query.sources.front().table, query.ordering, false)
@@ -118,12 +118,12 @@ result<void> execute_select(connection& db, select_request<parameter_list, row_v
     parameter_list params;
     auto sql = detail::select_statement(request.query, params, db.schema_prefix());
     if (!sql)
-        return std::unexpected(std::move(sql.error()));
+        return refql::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
         return bound;
     auto rows = db.execute(*sql, params);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
@@ -132,7 +132,7 @@ result<prepared_statement> prepare_select_handle(connection& db, select_descript
     parameter_list params;
     auto sql = detail::select_statement(query, params, db.schema_prefix());
     if (!sql)
-        return std::unexpected(std::move(sql.error()));
+        return refql::unexpected(std::move(sql.error()));
     return db.prepare(*sql);
 }
 
@@ -144,7 +144,7 @@ result<void> execute_select(prepared_statement& stmt, select_request<parameter_l
         return bound;
     auto rows = stmt.execute(params);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
@@ -205,7 +205,7 @@ result<cursor> open_select(prepared_statement& stmt, open_select_request<paramet
     parameter_list params;
     params.reserve(stmt.parameter_count());
     if (auto bound = request.write(params); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return cursor::start(stmt, params, options, wait);
 }
 
@@ -225,9 +225,9 @@ result<cursor> open_select(connection& db, open_select_request<parameter_list> r
     parameter_list params;
     auto sql = detail::select_statement(request.query, params, db.schema_prefix());
     if (!sql)
-        return std::unexpected(std::move(sql.error()));
+        return refql::unexpected(std::move(sql.error()));
     if (auto bound = request.write(params); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return cursor::start(db, params, options, wait, sql->c_str());
 }
 
@@ -327,7 +327,7 @@ result<std::optional<row_view>> next_row(cursor& stream)
         return stream.chunk_row();
     case PGRES_TUPLES_OK:
         if (auto closed = close_cursor(stream); !closed)
-            return std::unexpected(std::move(closed.error()));
+            return refql::unexpected(std::move(closed.error()));
         return std::nullopt;
     default: {
         auto error = detail::native_error(db, data, "next_row");

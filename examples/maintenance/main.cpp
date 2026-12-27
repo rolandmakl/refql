@@ -18,13 +18,13 @@ refql::result<void> run(refql::sqlite::connection& db)
 
     auto report = refql::validate_schema<catalog::book, catalog::title_cache>(db);
     if (!report)
-        return std::unexpected(report.error());
+        return refql::unexpected(report.error());
     for (const auto& table : report->tables)
         for (const auto& issue : table.issues)
             std::cerr << table.table << '.' << issue.column << " expected " << issue.expected
                       << ", found " << issue.actual << '\n';
     if (!report->valid())
-        return std::unexpected(refql::error{-1, -1, "schema drift", "inspect"});
+        return refql::unexpected(refql::error{-1, -1, "schema drift", "inspect"});
     std::cout << "Catalog upgraded and title cache rebuilt. Both tables validated.\n";
     return {};
 }

@@ -1,6 +1,7 @@
 #ifndef REFQL_POSTGRES_IDENTIFIER_H
 #define REFQL_POSTGRES_IDENTIFIER_H
 
+#include <exception>
 #include <refql/postgres/codec.hpp>
 #include "../sql/identifier.hpp"
 
@@ -57,7 +58,7 @@ constexpr std::string_view type_name(data_type type)
     case data_type::interval_array: return "INTERVAL[]";
     case data_type::numeric_array: return "NUMERIC[]";
     }
-    std::unreachable();
+    std::terminate();
 }
 
 } // namespace refql::postgres::detail

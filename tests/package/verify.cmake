@@ -18,6 +18,7 @@ file(COPY "${CMAKE_CURRENT_LIST_DIR}/consumer" DESTINATION "${work}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -G "${generator}"
     -S "${work}/consumer" -B "${work}/build" "-DCMAKE_CXX_COMPILER=${cxx}"
     "-DCMAKE_BUILD_TYPE=${config}" "-DCMAKE_PREFIX_PATH=${work}/moved prefix"
+    "-DEXPECT_REFLECTION=${reflection}"
     "-DEXPECT_VERSION=${version}" "-DEXPECT_SQLITE=${sqlite}"
     "-DEXPECT_POSTGRES=${postgres}" "-DEXPECT_MAPPING=${mapping}"
     COMMAND_ERROR_IS_FATAL ANY)

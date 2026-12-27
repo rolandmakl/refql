@@ -30,7 +30,7 @@ inline result<void> rows(statement& stmt, auto visit)
     for (;;) {
         auto row = stmt.step();
         if (!row)
-            return std::unexpected(row.error());
+            return refql::unexpected(row.error());
         if (!*row)
             return {};
         auto status = visit(**row);
@@ -44,7 +44,7 @@ result<T> scalar(statement& stmt, auto read)
 {
     auto row = stmt.step();
     if (!row)
-        return std::unexpected(row.error());
+        return refql::unexpected(row.error());
     if (!*row)
         return failure(SQLITE_ERROR, "scalar", "missing result");
     result<T> value = read(**row);
@@ -52,7 +52,7 @@ result<T> scalar(statement& stmt, auto read)
         return value;
     auto end = stmt.step();
     if (!end)
-        return std::unexpected(end.error());
+        return refql::unexpected(end.error());
     if (*end)
         return failure(SQLITE_ERROR, "scalar", "unexpected extra result");
     return value;

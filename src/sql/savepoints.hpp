@@ -39,7 +39,7 @@ struct savepoints
         auto status = state.savepoint_command(command);
         if (!status) {
             stack.pop_back();
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         }
         return id;
     }
@@ -91,14 +91,14 @@ template<class S, class T>
 result<void> basic_savepoint<S, T>::finish(bool accept)
 {
     if (!active())
-        return std::unexpected(error{-1, -1, "inactive savepoint", "savepoint"});
+        return refql::unexpected(error{-1, -1, "inactive savepoint", "savepoint"});
     auto state = owner_.lock();
     if (state->savepoint_busy())
-        return std::unexpected(error{-1, -1, "connection busy", "savepoint"});
+        return refql::unexpected(error{-1, -1, "connection busy", "savepoint"});
     auto& marks = state->marks;
     const auto index = marks.position(id_);
     if (accept && index + 1 != marks.stack.size())
-        return std::unexpected(error{-1, -1, "nested savepoint still active", "savepoint"});
+        return refql::unexpected(error{-1, -1, "nested savepoint still active", "savepoint"});
     const auto& entry = marks.stack[index];
     auto status = state->savepoint_command(accept ? entry.release : entry.rewind);
     if (status)

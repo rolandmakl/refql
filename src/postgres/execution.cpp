@@ -18,7 +18,7 @@ result<void> parameter_list::bind(int slot, unsigned type, std::optional<std::st
 
 result<result_buffer> connection::execute(std::string_view sql, const parameter_list& parameters)
 {
-    if (!handle() || state_->busy || sql.empty() || sql.contains('\0'))
+    if (!handle() || state_->busy || sql.empty() || sql.find('\0') != sql.npos)
         return detail::failure("execute", "unavailable connection or invalid SQL");
     detail::arguments args(parameters);
     return state_->receive(PQexecParams(handle(), std::string(sql).c_str(), args.count(),
@@ -27,20 +27,20 @@ result<result_buffer> connection::execute(std::string_view sql, const parameter_
 
 result<prepared_statement> connection::prepare(std::string_view sql)
 {
-    if (!handle() || state_->busy || sql.empty() || sql.contains('\0'))
+    if (!handle() || state_->busy || sql.empty() || sql.find('\0') != sql.npos)
         return detail::failure("prepare", "unavailable connection or invalid SQL");
     state_->pending_close.reserve(state_->prepared + 1);
     auto name = "refql_" + std::to_string(++state_->serial);
     auto created = state_->receive(PQprepare(handle(), name.c_str(), std::string(sql).c_str(), 0, nullptr),
                                    "prepare");
     if (!created)
-        return std::unexpected(std::move(created.error()));
+        return refql::unexpected(std::move(created.error()));
 
     ++state_->prepared;
     prepared_statement stmt(state_, std::move(name));
     auto info = state_->receive(PQdescribePrepared(handle(), stmt.name_.c_str()), "describe");
     if (!info)
-        return std::unexpected(std::move(info.error()));
+        return refql::unexpected(std::move(info.error()));
     const int count = PQnparams(info->handle());
     stmt.types_.reserve(count);
     for (int i = 0; i < count; ++i)
@@ -69,7 +69,7 @@ result<void> prepared_statement::close()
     --state->prepared;
     auto closed = state->receive(PQclosePrepared(state->db.get(), name_.c_str()), "close prepared");
     if (!closed)
-        return std::unexpected(std::move(closed.error()));
+        return refql::unexpected(std::move(closed.error()));
     return {};
 }
 
@@ -136,7 +136,7 @@ result<transaction> connection::begin_transaction(transaction_options options)
     }
     auto begun = execute(sql);
     if (!begun)
-        return std::unexpected(std::move(begun.error()));
+        return refql::unexpected(std::move(begun.error()));
     state_->guard = true;
     return transaction(state_);
 }
@@ -153,7 +153,7 @@ result<void> detail::connection_state::savepoint_command(const std::string& sql)
 {
     auto result = receive(PQexec(db.get(), sql.c_str()), "savepoint");
     if (!result)
-        return std::unexpected(std::move(result.error()));
+        return refql::unexpected(std::move(result.error()));
     return {};
 }
 
@@ -176,7 +176,7 @@ result<savepoint> transaction::make_savepoint()
         return detail::failure("savepoint", "transaction inactive or connection busy");
     auto id = state_->marks.open(*state_);
     if (!id)
-        return std::unexpected(std::move(id.error()));
+        return refql::unexpected(std::move(id.error()));
     return savepoint(state_, *id);
 }
 
@@ -212,7 +212,7 @@ result<void> transaction::finish(bool commit)
         state_.reset();
     }
     if (!outcome)
-        return std::unexpected(std::move(outcome.error()));
+        return refql::unexpected(std::move(outcome.error()));
     return {};
 }
 

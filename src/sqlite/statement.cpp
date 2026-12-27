@@ -87,7 +87,7 @@ struct step_result
     int code;
     const char* message = nullptr;
 
-    std::unexpected<error> failure(const detail::statement_state* state) const
+    refql::unexpected<error> failure(const detail::statement_state* state) const
     {
         if (message)
             return detail::failure(code, "step", message);
@@ -140,7 +140,7 @@ result<void> statement::execute()
         return detail::failure(SQLITE_MISUSE, "execute", "expected a statement without columns");
     auto next = step();
     if (!next)
-        return std::unexpected(std::move(next.error()));
+        return refql::unexpected(std::move(next.error()));
     if (next->has_value())
         return detail::failure(SQLITE_MISUSE, "execute", "unexpected result row");
     return {};

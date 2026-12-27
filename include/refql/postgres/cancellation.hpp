@@ -19,7 +19,7 @@ class cancellation
 
 public:
     REFQL_COPY_PROTECTOR(cancellation);
-    REFQL_MOVE_DEFAULT(cancellation);
+    REFQL_MOVE_DEFAULT(cancellation)
     [[nodiscard]] result<void> cancel();
 };
 

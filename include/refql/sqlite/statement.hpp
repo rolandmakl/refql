@@ -23,7 +23,7 @@ class statement
 {
 public:
     REFQL_COPY_PROTECTOR(statement);
-    REFQL_MOVE_DEFAULT(statement);
+    REFQL_MOVE_DEFAULT(statement)
 
     // One-based parameters. SQLite copies text and blob data before returning.
     [[nodiscard]] result<void> bind(int index, std::nullptr_t);

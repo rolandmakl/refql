@@ -52,7 +52,7 @@ ctest --test-dir build/pg --output-on-failure
 ```
 
 Both flags are independent. `./dev test` runs the common tests without
-either backend. `./dev postgres test` adds PostgreSQL only. Link `refql::postgres` for the C++23
+either backend. `./dev postgres test` adds PostgreSQL only. Link `refql::postgres` for the C++20
 driver or `refql::postgres_mapping` for the C++26 reflected API. The latter
 links the driver, schema implementation and common headers. Rebuild both
 drivers and their consumers after upgrading. M16d adds a trailing
@@ -75,10 +75,10 @@ struct book
 refql::result<std::vector<book>> example(refql::postgres::connection& db)
 {
     if (auto created = refql::create_table<book>(db); !created)
-        return std::unexpected(created.error());
+        return refql::unexpected(created.error());
     auto id = refql::insert(db, book{0, "Systems"});
     if (!id)
-        return std::unexpected(id.error());
+        return refql::unexpected(id.error());
     auto query = refql::select<book>().where(refql::field<^^book::id> == *id);
     return refql::execute(db, query);
 }

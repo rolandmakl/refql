@@ -1,6 +1,7 @@
 #ifndef REFQL_SQL_KEYSET_H
 #define REFQL_SQL_KEYSET_H
 
+#include "contains.hpp"
 #include "select.hpp"
 
 namespace refql::sql {
@@ -75,7 +76,7 @@ inline std::string range_statement(select_description query, expression_node bou
     bool wrap = false;
     if (split && !query.projection.empty()) {
         auto add = [&](projection_term term) {
-            if (!std::ranges::contains(fields, term))
+            if (!sql::contains(fields, term))
                 fields.push_back(term);
         };
         for (auto term : query.projection)

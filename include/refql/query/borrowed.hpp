@@ -38,17 +38,17 @@ struct view_decoder
         using entity = entity_descriptor<source>;
         if (!columns) {
             auto matched = resolve_columns(row, entity::names, [](std::string message) {
-                return std::unexpected(error{-1, -1, std::move(message), "for_each_view"});
+                return refql::unexpected(error{-1, -1, std::move(message), "for_each_view"});
             });
             if (!matched)
-                return std::unexpected(std::move(matched.error()));
+                return refql::unexpected(std::move(matched.error()));
             columns = *matched;
         }
         row_type output{};
         template for (constexpr auto i : std::views::iota(std::size_t{}, entity::members.size())) {
             auto value = read_projected_value<source, i>(view_reader{row}, (*columns)[i]);
             if (!value)
-                return std::unexpected(std::move(value.error()));
+                return refql::unexpected(std::move(value.error()));
             constexpr auto member = record_descriptor<row_type>::members[i];
             output.[:member:] = std::move(*value);
         }
@@ -115,20 +115,20 @@ result<void> visit_rows(auto& db, select_description description, auto& write, a
 {
     auto cursor = open_select(db, {description, write}, options...);
     if (!cursor)
-        return std::unexpected(std::move(cursor.error()));
+        return refql::unexpected(std::move(cursor.error()));
     using decoder = view_decoder<Projection>;
     using rows = result_set<typename decoder::row_type, typename decltype(cursor)::value_type, decoder>;
     rows input(std::move(*cursor), {});
     for (;;) {
         auto row = input.next();
         if (!row)
-            return std::unexpected(std::move(row.error()));
+            return refql::unexpected(std::move(row.error()));
         if (!*row)
             return {};
         auto more = visit_view(visit, **row);
         if (!more) {
             (void)input.close();
-            return std::unexpected(std::move(more.error()));
+            return refql::unexpected(std::move(more.error()));
         }
         if (!*more)
             return input.close();

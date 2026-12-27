@@ -12,21 +12,21 @@ result<std::vector<T>> inspect(connection& db, std::string_view sql, std::string
 {
     auto stmt = db.prepare(sql);
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     if (auto bound = stmt->bind(1, table); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
 
     refql::detail::record_decoder<T> decoder;
     std::vector<T> rows;
     for (;;) {
         auto row = stmt->step();
         if (!row)
-            return std::unexpected(std::move(row.error()));
+            return refql::unexpected(std::move(row.error()));
         if (!row->has_value())
             return rows;
         auto decoded = decoder.decode(**row);
         if (!decoded)
-            return std::unexpected(std::move(decoded.error()));
+            return refql::unexpected(std::move(decoded.error()));
         rows.push_back(std::move(*decoded));
     }
 }

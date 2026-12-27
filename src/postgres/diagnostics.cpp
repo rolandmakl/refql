@@ -39,13 +39,13 @@ diagnostics describe(const PGresult* result)
 
 } // namespace
 
-std::unexpected<error> detail::native_error(PGconn* db, PGresult* result, const char* operation)
+refql::unexpected<error> detail::native_error(PGconn* db, PGresult* result, const char* operation)
 {
     if (!result)
         return failure(operation, db ? PQerrorMessage(db) : "connection unavailable");
     int status = PQresultStatus(result);
     auto info = describe(result);
-    return std::unexpected(error{status, status, PQresultErrorMessage(result), operation,
+    return refql::unexpected(error{status, status, PQresultErrorMessage(result), operation,
                                  info.sqlstate, std::move(info)});
 }
 

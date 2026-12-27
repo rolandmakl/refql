@@ -10,7 +10,7 @@ result<std::vector<T>> catalog_rows(connection& db, const parameter_list& params
 {
     auto rows = db.execute(sql, params);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     refql::detail::record_decoder<T> decoder;
     std::vector<T> values;
     const int count = rows->row_count();
@@ -18,7 +18,7 @@ result<std::vector<T>> catalog_rows(connection& db, const parameter_list& params
     for (int i = 0; i < count; ++i) {
         auto value = decoder.decode(*rows->row(i));
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         values.push_back(std::move(*value));
     }
     return values;
@@ -41,9 +41,9 @@ result<std::vector<T>> inspect(connection& db, std::string_view query, std::stri
 {
     parameter_list params;
     if (auto bound = bind_value(params, 1, std::string(name)); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return inspect<T>(db, params, query);
 }
 

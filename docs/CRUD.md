@@ -100,12 +100,12 @@ refql::result<std::vector<int>> store_parts(auto& db, std::span<const part> part
 {
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(std::move(tx.error()));
+        return refql::unexpected(std::move(tx.error()));
     auto keys = refql::insert_many(db, parts);
     if (!keys)
         return keys; // the transaction guard rolls back
     if (auto committed = tx->commit(); !committed)
-        return std::unexpected(std::move(committed.error()));
+        return refql::unexpected(std::move(committed.error()));
     return keys;
 }
 ```
@@ -163,7 +163,7 @@ returns zero without touching the connection.
 ```cpp
 auto inserted = refql::insert_many(db, parts, refql::without_keys);
 if (!inserted)
-    return std::unexpected(std::move(inserted.error()));
+    return refql::unexpected(std::move(inserted.error()));
 // *inserted is the sum of the database's affected row counts.
 ```
 
@@ -215,7 +215,7 @@ auto keys = refql::insert_many(db, parts, refql::batch_size{});
 auto options = refql::without_keys | refql::batch_size{256};
 auto plan = refql::prepare_insert_many<note>(db, 1000, options);
 if (!plan)
-    return std::unexpected(std::move(plan.error()));
+    return refql::unexpected(std::move(plan.error()));
 return plan->execute(notes);  // exactly 1,000 inputs
 ```
 
@@ -392,11 +392,11 @@ refql::result<void> save_notes(auto& db, std::span<const note> notes)
 {
     auto insert = refql::prepare_insert<note>(db);
     if (!insert)
-        return std::unexpected(std::move(insert.error()));
+        return refql::unexpected(std::move(insert.error()));
     for (const note& value : notes) {
         auto key = insert->execute(value);
         if (!key)
-            return std::unexpected(std::move(key.error()));
+            return refql::unexpected(std::move(key.error()));
     }
     return {};
 }

@@ -162,7 +162,7 @@ result<void> create_function(connection& db, std::string_view name, scalar_funct
 {
     auto raw = detail::session::get(db, "create_function");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!valid_function(name, options) || !fn)
         return detail::failure(SQLITE_MISUSE, "create_function", "invalid function or reserved name");
     std::string key(name);
@@ -175,7 +175,7 @@ result<void> detail::register_aggregate(connection& db, std::string_view name, c
 {
     auto raw = session::get(db, "create_aggregate");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!valid_function(name, options))
         return failure(SQLITE_MISUSE, "create_aggregate", "invalid function or reserved name");
     std::string key(name);
@@ -190,7 +190,7 @@ result<void> detail::register_collation(connection& db, std::string_view name, c
 {
     auto raw = session::get(db, "create_collation");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!valid_name(name) || !fn)
         return failure(SQLITE_MISUSE, "create_collation", "invalid collation");
     auto owner = std::make_unique<comparator>(std::move(fn));

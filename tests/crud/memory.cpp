@@ -5,7 +5,7 @@ namespace memory {
 refql::result<void> bind_value(writer& out, int index, const std::string& value)
 {
     if (index != 1)
-        return std::unexpected(refql::error{1, 1, "unexpected field", "bind"});
+        return refql::unexpected(refql::error{1, 1, "unexpected field", "bind"});
     out.text = value;
     return {};
 }
@@ -15,7 +15,7 @@ refql::result<void> execute_insert(connection& db, refql::insert_request<writer,
     const auto& table = request.table;
     if (table.name != "notes" || table.columns.size() != 2 || table.key_index != 0
         || !table.columns.front().generated || table.columns.back().name != "body")
-        return std::unexpected(refql::error{1, 1, "unexpected metadata", "insert"});
+        return refql::unexpected(refql::error{1, 1, "unexpected metadata", "insert"});
     writer out;
     if (auto result = request.write(out); !result)
         return result;

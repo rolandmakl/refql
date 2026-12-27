@@ -71,7 +71,7 @@ private:
         using incoming = dynamic_field<typename Source::entity_type>;
         auto rhs = incoming::resolve(right);
         if (!lhs || !rhs || op > expression_op::greater_equal)
-            return output(std::unexpected(error{-1, -1, "invalid join fields or comparison", "join"}));
+            return output(refql::unexpected(error{-1, -1, "invalid join fields or comparison", "join"}));
         template for (constexpr auto a : scope_type::columns) {
             using L = typename detail::scoped_field<scope_type, a>::type;
             template for (constexpr auto b : entity_descriptor<typename Source::entity_type>::members) {
@@ -83,7 +83,7 @@ private:
                 }
             }
         }
-        return output(std::unexpected(error{-1, -1, "incompatible join fields", "join"}));
+        return output(refql::unexpected(error{-1, -1, "incompatible join fields", "join"}));
     }
 
     // Transfer the owned ordering when group_by closes the input query.
@@ -183,9 +183,9 @@ public:
         requires (scope_type::size == 1) && detail::keyset_record<T>
     {
         if (self.offset_)
-            return std::unexpected(error{-1, -1, "keyset pagination cannot use OFFSET", "keyset"});
+            return refql::unexpected(error{-1, -1, "keyset pagination cannot use OFFSET", "keyset"});
         if (!detail::valid_keyset_order<T>(self.ordering_))
-            return std::unexpected(error{-1, -1, "invalid keyset order", "keyset"});
+            return refql::unexpected(error{-1, -1, "invalid keyset order", "keyset"});
         constexpr auto key = entity_descriptor<T>::key_index;
         if (self.ordering_.empty() || self.ordering_.back().column.field_index != key)
             self.ordering_.push_back({{0, key}, sort_direction::ascending});

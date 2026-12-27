@@ -1,6 +1,6 @@
 # refql
 
-**A C++26 relational database library for SQLite and PostgreSQL.**
+**C++20 SQLite and PostgreSQL drivers with C++26 reflected mapping.**
 
 refql uses static reflection to map ordinary C++ records. Declare a key,
 build a typed query and pass it to the database connection of your choice.
@@ -39,6 +39,7 @@ Run from the checkout on Linux or WSL.
 |---|---|---|---|
 | Build a Release archive | `./dev package` | `./dev sqlite package` | `./dev postgres package` |
 | Run tests | `./dev test` | `./dev sqlite test` | `./dev postgres test` |
+| Test the C++20 driver alone | — | `./dev sqlite test-driver` | `./dev postgres test-driver` |
 | Run examples | — | `./dev sqlite examples release` | `./dev postgres examples release` |
 | Benchmark | — | `./dev sqlite benchmark` | `./dev postgres benchmark` |
 
@@ -48,7 +49,7 @@ isolated, disposable server.
 Start with [your first database](docs/GETTING_STARTED.md), the
 [executable examples](examples/README.md) and [CLion and Docker setup](docs/DEVELOPMENT.md).
 
-| Backend | Include | C++23 driver | C++26 reflected API |
+| Backend | Include | C++20 driver | C++26 reflected API |
 |---|---|---|---|
 | [SQLite](docs/SQLITE.md) | `<refql/sqlite.hpp>` | `refql::sqlite` | `refql::sqlite_mapping` |
 | [PostgreSQL](docs/POSTGRES.md) | `<refql/postgres.hpp>` | `refql::postgres` | `refql::postgres_mapping` |

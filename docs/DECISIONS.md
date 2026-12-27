@@ -1607,3 +1607,43 @@ existing read renderer and reject bound values because the definition
 persists. Refresh, table maintenance and extension changes are explicit.
 The driver never schedules maintenance, installs extensions during open,
 commits a transaction to allow VACUUM, or adds CASCADE to a drop command.
+
+## D090 — One portable expected type for all language modes
+
+M17b–M17c revise the result representation from D017. Define
+`result<T>` as `refql::expected<T, refql::error>` in every translation unit.
+Keep `refql::error` and the existing value, failure and exhaustion
+semantics. The drivers and reflected callers exchange results directly,
+including through function pointers in `operation_callback`. Selecting a
+different representation based on the language mode would break that
+contract. Rebuild all participants together after this change.
+
+Use C++20 tagged storage and keep the active alternative alive across
+throwing state changes. Void success uses an empty payload. The
+[contract tests](../tests/cpp/portable_expected.cpp) run in C++20 and
+repeat the shared operations against the standard implementation in
+C++23. Keep the original standard-library probe independent. This step
+leaves both driver and reflection build requirements unchanged.
+
+## D091 — C++20 native drivers, C++26 reflected clients
+
+M17d–M17i lower the public minimum of `refql::sqlite` and
+`refql::postgres` to C++20. Compile each driver in strict C++20 even
+when a newer compiler is available. Keep reflection flags on the common
+reflection and mapping targets. The same driver binary serves native and
+mapped clients using a compatible compiler and standard library. The
+[callback test](../tests/cpp/mixed.cpp) sends an owning diagnostic through
+a C++20 function and returns a move-only result to C++23 and C++26 callers.
+
+Shared SQL generation uses C++20 ranges and an explicit recursive lambda
+argument. PostgreSQL codecs and binary COPY share one byte-order conversion
+using `std::endian`, `std::bit_cast` and `std::reverse_copy`. SQLite
+binding and reading are runtime operations. Their wrappers no longer
+declare `constexpr` because the owning diagnostic can contain `std::any`
+and the result is non-literal in C++20.
+
+Keep mapping enabled by default. `REFQL_BUILD_MAPPING=OFF` supports
+building, testing and packaging on compilers without reflection.
+`REFQL_INSTALL_MAPPING` remains a separate packaging choice for a full
+build. The public headers, ADL requests and [result contract](ERRORS.md)
+are shared across these configurations.

@@ -154,7 +154,7 @@ class prepared_select
                 return dispatch_select<Mode>(handle_, base, std::forward<decltype(projection)>(projection), d, args...);
             };
             if (!clauses_.matches(d) || !selection_.matches(d))
-                return decltype(dispatch())(std::unexpected(error{-1, -1,
+                return decltype(dispatch())(refql::unexpected(error{-1, -1,
                     "query shape differs from prepared SELECT", "select"}));
             return dispatch();
         };

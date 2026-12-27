@@ -161,7 +161,7 @@ template<table_entity T>
 {
     auto index = key.column().field_index;
     if (!detail::conflict_key<T>(index))
-        return std::unexpected(error{-1, -1, "expected a supplied primary or unique key", "upsert"});
+        return refql::unexpected(error{-1, -1, "expected a supplied primary or unique key", "upsert"});
     return detail::insert_values<T, true>{{}, std::move(object), index};
 }
 
@@ -206,7 +206,7 @@ template<table_entity T, detail::read_query Q, std::ranges::input_range Range>
         }
     }
     if (!detail::compatible_insert<T>(targets, types))
-        return std::unexpected(error{-1, -1, "incompatible insert projection", "insert_select"});
+        return refql::unexpected(error{-1, -1, "incompatible insert projection", "insert_select"});
     return detail::insert_from<T, Q, std::vector<std::size_t>>{{}, std::move(query), std::move(targets)};
 }
 
@@ -223,7 +223,7 @@ template<class DB, detail::insert_command Q, class P>
 {
     if (query.fields().empty())
         return result<typename detail::returning_write<Q, P>::output>{
-            std::unexpected(error{-1, -1, "empty RETURNING projection", "insert"})};
+            refql::unexpected(error{-1, -1, "empty RETURNING projection", "insert"})};
     return detail::run_insert(db, query.command, query.fields(), [&](auto& handle, auto& write) {
         return detail::collect_rows(handle, query.projection, {}, write);
     });

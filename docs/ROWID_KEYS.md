@@ -32,13 +32,13 @@ store(refql::sqlite::connection& db, std::span<const event> events)
         return std::vector<std::int64_t>{};
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(std::move(tx.error()));
+        return refql::unexpected(std::move(tx.error()));
 
     auto keys = refql::insert_many(db, events, refql::sqlite::rowid_keys{});
     if (!keys)
         return keys;
     if (auto committed = tx->commit(); !committed)
-        return std::unexpected(std::move(committed.error()));
+        return refql::unexpected(std::move(committed.error()));
     return keys;
 }
 ```
@@ -54,7 +54,7 @@ savepoint, commits, rolls back, retries or switches to another strategy.
 auto options = refql::policy_set{refql::sqlite::rowid_keys{}};
 auto plan = refql::prepare_insert_many<event>(db, events.size(), options);
 if (!plan)
-    return std::unexpected(std::move(plan.error()));
+    return refql::unexpected(std::move(plan.error()));
 
 // Inside a caller-owned transaction on the same connection
 auto keys = plan->execute(events);

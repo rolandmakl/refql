@@ -30,7 +30,7 @@ refql::result<std::vector<employee>> first_two_pages(auto& db, int team)
     auto first = page(team, 0, 20);
     auto prepared = refql::prepare_select(db, first);
     if (!prepared)
-        return std::unexpected(std::move(prepared.error()));
+        return refql::unexpected(std::move(prepared.error()));
     auto rows = prepared->execute(first);
     if (!rows || rows->size() < 20)
         return rows;
@@ -121,11 +121,11 @@ flowchart TB
         prepare --> prepADL
         operation --> check --> runADL
     end
-    subgraph sqlite["librefql-sqlite · compiled C++23"]
+    subgraph sqlite["librefql-sqlite · compiled C++20"]
         sqPrep["Render SQL and prepare SQLite statement"]
         sqRun["Bind and step · reset and clear on release"]
     end
-    subgraph postgres["librefql-postgres · compiled C++23"]
+    subgraph postgres["librefql-postgres · compiled C++20"]
         pgPrep["Render SQL and prepare named statement"]
         pgRun["Execute prepared or stream single rows or chunks"]
     end

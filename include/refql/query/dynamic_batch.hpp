@@ -166,7 +166,7 @@ result<dynamic_batch<T, Scope>> collect_batch(DB& db, const dynamic_projection<T
     auto read = [&](const auto& row) { return collector.append(row, projection.fields()); };
     auto status = execute_select(db, {description, write, read, collector});
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return std::move(collector.rows);
 }
 

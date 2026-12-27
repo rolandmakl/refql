@@ -31,7 +31,7 @@ search(std::optional<int> minimum, const std::vector<std::string>& names,
 {
     auto sort = refql::dynamic_field<player>::resolve(sort_by);
     if (!sort)
-        return std::unexpected(sort.error());
+        return refql::unexpected(sort.error());
 
     auto q = refql::dynamic_select<player>();
     if (minimum)
@@ -103,10 +103,10 @@ a compatible `refql::result`.
 ```c++
 auto selected = refql::dynamic_field<player>::resolve(filter_by);
 if (!selected)
-    return std::unexpected(selected.error());
+    return refql::unexpected(selected.error());
 auto predicate = selected->greater_equal(minimum);
 if (!predicate)
-    return std::unexpected(predicate.error());
+    return refql::unexpected(predicate.error());
 q.where(std::move(*predicate) || refql::field<^^player::score>.is_null());
 ```
 

@@ -37,7 +37,12 @@ Arrows indicate intended use/dependency direction, not runtime call order. The c
 | Backend operations | Interpret requests, choose storage representation and execute using native resources | Application entity types |
 | Backend driver | Connect, prepare, bind, step, read, finalize, errors, transactions | Reflected entities or application models |
 
-The reflection and metadata layers stay independent of `sqlite3.h` and `libpq-fe.h`. Both C++23 drivers compile independently of entity declarations and reflection. Each backend generates its own SQL. The common request contract works with non-SQL storage as well. See the [backend diagram](docs/BACKENDS.md).
+The reflection and metadata layers stay independent of `sqlite3.h` and `libpq-fe.h`. Both C++20 drivers compile independently of entity declarations and reflection. Each backend generates its own SQL. The common request contract works with non-SQL storage as well. See the [backend diagram](docs/BACKENDS.md).
+
+[The result type](include/refql/expected.hpp) uses one tagged union
+implementation across driver, callback and reflection boundaries.
+`refql::result<T>` fixes the error type to `refql::error`. Its underlying
+type is independent of the language mode of the caller or library.
 
 ## 3. Public abstraction levels
 
@@ -137,7 +142,7 @@ codec. See [D019](docs/DECISIONS.md#d019--reflected-record-mapping-2026-12-14).
 ## 6. RAII, errors, and lifetimes
 
 M1 implements [D017](docs/DECISIONS.md#d017--native-sqlite-resource-ownership-and-results-2026-12-14)
-in the compiled C++23 target `refql::sqlite`. The [SQLite API](docs/SQLITE.md)
+in the compiled C++20 target `refql::sqlite`. The [SQLite API](docs/SQLITE.md)
 specifies the detailed ownership, threading, error and invalidation contracts.
 
 - Connections and statements are move-only. Statements and transaction guards
@@ -254,7 +259,7 @@ The SQLite implementation renders the postfix sequence using an expression
 stack, prepares the statement, then invokes the writer in the request.
 The writer visits comparison operands left to right, then limit and offset.
 Full rows are decoded through the M3 mapper. The [range test](tests/query/range.cpp)
-consumes the same request contract in C++23 without SQLite.
+consumes the same request contract in C++20 without SQLite.
 
 **Dynamic query path (M6b).** `dynamic_select<T>()` creates a stable,
 mutable builder. `.dynamic()` on a typed query transfers its clauses and
@@ -515,10 +520,10 @@ Separate schema generation from schema migration. Creating a table for a new dat
 - Generate explicit `CREATE TABLE` and index statements for the supported model.
 - Use [M4.2 validation](docs/VALIDATION.md) to compare the same metadata and codec types with SQLite's live schema. The compiled inspector in `refql::sqlite_mapping` decodes metadata rows through M3. It reports drift separately from database errors.
 - M9 adds `validate_schema<Ts...>` in [common headers](include/refql/schema.hpp). It inspects the requested mappings in order and opens no transaction. M12 extends this to mixed tables and views through `validate_table<T>` and `validate_view<T>`.
-- [M12](docs/RELATIONS.md) shares savepoint semantics between the C++23 drivers. Each move-only guard owns one mark and observes the connection through a weak pointer.
+- [M12](docs/RELATIONS.md) shares savepoint semantics between the C++20 drivers. Each move-only guard owns one mark and observes the connection through a weak pointer.
 - Common reflection resolves unquoted persisted identifiers. Named projections supply the columns of explicit CREATE VIEW operations. ADL selects the backend renderer and catalog queries. Logical references use the join planner without adding constraints to generated schemas.
 - M10 adds a [PostgreSQL inspector](src/postgres/validation.cpp) over `pg_catalog`. Its binary codecs require matching physical types even in compatible mode. Generated operations target the public schema.
-- The SQLite driver owns [transaction modes](docs/SQLITE.md#transactions) and an explicit [foreign-key scan](include/refql/sqlite/integrity.hpp) of stored rows. These C++23 operations work without mapped records. Scanning is independent of validating the schema and enabling enforcement.
+- The SQLite driver owns [transaction modes](docs/SQLITE.md#transactions) and an explicit [foreign-key scan](include/refql/sqlite/integrity.hpp) of stored rows. These C++20 operations work without mapped records. Scanning is independent of validating the schema and enabling enforcement.
 - Applications own version storage, migration steps, transaction boundaries and the decision to replace disposable data. The [maintenance example](docs/MAINTENANCE.md) uses stable table and column annotations across a C++ rename. No migration runner or history table belongs to the library.
 
 ## 9. Backend extension strategy
@@ -594,7 +599,7 @@ No native operation introduces a new common ADL request.
 
 Create directories as their implementations arrive. No need for empty modules, a separate utility library, or a header-only constraint. CMake targets should expose only necessary dependencies and distinguish experimental reflection components from native wrappers where helpful. The [CMake package](docs/PACKAGING.md) exports the common headers and
 one target group per installed backend. Each backend keeps separate
-C++23 driver and C++26 schema binaries. Consumers request the components
+C++20 driver and C++26 schema binaries. Consumers request the components
 they use so installing both engines leaves dependency discovery independent.
 
 ## 11. Performance and observability

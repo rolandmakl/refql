@@ -54,7 +54,7 @@ result<connection> connection::open(std::string_view path, open_options options,
         return detail::failure(SQLITE_ERROR, "open", "SQLite foreign keys unavailable");
 
     if (auto checked = detail::register_aggregate_check(state->db); !checked)
-        return std::unexpected(std::move(checked.error()));
+        return refql::unexpected(std::move(checked.error()));
 
     return connection(std::move(state));
 }

@@ -8,8 +8,8 @@
 
 namespace refql::postgres::detail {
 
-std::unexpected<error> failure(std::string operation, std::string message);
-std::unexpected<error> native_error(PGconn* db, PGresult* result, const char* operation);
+refql::unexpected<error> failure(std::string operation, std::string message);
+refql::unexpected<error> native_error(PGconn* db, PGresult* result, const char* operation);
 
 // Construct pointers only after the owning parameter list has stopped growing.
 struct arguments

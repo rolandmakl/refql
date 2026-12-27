@@ -1,7 +1,7 @@
 # Reflected SQLite records (M3)
 
 Link `refql::sqlite_mapping` to opt into GCC 16.2's C++26 reflection support.
-This target also links the C++23 [SQLite driver](SQLITE.md). The example
+This target also links the C++20 [SQLite driver](SQLITE.md). The example
 uses hand-written SQL. See [M4 schemas](SCHEMA.md) for generated DDL. See [CRUD](CRUD.md) for automatic operations.
 
 ```cmake
@@ -30,25 +30,25 @@ refql::result<person> round_trip(const person& input)
     using namespace refql::sqlite;
     auto db = connection::open(":memory:");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
 
     auto created = db->execute("CREATE TABLE people(id INTEGER, full_name TEXT, age INTEGER)");
     if (!created)
-        return std::unexpected(created.error());
+        return refql::unexpected(created.error());
 
     auto insert = db->prepare("INSERT INTO people(id, full_name, age) VALUES (?, ?, ?)");
     if (!insert)
-        return std::unexpected(insert.error());
+        return refql::unexpected(insert.error());
     auto inserted = bind_record(*insert, input).and_then([&] { return insert->execute(); });
     if (!inserted)
-        return std::unexpected(inserted.error());
+        return refql::unexpected(inserted.error());
 
     auto query = db->prepare("SELECT age, full_name AS name, id FROM people");
     if (!query)
-        return std::unexpected(query.error());
+        return refql::unexpected(query.error());
     auto row = query->step();
     if (!row)
-        return std::unexpected(row.error());
+        return refql::unexpected(row.error());
     // This example just inserted the only row. In a lookup, check row->has_value().
     return read_record<person>(row->value());
 }
@@ -106,12 +106,12 @@ refql::result<std::vector<person>> read_people(refql::sqlite::statement& stmt)
     for (;;) {
         auto row = stmt.step();
         if (!row)
-            return std::unexpected(std::move(row.error()));
+            return refql::unexpected(std::move(row.error()));
         if (!*row)
             return people;
         auto value = decoder.decode(**row);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         people.push_back(std::move(*value));
     }
 }

@@ -2,6 +2,7 @@
 #define REFQL_SQL_MUTATION_H
 
 #include <refql/operations.hpp>
+#include "contains.hpp"
 #include "select.hpp"
 #include "insert.hpp"
 
@@ -12,7 +13,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
 {
     const bool update = query.kind == crud_operation::update;
     auto fail = [&](const char* message) {
-        return std::unexpected(error{invalid, invalid, message, update ? "update" : "erase"});
+        return refql::unexpected(error{invalid, invalid, message, update ? "update" : "erase"});
     };
     if (!update && query.kind != crud_operation::erase)
         return fail("invalid mutation kind");
@@ -26,7 +27,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
         return c.operation != arithmetic_op::none && !c.parameter;
     });
     if (bound > maximum)
-        return std::unexpected(error{too_big, too_big, "too many assignments", "update"});
+        return refql::unexpected(error{too_big, too_big, "too many assignments", "update"});
 
     const source_description root{query.table};
     select_description filter{};
@@ -34,7 +35,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
     filter.predicate = query.predicate;
     if (auto status = validate(filter, maximum - bound, invalid, too_big); !status) {
         status.error().operation = update ? "update" : "erase";
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     }
 
     builder sql(64 + 24 * query.assignments.size() + predicate_size(query.predicate));
@@ -43,7 +44,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
     for (std::size_t i = 0; i < query.assignments.size(); ++i) {
         auto index = query.assignments[i];
         if (index >= query.table.columns.size() || query.table.columns[index].primary_key
-            || query.table.columns[index].generated || std::ranges::contains(query.assignments.first(i), index))
+            || query.table.columns[index].generated || sql::contains(query.assignments.first(i), index))
             return fail("invalid or duplicate assignment");
         sql.append(i ? ", " : " SET ");
         sql.identifier(query.table.columns[index].name).append(" = ");

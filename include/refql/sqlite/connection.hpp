@@ -30,7 +30,7 @@ class connection
 {
 public:
     REFQL_COPY_PROTECTOR(connection);
-    REFQL_MOVE_DEFAULT(connection);
+    REFQL_MOVE_DEFAULT(connection)
 
     /// Open or create a database and enable foreign key enforcement. Use :memory: for private storage.
     [[nodiscard]] static result<connection> open(std::string_view path);

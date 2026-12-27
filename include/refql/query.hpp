@@ -22,7 +22,7 @@ template<class DB, class Query, class Projection>
             auto bound = [](auto node) { return node.operand_count != 0; };
             if (query.has_limit || query.has_offset || std::ranges::any_of(query.predicate, bound)
                 || std::ranges::any_of(query.having, bound))
-                return std::unexpected(error{-1, -1, "bound parameters are unsupported in view definitions", "create_view"});
+                return refql::unexpected(error{-1, -1, "bound parameters are unsupported in view definitions", "create_view"});
             return execute_create_view(db, target.name, Projection::output_names, query);
         });
 }

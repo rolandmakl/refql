@@ -12,11 +12,11 @@ namespace {
 using native_result = std::unique_ptr<PGresult, decltype(&PQclear)>;
 constexpr auto operation = "insert_many";
 
-std::unexpected<error> at_input(std::size_t index, error cause)
+refql::unexpected<error> at_input(std::size_t index, error cause)
 {
     cause.operation = operation;
     cause.message = "input " + std::to_string(index) + ": " + cause.message;
-    return std::unexpected(std::move(cause));
+    return refql::unexpected(std::move(cause));
 }
 
 result<void> check_session(PGconn* db)
@@ -177,7 +177,7 @@ result<void> read_key(detail::connection_state& state, native_result& raw, detai
         return detail::native_error(state.db.get(), raw.get(), operation);
     auto rows = state.receive(raw.release(), operation);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     if (rows->row_count() != 1 || rows->column_count() != 1)
         return detail::failure(operation, "expected exactly one returned key");
     auto row = rows->row(0);
@@ -214,7 +214,7 @@ result<std::vector<result_buffer>> execute_pipeline(connection& db, std::span<co
         return detail::failure("pipeline", "expected an available transaction and positive window");
     auto failed = [](error cause) {
         cause.operation = "pipeline";
-        return std::unexpected(std::move(cause));
+        return refql::unexpected(std::move(cause));
     };
     for (std::size_t i = 0; i < commands.size(); ++i)
         if (!pipeline_sql(commands[i].sql))
@@ -265,11 +265,11 @@ result<pipelined_insert> prepare_ordered_insert(connection& db, table_metadata t
         return detail::failure(operation, "pipeline window must be positive");
     if (use == ordered_use::immediate) {
         if (auto status = check_session(db.handle()); !status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
     }
     auto stmt = prepare_bulk_insert(db, table, 1);
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     return pipelined_insert(std::move(*stmt), policy.window);
 }
 

@@ -33,7 +33,7 @@ result<backup> backup::start(connection& source, connection& destination)
     auto from = detail::session::get(source, "backup");
     auto to = detail::session::get(destination, "backup");
     if (!from || !to)
-        return std::unexpected(!from ? from.error() : to.error());
+        return refql::unexpected(!from ? from.error() : to.error());
     if (*from == *to)
         return detail::failure(SQLITE_MISUSE, "backup", "identical source and destination");
     // No existing guard, cursor, callback or raw statement may use the target
@@ -107,7 +107,7 @@ result<blob> open_blob(connection& db, std::string_view table, std::string_view 
 {
     auto raw = detail::session::get(db, "blob_open");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!detail::valid_name(table) || !detail::valid_name(column)
         || (access != blob_access::read_only && access != blob_access::read_write))
         return detail::failure(SQLITE_MISUSE, "blob_open", "invalid name or access mode");
@@ -174,7 +174,7 @@ result<std::vector<std::byte>> serialize(connection& db)
 {
     auto raw = detail::session::get(db, "serialize");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
 #ifdef REFQL_HAVE_SERIALIZE
     sqlite3_int64 length = 0;
     std::unique_ptr<unsigned char, decltype(&sqlite3_free)> data(
@@ -215,7 +215,7 @@ result<connection> deserialize(std::span<const std::byte> image)
         return detail::native_error(db->handle(), rc, "deserialize");
     auto schema = db->prepare("SELECT 1 FROM main.sqlite_schema LIMIT 0");
     if (!schema)
-        return std::unexpected(schema.error());
+        return refql::unexpected(schema.error());
     return db;
 #else
     (void)image;

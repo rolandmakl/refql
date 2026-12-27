@@ -17,7 +17,7 @@ template<class T>
 refql::result<T> read_value(const reader& in, int column)
 {
     if (column != 0)
-        return std::unexpected(refql::error{1, 1, "unexpected column", "read"});
+        return refql::unexpected(refql::error{1, 1, "unexpected column", "read"});
     return in.key;
 }
 
@@ -48,7 +48,7 @@ refql::result<bulk> prepare_bulk_insert(bulk& db, refql::table_metadata, std::si
 refql::result<void> bind_value(sink& out, int index, std::int64_t key)
 {
     if (index != int(out.keys.size()) + 1)
-        return std::unexpected(refql::error{1, 1, "unexpected position", "bind"});
+        return refql::unexpected(refql::error{1, 1, "unexpected position", "bind"});
     out.keys.push_back(key);
     return {};
 }
@@ -59,7 +59,7 @@ refql::result<void> execute_bulk_insert(bulk& db, refql::bulk_insert_request<sin
     if (auto result = request.write(out); !result)
         return result;
     if (out.keys.size() != request.count)
-        return std::unexpected(refql::error{1, 1, "unexpected count", "insert"});
+        return refql::unexpected(refql::error{1, 1, "unexpected count", "insert"});
     if (db.mode == bulk::wrong)
         out.keys.front() = -1;
     if (db.mode == bulk::extra)
@@ -78,7 +78,7 @@ refql::result<bulk> prepare_bulk_insert(bulk& db, refql::table_metadata, std::si
                                         refql::bulk_output output)
 {
     if (count != 3 || output != refql::bulk_output::count)
-        return std::unexpected(refql::error{1, 1, "unexpected group", "prepare"});
+        return refql::unexpected(refql::error{1, 1, "unexpected group", "prepare"});
     return db;
 }
 
@@ -86,7 +86,7 @@ refql::result<std::int64_t> execute_bulk_insert_without_keys(bulk&, refql::bulk_
 {
     sink out;
     if (auto result = request.write(out); !result)
-        return std::unexpected(std::move(result.error()));
+        return refql::unexpected(std::move(result.error()));
     // Ignore even keys to exercise accumulation of actual affected counts.
     return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
 }
@@ -133,7 +133,7 @@ refql::result<std::int64_t> execute_streamed_insert(stream_handle& handle,
         writer out;
         refql::indexed_input<writer> slot{i, out};
         if (auto status = request.write(slot); !status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         handle.db.values.push_back(std::move(out.text));
     }
     return request.count;
@@ -158,7 +158,7 @@ refql::result<void> execute_bulk_find(key_handle& plan, refql::bulk_find_request
     if (auto status = request.write(out); !status)
         return status;
     if (plan.count != out.keys.size())
-        return std::unexpected(refql::error{1, 1, "wrong shape", "find"});
+        return refql::unexpected(refql::error{1, 1, "wrong shape", "find"});
     for (auto key : out.keys) {
         const reader row{key, "body"};
         if (auto status = request.read({key % 2 ? &row : nullptr}); !status)
@@ -171,9 +171,9 @@ refql::result<std::int64_t> execute_erase(key_handle& plan, refql::erase_request
 {
     sink out;
     if (auto status = request.write_key(out); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     if (plan.count != out.keys.size())
-        return std::unexpected(refql::error{1, 1, "wrong shape", "erase"});
+        return refql::unexpected(refql::error{1, 1, "wrong shape", "erase"});
     return std::ranges::count_if(out.keys, [](auto key) { return key % 2; });
 }
 
@@ -205,7 +205,7 @@ refql::result<prepared_notes> prepare_ordered_insert(connection& db, refql::tabl
 {
     auto limit = options.template get<max_length>().value;
     if (!limit)
-        return std::unexpected(refql::error{1, 1, "invalid length", "prepare"});
+        return refql::unexpected(refql::error{1, 1, "invalid length", "prepare"});
     return prepared_notes{db, limit};
 }
 
@@ -217,7 +217,7 @@ refql::result<void> execute_ordered_insert(prepared_notes& plan, refql::ordered_
         if (auto written = request.write(slot); !written)
             return written;
         if (plan.limit && out.text.size() > *plan.limit)
-            return std::unexpected(refql::error{1, 1, "text too long", "insert"});
+            return refql::unexpected(refql::error{1, 1, "text too long", "insert"});
         plan.db.values.push_back(std::move(out.text));
         if (auto read = request.read_key({std::int64_t(plan.db.values.size()), plan.db.values.back()}); !read)
             return read;

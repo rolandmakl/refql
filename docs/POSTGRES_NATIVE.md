@@ -2,8 +2,8 @@
 
 Include `<refql/postgres.hpp>` and link `refql::postgres`. Reflected query
 plans also need `<refql/query.hpp>` and `refql::postgres_mapping`. The driver
-uses C++20 facilities such as stop tokens alongside the existing C++23
-`refql::result<T>`. These operations target [PostgreSQL 17](POSTGRES.md).
+uses C++20 stop tokens and the shared [result type](ERRORS.md). These
+operations target [PostgreSQL 17](POSTGRES.md).
 The examples use `namespace pg = refql::postgres;` and chrono literals.
 
 ## Sessions and transactions
@@ -13,7 +13,7 @@ auto opened = pg::connection::open(pg::open_options{
     .database = "inventory", .application_name = "report", .connect_timeout = 5s
 });
 if (!opened)
-    return std::unexpected(opened.error());
+    return refql::unexpected(opened.error());
 auto& db = *opened;
 auto tx = db.begin_transaction({
     .isolation = pg::isolation_level::serializable,
@@ -21,7 +21,7 @@ auto tx = db.begin_transaction({
     .deferrable = true
 });
 if (!tx)
-    return std::unexpected(tx.error());
+    return refql::unexpected(tx.error());
 if (auto r = pg::set_statement_timeout(db, 3s, pg::setting_scope::transaction); !r)
     return r;
 // Read the report here. Early returns roll back the transaction.
@@ -106,12 +106,12 @@ automatic rollback is added.
 ```cpp
 auto sub = pg::listen(receiver, "changes");
 if (!sub)
-    return std::unexpected(sub.error());
+    return refql::unexpected(sub.error());
 if (auto sent = pg::notify(sender, "changes", "item 42"); !sent)
     return sent;
 auto message = sub->wait(2s);
 if (!message)
-    return std::unexpected(message.error());
+    return refql::unexpected(message.error());
 if (*message) {
     const auto& event = **message;
     // Read event.channel, event.payload and event.sender_pid.
@@ -178,7 +178,7 @@ round trips and malformed or unsupported values.
 ```cpp
 auto opened = pg::connection::open(conninfo, "reporting");
 if (!opened)
-    return std::unexpected(opened.error());
+    return refql::unexpected(opened.error());
 auto& db = *opened;
 auto amount = pg::call_scalar<int>(db, {"abs", "pg_catalog"}, -42);
 ```
@@ -293,7 +293,7 @@ and [object tests](../tests/postgres/objects.cpp).
 ```cpp
 auto params = pg::parameters(42);
 if (!params)
-    return std::unexpected(params.error());
+    return refql::unexpected(params.error());
 pg::pipeline_command commands[] = {
     {"SELECT $1::integer", std::move(*params)},
     {"SELECT current_database()::text"}

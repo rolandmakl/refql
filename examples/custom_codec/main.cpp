@@ -18,7 +18,7 @@ struct refql::postgres::codec<rating>
     static result<std::string> encode(rating value)
     {
         if (auto checked = from_integer(value.stars); !checked)
-            return std::unexpected(checked.error());
+            return refql::unexpected(checked.error());
         return codec<int>::encode(value.stars);
     }
     static result<rating> decode(std::string_view bytes)
@@ -34,7 +34,7 @@ struct refql::sqlite::codec<rating>
     static result<void> bind(statement& stmt, int slot, rating value)
     {
         if (auto checked = from_integer(value.stars); !checked)
-            return std::unexpected(checked.error());
+            return refql::unexpected(checked.error());
         return bind_value(stmt, slot, value.stars);
     }
     static result<rating> read(const row_view& row, int column)

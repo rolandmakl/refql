@@ -19,7 +19,7 @@ result<void> command(connection& db, std::string sql)
 {
     auto done = db.execute(sql);
     if (!done)
-        return std::unexpected(std::move(done.error()));
+        return refql::unexpected(std::move(done.error()));
     return {};
 }
 
@@ -35,7 +35,7 @@ result<void> relation_command(connection& db, std::string sql, const object_name
 {
     auto name = qualified_name(db, obj);
     if (!name)
-        return std::unexpected(name.error());
+        return refql::unexpected(name.error());
     if (outside_transaction && db.transaction_status() != transaction_state::idle)
         return detail::failure("maintenance", "operation requires an idle connection");
     return command(db, sql + *name + suffix);
@@ -45,7 +45,7 @@ result<result_buffer> invoke(connection& db, const object_name& routine, const p
 {
     auto name = qualified_name(db, routine);
     if (!name)
-        return std::unexpected(name.error());
+        return refql::unexpected(name.error());
     sql::builder sql(48 + name->size() + args.size() * 6);
     sql.append(function ? "SELECT * FROM " : "CALL ").append(*name).append("(");
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -118,11 +118,11 @@ result<std::vector<materialized_view_info>> materialized_views(connection& db)
 {
     auto params = parameters(std::string(db.schema()));
     if (!params)
-        return std::unexpected(params.error());
+        return refql::unexpected(params.error());
     auto rows = db.execute("SELECT matviewname::text, ispopulated, hasindexes FROM pg_catalog.pg_matviews "
                            "WHERE schemaname::text = $1 ORDER BY matviewname", *params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     std::vector<materialized_view_info> result;
     result.reserve(rows->row_count());
     for (int i = 0; i < rows->row_count(); ++i) {
@@ -170,7 +170,7 @@ result<std::vector<extension_info>> extensions(connection& db)
         FROM pg_catalog.pg_available_extensions a FULL JOIN pg_catalog.pg_extension e ON e.extname = a.name
         ORDER BY 1)");
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     std::vector<extension_info> result;
     result.reserve(rows->row_count());
     for (int i = 0; i < rows->row_count(); ++i) {

@@ -39,14 +39,14 @@ search(refql::sqlite::connection& db, const std::vector<std::string_view>& reque
     for (auto name : requested) {
         auto field = column::resolve(name);
         if (!field)
-            return std::unexpected(field.error());
+            return refql::unexpected(field.error());
         selection.push_back(*field);
     }
 
     auto base = refql::select<player>().where(refql::field<^^player::id> == 1);
     auto query = base.project(selection);
     if (!query)
-        return std::unexpected(query.error());
+        return refql::unexpected(query.error());
     return refql::execute(db, *query);
 }
 
@@ -145,14 +145,14 @@ field. It survives the query and can be copied into a loop or cursor consumer.
 auto name = refql::field<^^player::name>;
 auto slot = query.projection.locate(name);
 if (!slot)
-    return std::unexpected(slot.error());
+    return refql::unexpected(slot.error());
 auto rows = refql::execute(db, query);
 if (!rows)
-    return std::unexpected(rows.error());
+    return refql::unexpected(rows.error());
 for (const auto& row : *rows) {
     auto text = row.get_ref(*slot);
     if (!text)
-        return std::unexpected(text.error());
+        return refql::unexpected(text.error());
     std::cout << text->get() << '\n';
 }
 ```
@@ -179,12 +179,12 @@ scores(refql::sqlite::connection& db)
     auto score = base.resolve("score");
     auto name = base.resolve("name");
     if (!score)
-        return std::unexpected(score.error());
+        return refql::unexpected(score.error());
     if (!name)
-        return std::unexpected(name.error());
+        return refql::unexpected(name.error());
     auto query = base.project(*score, *name);
     if (!query)
-        return std::unexpected(query.error());
+        return refql::unexpected(query.error());
     return refql::execute_batch(db, *query);
 }
 ```
@@ -197,7 +197,7 @@ projections and complete entities keep their existing execution APIs.
 ```cpp
 auto rows = scores(db);
 if (!rows)
-    return std::unexpected(rows.error());
+    return refql::unexpected(rows.error());
 for (auto row : *rows) {
     auto score = row.get<^^player::score>();
     if (score && *score)

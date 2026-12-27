@@ -1,5 +1,5 @@
 add_library(crud_test_backend STATIC memory.cpp)
-target_compile_features(crud_test_backend PRIVATE cxx_std_23)
+refql_use_cxx20(crud_test_backend)
 target_include_directories(crud_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(crud_test_backend PRIVATE -Wall -Wextra -Wpedantic)
 

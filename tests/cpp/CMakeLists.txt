@@ -1,3 +1,43 @@
+# The portable result type must stand alone in C++20. Run the same
+# contract against the standard library in the C++23 probe.
+set(result_standards 20)
+if(REFQL_BUILD_MAPPING)
+    list(APPEND result_standards 23)
+endif()
+foreach(standard IN LISTS result_standards)
+    set(probe portable_expected_${standard})
+    add_executable(${probe} portable_expected.cpp)
+    target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(${probe} PRIVATE -std=c++${standard} -Wall -Wextra -Wpedantic)
+    add_test(NAME ${probe} COMMAND ${probe})
+endforeach()
+
+set(hint_standards 17 20)
+if(REFQL_BUILD_MAPPING)
+    list(APPEND hint_standards 23)
+endif()
+foreach(standard IN LISTS hint_standards)
+    set(probe branch_hints_${standard})
+    add_executable(${probe} branch_hints.cpp)
+    target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(${probe} PRIVATE -std=c++${standard} -Wall -Wextra -Wpedantic)
+    add_test(NAME ${probe} COMMAND ${probe})
+endforeach()
+
+add_executable(policy policy.cpp)
+refql_use_cxx20(policy)
+target_include_directories(policy PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(policy PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME policy COMMAND policy)
+
+add_test(NAME policy.invalid COMMAND ${CMAKE_COMMAND}
+    -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid_policy.cmake)
+
+if(NOT REFQL_BUILD_MAPPING)
+    return()
+endif()
+
 foreach(probe IN ITEMS field_visitor annotations define_aggregate expected)
     add_executable(${probe} ${probe}.cpp)
     target_compile_options(${probe} PRIVATE -std=c++26 -Wall -Wextra -Wpedantic)
@@ -11,20 +51,18 @@ add_executable(generator generator.cpp)
 target_compile_options(generator PRIVATE -std=c++23 -Wall -Wextra -Wpedantic)
 add_test(NAME generator COMMAND generator)
 
-foreach(standard IN ITEMS 17 23)
-    set(probe branch_hints_${standard})
-    add_executable(${probe} branch_hints.cpp)
-    target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    target_compile_options(${probe} PRIVATE -std=c++${standard} -Wall -Wextra -Wpedantic)
+# Exercise callbacks and owning results across the driver boundary.
+add_library(runtime_bridge STATIC runtime_bridge.cpp)
+refql_use_cxx20(runtime_bridge)
+target_include_directories(runtime_bridge PUBLIC ${PROJECT_SOURCE_DIR}/include)
+foreach(standard IN ITEMS 23 26)
+    set(probe mixed_${standard})
+    add_executable(${probe} mixed.cpp)
+    target_link_libraries(${probe} PRIVATE runtime_bridge)
+    if(standard EQUAL 26)
+        target_link_libraries(${probe} PRIVATE refql::refql)
+    else()
+        target_compile_options(${probe} PRIVATE -std=c++23)
+    endif()
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
-
-add_executable(policy policy.cpp)
-target_compile_features(policy PRIVATE cxx_std_23)
-target_include_directories(policy PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_compile_options(policy PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME policy COMMAND policy)
-
-add_test(NAME policy.invalid COMMAND ${CMAKE_COMMAND}
-    -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid_policy.cmake)

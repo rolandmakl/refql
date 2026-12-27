@@ -124,7 +124,7 @@ void traversal(connection& db)
     }, chunked{8}));
     CHECK(calls == 1);
     auto failed = plan.for_each_view(q, [](const view&) -> refql::result<bool> {
-        return std::unexpected(refql::error{42, 42, "stop", "visitor"});
+        return refql::unexpected(refql::error{42, 42, "stop", "visitor"});
     }, chunked{8});
     CHECK(!failed && failed.error().code == 42);
     try {
@@ -222,7 +222,7 @@ void failures(connection& db, auto options)
     CHECK(!closed && closed.error().sqlstate == "22012");
     require(db.execute("ROLLBACK TO before_error"));
     auto failed = refql::for_each_view(db, q, [](const auto&) -> refql::result<void> {
-        return std::unexpected(refql::error{42, 42, "first", "visitor"});
+        return refql::unexpected(refql::error{42, 42, "first", "visitor"});
     }, options);
     CHECK(!failed && failed.error().code == 42);
     require(tx.rollback());

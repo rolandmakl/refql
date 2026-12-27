@@ -29,11 +29,11 @@ refql::result<void> print_first(refql::sqlite::connection& db)
         .order_by(field<^^player::id>.ascending())
         .project(field<^^player::name>));
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
 
     for (const auto& name : *rows) {
         if (!name)
-            return std::unexpected(name.error());
+            return refql::unexpected(name.error());
         std::cout << *name << '\n';
         break;
     }
@@ -77,7 +77,7 @@ every name.
 for (;;) {
     auto item = rows->next();
     if (!item)
-        return std::unexpected(item.error());
+        return refql::unexpected(item.error());
     if (!*item)
         break;
     std::cout << **item << '\n';
@@ -107,11 +107,11 @@ consumes many rows, pass `refql::postgres::chunked{n}` to receive up to
 auto options = refql::postgres::chunked{64};
 auto rows = refql::stream(db, query, options);
 if (!rows)
-    return std::unexpected(rows.error());
+    return refql::unexpected(rows.error());
 
 for (auto& row : *rows) {
     if (!row)
-        return std::unexpected(row.error());
+        return refql::unexpected(row.error());
     consume(*row);
 }
 ```

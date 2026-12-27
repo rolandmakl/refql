@@ -14,7 +14,7 @@ Include `<refql/schema.hpp>` for the common API. SQLite users can include
 ```cpp
 auto report = refql::validate_schema<Book, Author>(db);
 if (!report)
-    return std::unexpected(report.error());
+    return refql::unexpected(report.error());
 
 for (const auto& table : report->tables)
     for (const auto& issue : table.issues)
@@ -51,7 +51,7 @@ or any mapped entity definitions.
 ```cpp
 auto report = refql::sqlite::check_foreign_keys(db);
 if (!report)
-    return std::unexpected(report.error());
+    return refql::unexpected(report.error());
 
 for (const auto& v : report->violations) {
     std::cerr << v.child_table << " references " << v.parent_table

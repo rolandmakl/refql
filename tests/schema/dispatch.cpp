@@ -19,9 +19,9 @@ refql::result<refql::schema_report> execute_validate_table(connection& db, refql
 {
     db.calls.emplace_back(table.name);
     if (mode != refql::validation_mode::compatible)
-        return std::unexpected(refql::error{1, 1, "wrong validation mode", "inspect"});
+        return refql::unexpected(refql::error{1, 1, "wrong validation mode", "inspect"});
     if (table.name == "broken")
-        return std::unexpected(refql::error{2, 42, "failed inspection", "inspect"});
+        return refql::unexpected(refql::error{2, 42, "failed inspection", "inspect"});
     return refql::schema_report{std::string(table.name),
         {{refql::schema_issue_kind::missing_table, {}, "table", "missing"}}};
 }

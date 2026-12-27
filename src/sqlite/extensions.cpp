@@ -22,24 +22,24 @@ result<capabilities> features(connection& db)
     auto scan = [&](const char* sql, auto found) -> result<void> {
         auto stmt = db.prepare(sql);
         if (!stmt)
-            return std::unexpected(stmt.error());
+            return refql::unexpected(stmt.error());
         return detail::rows(*stmt, [&](const row_view& row) -> result<void> {
             auto name = row.text(0);
             if (!name)
-                return std::unexpected(name.error());
+                return refql::unexpected(name.error());
             found(*name);
             return {};
         });
     };
     auto modules = scan("PRAGMA module_list", [&](auto name) { flags.fts5 |= name == "fts5"; });
     if (!modules)
-        return std::unexpected(modules.error());
+        return refql::unexpected(modules.error());
     auto functions = scan("PRAGMA function_list", [&](auto name) {
         flags.json |= name == "json";
         flags.jsonb |= name == "jsonb";
     });
     if (!functions)
-        return std::unexpected(functions.error());
+        return refql::unexpected(functions.error());
     return flags;
 }
 
@@ -67,11 +67,11 @@ result<std::vector<search_hit>> search_fts5(connection& db, std::string_view tab
     auto stmt = db.prepare("SELECT rowid, rank FROM main." + detail::quote_identifier(table)
                            + "(?) ORDER BY rank, rowid LIMIT ?");
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     if (auto bound = stmt->bind(1, match); !bound)
-        return std::unexpected(bound.error());
+        return refql::unexpected(bound.error());
     if (auto bound = stmt->bind(2, limit); !bound)
-        return std::unexpected(bound.error());
+        return refql::unexpected(bound.error());
     std::vector<search_hit> hits;
     auto status = detail::rows(*stmt, [&](const row_view& row) -> result<void> {
         auto id = row.integer(0);
@@ -82,7 +82,7 @@ result<std::vector<search_hit>> search_fts5(connection& db, std::string_view tab
         return {};
     });
     if (!status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     return hits;
 }
 
@@ -92,19 +92,19 @@ result<sql_value> read_value(const row_view& row)
 {
     auto type = row.column_type(0);
     if (!type)
-        return std::unexpected(type.error());
+        return refql::unexpected(type.error());
     switch (*type) {
     case storage_class::null: return sql_value{};
     case storage_class::integer: {
         auto n = row.integer(0);
         if (!n)
-            return std::unexpected(n.error());
+            return refql::unexpected(n.error());
         return sql_value{*n};
     }
     case storage_class::real: {
         auto n = row.real(0);
         if (!n)
-            return std::unexpected(n.error());
+            return refql::unexpected(n.error());
         if (!std::isfinite(*n))
             return detail::failure(SQLITE_RANGE, "json", "non-finite JSON number");
         return sql_value{*n};
@@ -112,13 +112,13 @@ result<sql_value> read_value(const row_view& row)
     case storage_class::text: {
         auto text = row.text(0);
         if (!text)
-            return std::unexpected(text.error());
+            return refql::unexpected(text.error());
         return sql_value{std::string(*text)};
     }
     case storage_class::blob: {
         auto data = row.blob(0);
         if (!data)
-            return std::unexpected(data.error());
+            return refql::unexpected(data.error());
         return sql_value{std::vector<std::byte>(data->begin(), data->end())};
     }
     }
@@ -134,13 +134,13 @@ result<sql_value> convert(connection& db, const char* sql, json_input input,
         return detail::failure(SQLITE_MISUSE, "json", "embedded NUL in JSON path");
     auto stmt = db.prepare(sql);
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     auto bound = std::visit([&](auto value) { return stmt->bind(1, value); }, input);
     if (!bound)
-        return std::unexpected(bound.error());
+        return refql::unexpected(bound.error());
     if (path) {
         if (auto status = stmt->bind(2, *path); !status)
-            return std::unexpected(status.error());
+            return refql::unexpected(status.error());
     }
     return detail::scalar<sql_value>(*stmt, read_value);
 }
@@ -149,7 +149,7 @@ template<class T>
 result<T> converted(result<sql_value> result)
 {
     if (!result)
-        return std::unexpected(result.error());
+        return refql::unexpected(result.error());
     auto value = std::get_if<T>(&*result);
     if (!value)
         return detail::failure(SQLITE_MISMATCH, "json", "unexpected result type");
@@ -168,7 +168,7 @@ result<bool> json_valid(connection& db, std::string_view input)
 {
     auto valid = converted<std::int64_t>(convert(db, "SELECT json_valid(?)", input));
     if (!valid)
-        return std::unexpected(valid.error());
+        return refql::unexpected(valid.error());
     return *valid != 0;
 }
 
@@ -192,7 +192,7 @@ result<void> load_extension(connection& db, std::string_view path)
 #ifdef REFQL_HAVE_LOAD_EXTENSION
     auto raw = detail::session::get(db, "load_extension");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!detail::valid_name(path))
         return detail::failure(SQLITE_MISUSE, "load_extension", "invalid extension path");
     std::string file(path);
@@ -225,7 +225,7 @@ result<void> register_module(connection& db, std::string_view name, const sqlite
 #ifdef REFQL_HAVE_CREATE_MODULE_V2
     auto raw = detail::session::get(db, "register_module");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (!detail::valid_name(name) || !module.xConnect || !module.xBestIndex || !module.xDisconnect
         || !module.xOpen || !module.xClose || !module.xFilter || !module.xNext || !module.xEof
         || !module.xColumn || !module.xRowid || (module.xCreate && !module.xDestroy))

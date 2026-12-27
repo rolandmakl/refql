@@ -20,7 +20,7 @@ template<class T> requires std::same_as<T, std::int64_t>
 refql::result<T> read_value(const reader& in, int column)
 {
     if (column != 0)
-        return std::unexpected(refql::error{1, 1, "unknown column", "read"});
+        return refql::unexpected(refql::error{1, 1, "unknown column", "read"});
     return in.value;
 }
 

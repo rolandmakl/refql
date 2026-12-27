@@ -41,7 +41,7 @@ enum class extract_status : std::uint8_t
     blob_nomem,
 };
 
-std::unexpected<error> extraction_error(extract_status status);
+refql::unexpected<error> extraction_error(extract_status status);
 
 } // namespace detail
 

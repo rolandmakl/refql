@@ -15,14 +15,14 @@ flowchart TD
         api --> meta --> req --> adl
     end
     app --> api
-    subgraph sqlite["librefql-sqlite · compiled C++23"]
+    subgraph sqlite["librefql-sqlite · compiled C++20"]
         op["sqlite::execute_insert and peers"]
         stmt["sqlite::connection · statement · row_view"]
         op --> stmt
     end
     adl --> op
     stmt --> lib["SQLite C library"]
-    subgraph postgres["librefql-postgres · compiled C++23"]
+    subgraph postgres["librefql-postgres · compiled C++20"]
         pg["postgres::execute_insert and peers"]
         params["postgres::connection · parameter_list · row_view"]
         pg --> params
@@ -204,7 +204,7 @@ the layout needs to be resolved again. Other backends fall back to
 description with a borrowed span of sources. Names and columns refer to
 static descriptor storage. Both kinds of requests borrow callbacks. The
 callback wrapper stores a pointer to a named callable and a matching
-invocation function. It uses no heap allocation and works in C++23.
+invocation function. It uses no heap allocation and works in C++20.
 Each invocation is an indirect call.
 
 A backend must finish synchronously and never retain the request, callable,
@@ -226,7 +226,7 @@ update both SELECT overloads. Replace `request.table` with
 `request.query.sources[0].table` after checking the source count.
 Each predicate leaf, sort term and projection term has a `column` with
 zero-based `source_index` and `field_index`. Check both before indexing.
-The source span lives only for the synchronous call. The C++23 backend
+The source span lives only for the synchronous call. The C++20 backend
 receives ordinary metadata and chooses any required internal aliases.
 See [qualified sources](SOURCES.md).
 
@@ -243,7 +243,7 @@ Decode by output position because names may repeat across sources. The
 common decoder requests optional values for columns introduced by a left
 join. SQLite validates endpoints against the referenced table and column.
 Backends without join support should reject the request before reading
-rows. The [C++23 test backend](../tests/query/range.cpp) demonstrates this.
+rows. The [C++20 test backend](../tests/query/range.cpp) demonstrates this.
 
 [Typed](QUERY.md) and [dynamic queries](DYNAMIC.md) use the same callback
 wrapper and ADL dispatch. Parameter slots start at one. A comparison
@@ -299,12 +299,12 @@ for left joins. Runtime predicates own their operands and deliver the
 unwrapped values through the same writer. Neither output member names
 nor role types enter the backend request.
 
-The [C++23 range test](../tests/query/range.cpp) handles a bounded interval
+The [C++20 range test](../tests/query/range.cpp) handles a bounded interval
 without SQL or reflection.
 
 Readers supply `read_record<T>` for complete records. SQLite reuses its
 checked mapping and codecs. The [in-memory test](../tests/crud/dispatch.cpp)
-demonstrates insert and list with a [separate C++23 translation unit](../tests/crud/memory.cpp),
+demonstrates insert and list with a [separate C++20 translation unit](../tests/crud/memory.cpp),
 a text-only writer and no SQLite linkage.
 
 Schema operations use the same lookup rule. SQLite extends `table_metadata`
@@ -321,7 +321,7 @@ Transaction modes and the stored foreign-key scan are SQLite driver APIs.
 
 ## Aggregate projections
 
-M8b.1 extends `projection_term` in the [C++23 description](../include/refql/query/description.hpp).
+M8b.1 extends `projection_term` in the [C++20 description](../include/refql/query/description.hpp).
 Rebuild compiled backends. Both `execute_select` and `open_select` receive
 the same ordered projection span and writer as before. Check the
 `aggregate` discriminator before reading a column.
@@ -361,7 +361,7 @@ unsupported grouping before executing a request.
   operands, limit and offset in that order. Keys and sort terms consume
   no slots. Apply paging after filtering and ordering groups.
 
-The [C++23 range backend](../tests/query/range.cpp) checks the description
+The [C++20 range backend](../tests/query/range.cpp) checks the description
 and bound values before reporting unsupported grouping. The
 [SQLite implementation](../src/sqlite/query.cpp) validates key references
 and reuses the aggregate renderer for all three expression positions.
@@ -439,9 +439,9 @@ or during close. See the [stream tests](../tests/postgres/streaming.cpp).
 | Target | Contents |
 |---|---|
 | `refql::refql` | Common headers and C++26 reflection settings, also available as `refql::reflection` |
-| `refql::sqlite` | C++23 driver and compiled CRUD and query overloads in `librefql-sqlite` |
+| `refql::sqlite` | C++20 driver and compiled CRUD and query overloads in `librefql-sqlite` |
 | `refql::sqlite_mapping` | SQLite schema generation and validation plus common headers and SQLite driver |
-| `refql::postgres` | C++23 driver and compiled CRUD and query overloads in `librefql-postgres`, linked with libpq |
+| `refql::postgres` | C++20 driver and compiled CRUD and query overloads in `librefql-postgres`, linked with libpq |
 | `refql::postgres_mapping` | PostgreSQL schema generation and validation plus common headers and PostgreSQL driver |
 
 The [source consumer](../examples/basic/) links `refql::sqlite_mapping`.

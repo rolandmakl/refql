@@ -35,16 +35,16 @@ concept codable = std::same_as<T, std::remove_cvref_t<T>> &&
         { codec<T>::read(row, index) } -> std::same_as<result<T>>;
     };
 
-[[nodiscard]] std::unexpected<error> codec_error(std::string message);
+[[nodiscard]] refql::unexpected<error> codec_error(std::string message);
 
 template<codable T>
-[[nodiscard]] constexpr result<void> bind_value(statement& stmt, int parameter, const T& value)
+[[nodiscard]] result<void> bind_value(statement& stmt, int parameter, const T& value)
 {
     return codec<T>::bind(stmt, parameter, value);
 }
 
 template<codable T>
-[[nodiscard]] constexpr result<T> read_value(const row_view& row, int column)
+[[nodiscard]] result<T> read_value(const row_view& row, int column)
 {
     return codec<T>::read(row, column);
 }
@@ -222,7 +222,7 @@ struct codec<std::optional<T>>
             // Custom codecs own their row access and only receive non-NULL inputs.
             auto null = row.is_null(index);
             if (!null)
-                return std::unexpected(std::move(null.error()));
+                return refql::unexpected(std::move(null.error()));
             if (*null)
                 return std::nullopt;
             return read_value<T>(row, index).transform([](T&& value) {

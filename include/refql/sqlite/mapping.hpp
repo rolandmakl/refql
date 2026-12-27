@@ -44,7 +44,7 @@ consteval bool has_writable_codecs()
 }
 
 result<void> check_record_parameters(const statement& stmt, std::size_t count);
-std::unexpected<error> projection_error(const std::string& message);
+refql::unexpected<error> projection_error(const std::string& message);
 
 } // namespace detail
 

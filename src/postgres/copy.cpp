@@ -125,7 +125,7 @@ public:
                 // Read the command result for the server SQLSTATE, if present.
                 auto status = complete();
                 if (!status)
-                    return std::unexpected(status.error());
+                    return refql::unexpected(status.error());
                 return detail::failure(operation_, "COPY output failed");
             }
             std::unique_ptr<char, decltype(&PQfreemem)> data(bytes, PQfreemem);
@@ -148,7 +148,7 @@ public:
             return detail::native_error(nullptr, cleanup.get(), "COPY cleanup");
         auto command = state_.receive(final.release(), operation_);
         if (!command)
-            return std::unexpected(command.error());
+            return refql::unexpected(command.error());
         return command->affected_rows();
     }
 };
@@ -192,8 +192,7 @@ public:
     template<std::integral T>
     bool number(T value)
     {
-        if constexpr (std::endian::native == std::endian::little)
-            value = std::byteswap(value);
+        value = detail::network_order(value);
         return append({reinterpret_cast<const char*>(&value), sizeof(value)});
     }
 };
@@ -207,7 +206,7 @@ result<std::string> copy_command(connection& db, const object_name& obj, const c
         return detail::failure("copy_from", "COPY input requires an active transaction");
     auto name = qualified_name(db, obj);
     if (!name)
-        return std::unexpected(name.error());
+        return refql::unexpected(name.error());
     std::string sql = "COPY " + *name;
     bool first = true;
     for (const auto& column : options.columns) {
@@ -242,15 +241,15 @@ result<std::int64_t> copy_from(connection& db, const object_name& obj, const cop
         return detail::failure("copy_from", "missing source");
     auto sql = copy_command(db, obj, options, true);
     if (!sql)
-        return std::unexpected(sql.error());
+        return refql::unexpected(sql.error());
     auto state = detail::session::state(db);
     copy_session session(*state, "copy_from");
     if (auto started = session.start(*sql, 0); !started)
-        return std::unexpected(started.error());
+        return refql::unexpected(started.error());
     for (;;) {
         auto chunk = source();
         if (!chunk)
-            return std::unexpected(chunk.error());
+            return refql::unexpected(chunk.error());
         if (state->pending_rollback)
             return detail::failure("copy_from", "transaction guard released during COPY");
         if (!*chunk)
@@ -272,13 +271,13 @@ result<std::int64_t> copy_to(connection& db, const object_name& obj, const copy_
         return detail::failure("copy_to", "missing sink");
     auto sql = copy_command(db, obj, options, false);
     if (!sql)
-        return std::unexpected(sql.error());
+        return refql::unexpected(sql.error());
     auto state = detail::session::state(db);
     copy_session session(*state, "copy_to");
     if (auto started = session.start(*sql, 0, false); !started)
-        return std::unexpected(started.error());
+        return refql::unexpected(started.error());
     if (auto status = session.deliver(sink); !status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     return session.complete();
 }
 
@@ -292,7 +291,7 @@ copy_insert::copy_insert(connection& db, table_definition table)
         if (!columns_.empty())
             sql_ += ", ";
         sql_ += detail::quote_identifier(column.name);
-        columns_.emplace_back(column.name, std::to_underlying(table.types[i]));
+        columns_.emplace_back(column.name, static_cast<unsigned>(table.types[i]));
     }
     sql_ += ") FROM STDIN (FORMAT binary)";
 }
@@ -319,19 +318,19 @@ result<std::int64_t> copy_insert::run(streamed_insert_request<parameter_list> re
 
     copy_session session(*state);
     if (auto status = check_target(db, target_, columns_); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     copy_buffer buffer(db);
     parameter_list params;
     params.reserve(columns_.size());
     if (auto status = session.start(sql_, columns_.size()); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
 
     for (std::size_t i = 0; i < request.count; ++i) {
         params.clear();
         indexed_input<parameter_list> input{i, params};
         if (auto status = request.write(input); !status) {
             status.error().message = "input " + std::to_string(i) + ": " + status.error().message;
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         }
         if (state->pending_rollback)
             return detail::failure(operation, "transaction guard released during COPY");

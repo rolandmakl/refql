@@ -31,7 +31,7 @@ template<bindable... T>
     };
     (append(values), ...);
     if (!status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     return list;
 }
 
@@ -40,10 +40,10 @@ template<bindable T, bindable... Args>
 {
     auto params = parameters(args...);
     if (!params)
-        return std::unexpected(params.error());
+        return refql::unexpected(params.error());
     auto rows = call_function(db, function, *params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     if (rows->row_count() != 1 || rows->column_count() != 1)
         return codec_error("expected a single scalar result");
     return read_value<T>(*rows->row(0), 0);

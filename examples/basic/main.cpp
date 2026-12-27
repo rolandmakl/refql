@@ -20,31 +20,31 @@ refql::result<void> edit_notes(DB& db)
 
     auto id = refql::insert(db, note{.text = "first draft"});
     if (!id)
-        return std::unexpected(id.error());
+        return refql::unexpected(id.error());
 
     auto found = refql::find<note>(db, *id);
     if (!found)
-        return std::unexpected(found.error());
+        return refql::unexpected(found.error());
     if (!*found)
-        return std::unexpected(refql::error{1, 1, "missing note", "find"});
+        return refql::unexpected(refql::error{1, 1, "missing note", "find"});
 
     auto& saved = **found;
     saved.text = "final draft";
     auto updated = refql::update(db, saved);
     if (!updated)
-        return std::unexpected(updated.error());
+        return refql::unexpected(updated.error());
 
     auto notes = refql::list<note>(db);
     if (!notes)
-        return std::unexpected(notes.error());
+        return refql::unexpected(notes.error());
     for (const auto& item : *notes)
         std::cout << item.id << "  " << item.text << '\n';
 
     auto erased = refql::erase<note>(db, saved.id);
     if (!erased)
-        return std::unexpected(erased.error());
+        return refql::unexpected(erased.error());
     if (*updated != 1 || *erased != 1)
-        return std::unexpected(refql::error{1, 1, "unexpected row count", "edit_notes"});
+        return refql::unexpected(refql::error{1, 1, "unexpected row count", "edit_notes"});
     return {};
 }
 

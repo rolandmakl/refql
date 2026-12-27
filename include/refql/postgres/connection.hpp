@@ -74,7 +74,7 @@ class result_buffer
 
 public:
     REFQL_COPY_PROTECTOR(result_buffer);
-    REFQL_MOVE_DEFAULT(result_buffer);
+    REFQL_MOVE_DEFAULT(result_buffer)
 
     [[nodiscard]] pg_result* handle() const noexcept { return data_.get(); }
     [[nodiscard]] int row_count() const noexcept;
@@ -98,7 +98,7 @@ class parameter_list
 public:
     parameter_list() = default;
     REFQL_COPY_PROTECTOR(parameter_list);
-    REFQL_MOVE_DEFAULT(parameter_list);
+    REFQL_MOVE_DEFAULT(parameter_list)
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
     void reserve(std::size_t count) { values_.reserve(count); }
@@ -188,7 +188,7 @@ class connection
 
 public:
     REFQL_COPY_PROTECTOR(connection);
-    REFQL_MOVE_DEFAULT(connection);
+    REFQL_MOVE_DEFAULT(connection)
 
     /// Connect with libpq options and set UTF-8 client encoding.
     [[nodiscard]] static result<connection> open(std::string_view conninfo);

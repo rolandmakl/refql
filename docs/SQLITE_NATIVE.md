@@ -1,7 +1,7 @@
 # Native SQLite operations
 
-Include `<refql/sqlite.hpp>` and link `refql::sqlite`. The driver uses its
-existing C++23 `refql::result<T>` contract. The two reflected conveniences
+Include `<refql/sqlite.hpp>` and link `refql::sqlite`. The C++20 driver
+uses the shared [result type](ERRORS.md). The two reflected conveniences
 below use C++26 and `refql::sqlite_mapping`. All functions in this guide
 belong to `refql::sqlite`. Run `./dev sqlite test` to exercise them.
 
@@ -80,11 +80,11 @@ refql::result<void> copy_main(sql::connection& from, sql::connection& to)
 {
     auto copy = sql::backup::start(from, to);
     if (!copy)
-        return std::unexpected(copy.error());
+        return refql::unexpected(copy.error());
     while (!copy->done()) {
         auto progress = copy->step(128);
         if (!progress)
-            return std::unexpected(progress.error());
+            return refql::unexpected(progress.error());
     }
     return copy->finish();
 }

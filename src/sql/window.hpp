@@ -1,6 +1,7 @@
 #ifndef REFQL_SQL_WINDOW_H
 #define REFQL_SQL_WINDOW_H
 
+#include <exception>
 #include <algorithm>
 #include <refql/query/description.hpp>
 #include <refql/refql.hpp>
@@ -109,7 +110,7 @@ inline void append_over(builder& sql, window_description w, char prefix, std::si
             case preceding: case following:
                 sql.parameter(prefix, ++slot).append(e == preceding ? " PRECEDING" : " FOLLOWING");
                 break;
-            default: std::unreachable();
+            default: std::terminate();
             }
         };
         sql.append(" ROWS BETWEEN ");

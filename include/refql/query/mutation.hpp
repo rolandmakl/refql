@@ -104,7 +104,7 @@ class dynamic_mutation : public mutation_base<T>
     {
         if (!error_)
             error_ = std::move(cause);
-        return std::unexpected(*error_);
+        return refql::unexpected(*error_);
     }
 
     template<std::size_t I, class V>
@@ -164,14 +164,14 @@ public:
     [[nodiscard]] result<void> set(dynamic_field<T> field, V&& value) &
     {
         if (error_)
-            return std::unexpected(*error_);
+            return refql::unexpected(*error_);
         template for (constexpr auto member : entity_descriptor<T>::members) {
             using F = field_expression<member>;
             if (field.index() == F::index) {
                 if constexpr (assignable_field<T, F, V>) {
                     append<F::index>(assignment_value<F>(std::forward<V>(value)));
                     if (error_)
-                        return std::unexpected(*error_);
+                        return refql::unexpected(*error_);
                     return {};
                 }
             }
@@ -191,12 +191,12 @@ public:
     result<mutation_description> describe(table_metadata table) const &
     {
         if (error_)
-            return std::unexpected(*error_);
+            return refql::unexpected(*error_);
         if (columns_.size() != calculations_.size() || (Kind == crud_operation::update && columns_.empty()))
-            return std::unexpected(mutation_error<Kind>("missing or incomplete assignments"));
+            return refql::unexpected(mutation_error<Kind>("missing or incomplete assignments"));
         auto predicate = filter_.description().predicate;
         if (predicate.empty() != all_)
-            return std::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
+            return refql::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
         return mutation_description{table, Kind, columns_, predicate, all_, calculations_};
     }
 
@@ -309,11 +309,11 @@ public:
     {
         auto shape = query.describe(table_);
         if (!shape)
-            return std::unexpected(std::move(shape.error()));
+            return refql::unexpected(std::move(shape.error()));
         if (!std::ranges::equal(assignments_, shape->assignments)
             || !std::ranges::equal(predicate_, shape->predicate)
             || !std::ranges::equal(calculations_, shape->calculations))
-            return std::unexpected(mutation_error<Query::kind>("query shape differs from prepared operation"));
+            return refql::unexpected(mutation_error<Query::kind>("query shape differs from prepared operation"));
         return shape;
     }
 
@@ -326,7 +326,7 @@ public:
     {
         return check(query.command).and_then([&](auto) -> result<typename returning_write<Query, Projection>::output> {
             if (!std::ranges::equal(returning_, query.fields()))
-                return std::unexpected(mutation_error<Query::kind>("different RETURNING projection"));
+                return refql::unexpected(mutation_error<Query::kind>("different RETURNING projection"));
             auto write = query_writer(query.command, "returning");
             return collect_rows(handle_, query.projection, {}, write);
         });
@@ -341,7 +341,7 @@ auto prepare_mutation(DB& db, const returning_write<Query, Projection>& query)
         description.returning = query.fields();
         auto prepare = [&]() -> decltype(prepare_mutation_handle(db, description)) {
             if (description.returning.empty())
-                return std::unexpected(mutation_error<Query::kind>("empty RETURNING projection"));
+                return refql::unexpected(mutation_error<Query::kind>("empty RETURNING projection"));
             return prepare_mutation_handle(db, description);
         };
         return prepare().transform([&](auto&& handle) {
@@ -417,7 +417,7 @@ template<class DB, detail::executable_mutation Query>
 {
     auto shape = query.describe(describe_table(db, std::type_identity<typename Query::entity_type>{}));
     if (!shape)
-        return std::unexpected(std::move(shape.error()));
+        return refql::unexpected(std::move(shape.error()));
     return detail::dispatch_mutation(db, query, *shape);
 }
 

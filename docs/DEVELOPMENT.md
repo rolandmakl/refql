@@ -19,9 +19,14 @@ See [PostgreSQL setup](POSTGRES.md#build-and-test).
 
 Native CMake keeps its SQLite default. With both development libraries
 available, set `REFQL_BUILD_SQLITE=ON` and `REFQL_BUILD_POSTGRES=ON` for
-a combined build including the dual-backend tests. For a driver-only
-build use `BUILD_TESTING=OFF` and `REFQL_INSTALL_MAPPING=OFF`. See the
-[installation and archive options](PACKAGING.md).
+a combined build including the dual-backend tests.
+
+For standalone C++20 builds, use `./dev sqlite build-driver` or
+`./dev postgres build-driver`. Replace `build-driver` with `test-driver`
+to run native and package tests. These commands use a separate `driver/`
+directory under the corresponding build tree and accept `debug` or `release`.
+In CMake or CLion set `REFQL_BUILD_MAPPING=OFF` for the same scope.
+See the [installation and archive options](PACKAGING.md).
 
 ## Optional development tools
 
@@ -30,7 +35,8 @@ build use `BUILD_TESTING=OFF` and `REFQL_INSTALL_MAPPING=OFF`. See the
 - [Generated API documentation](API.md) uses `REFQL_BUILD_DOCS=ON`.
 
 All three options default to OFF. Examples and benchmarks require a
-backend. Run `./dev sqlite examples release` or `./dev postgres benchmark`,
+backend. Driver-only builds support the raw SQL example. The benchmark
+suite includes reflected workloads and requires mapping. Run `./dev sqlite examples release` or `./dev postgres benchmark`,
 for example. Refresh the tools image for a scope with `./dev tools-image`,
 `./dev sqlite tools-image` or `./dev postgres tools-image`.
 
@@ -101,5 +107,13 @@ digest. Debian package versions for CMake and Ninja may change on a fresh build.
 | [Annotations](../tests/cpp/annotations.cpp) | Attach a typed member annotation with `[[=tag{42}]]` and extract its value at compile time | Covered by a compile-time assertion |
 | [Standard library](../tests/cpp/expected.cpp) | `std::expected::and_then` on success and failure without reflection enabled | `__cpp_lib_expected=202211` |
 | [C++23 generator](../tests/cpp/generator.cpp) | Lazy suspension, single-pass iteration and early exit | `__cpp_impl_coroutine=201902`, `__cpp_lib_generator=202207` |
+
+The [mixed-standard tests](../tests/cpp/mixed.cpp) link a C++20 callback
+implementation to C++23 and reflected C++26 clients. Installed driver
+consumers also check that reflection flags stay off in C++20. In addition
+to the pinned compiler, the SQLite driver-only suite passed with GCC 11
+and Clang 14 using libstdc++ 11, SQLite 3.37.2 and CMake 3.22 on Linux.
+Both native umbrella headers compiled with those compilers. PostgreSQL
+integration tests ran with the pinned GCC toolchain.
 
 M10 was tested with SQLite 3.46.1 and PostgreSQL 17.12 (libpq 17.12) in the GCC 16.2 workflow. The database development packages come from the pinned base image.

@@ -4,9 +4,9 @@
 
 namespace refql::sqlite::detail {
 
-std::unexpected<error> failure(int code, const char* operation, const char* message)
+refql::unexpected<error> failure(int code, const char* operation, const char* message)
 {
-    return std::unexpected(
+    return refql::unexpected(
         error{
             .code = code & 0xff,
             .extended_code = code,
@@ -15,7 +15,7 @@ std::unexpected<error> failure(int code, const char* operation, const char* mess
         });
 }
 
-std::unexpected<error> native_error(sqlite3* db, int code, const char* operation)
+refql::unexpected<error> native_error(sqlite3* db, int code, const char* operation)
 {
     if (db && sqlite3_extended_errcode(db) == code)
         return failure(code, operation, sqlite3_errmsg(db));
@@ -33,9 +33,9 @@ result<void> check(sqlite3* db, int code, const char* operation)
 
 namespace refql::sqlite {
 
-std::unexpected<error> codec_error(std::string message)
+refql::unexpected<error> codec_error(std::string message)
 {
-    return std::unexpected(error{
+    return refql::unexpected(error{
         .code = SQLITE_MISMATCH,
         .extended_code = SQLITE_MISMATCH,
         .message = std::move(message),

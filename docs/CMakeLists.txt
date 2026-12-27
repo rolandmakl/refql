@@ -1,5 +1,5 @@
 find_package(Doxygen REQUIRED)
-set(DOXYGEN_PROJECT_BRIEF "C++26 reflected database operations and C++23 drivers")
+set(DOXYGEN_PROJECT_BRIEF "C++26 reflected database operations and C++20 drivers")
 set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set(DOXYGEN_GENERATE_LATEX NO)
 set(DOXYGEN_EXTRACT_ALL YES)

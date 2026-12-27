@@ -41,13 +41,13 @@ public:
             projection.fields_.reserve(std::min<std::size_t>(std::ranges::size(columns), seen.size()));
         for (dynamic_field<T, Scope> column : columns) {
             if (seen[column.index()])
-                return std::unexpected(error{-1, -1,
+                return refql::unexpected(error{-1, -1,
                     "duplicate projection field: " + std::string(column.name()), "project"});
             seen[column.index()] = true;
             projection.fields_.push_back({column.column()});
         }
         if (projection.fields_.empty())
-            return std::unexpected(error{-1, -1, "empty projection", "project"});
+            return refql::unexpected(error{-1, -1, "empty projection", "project"});
         return projection;
     }
 
@@ -96,7 +96,7 @@ private:
         row_type output;
         output.values_.reserve(fields.size());
         if (auto status = append_fields(output.values_, row, fields); !status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         return output;
     }
 
@@ -124,7 +124,7 @@ private:
         auto value = read_projected_value<typename field::owner_type, field::index, projected_type<Scope, field>>(
             row, position);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         output.emplace_back(std::in_place_index<Index>, std::move(*value));
         return {};
     }

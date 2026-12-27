@@ -2,6 +2,8 @@
 #include "../sql/select.hpp"
 #include "identifier.hpp"
 
+#include <exception>
+
 namespace refql::postgres::detail {
 namespace {
 
@@ -16,7 +18,7 @@ data_type storage(aggregate_input input)
     case real64: return data_type::double_precision;
     case text: return data_type::text;
     case timestamp: return data_type::timestamptz;
-    default: std::unreachable();
+    default: std::terminate();
     }
 }
 
@@ -69,7 +71,7 @@ std::string_view append_aggregate(sql::builder& out, std::span<const source_desc
     case maximum: out.append("MAX("); break;
     case average: out.append("(AVG("); break;
     case sum:     out.append(real ? "SUM(" : "(SUM("); break;
-    default: std::unreachable();
+    default: std::terminate();
     }
     field();
     if (term.aggregate == sum && real)

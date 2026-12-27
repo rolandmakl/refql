@@ -3,6 +3,7 @@
 #include "state.hpp"
 
 #include <concepts>
+#include <exception>
 #include <utility>
 
 namespace refql::sqlite {
@@ -35,7 +36,7 @@ extract_status row_view::check_column(int index) const noexcept
     return index >= 0 && index < columns_ ? extract_status::ok : extract_status::range;
 }
 
-std::unexpected<error> detail::extraction_error(extract_status status)
+refql::unexpected<error> detail::extraction_error(extract_status status)
 {
     switch (status) {
     case extract_status::stale:
@@ -50,9 +51,9 @@ std::unexpected<error> detail::extraction_error(extract_status status)
     case extract_status::mismatch:
         return failure(SQLITE_MISMATCH, "column", "unexpected SQLite storage class");
     case extract_status::ok:
-        std::unreachable();
+        std::terminate();
     }
-    std::unreachable();
+    std::terminate();
 }
 
 result<int> row_view::column_count() const

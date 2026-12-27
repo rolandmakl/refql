@@ -9,7 +9,7 @@ CMake discovery from versions actually tested.
 |---|---|---|
 | Tested engine | 3.46.1 | 17.12 with libpq 17.12 |
 | CMake dependency | SQLite3 ≥ 3.37 | PostgreSQL client ≥ 17 |
-| C++23 driver | `refql::sqlite` | `refql::postgres` |
+| C++20 driver | `refql::sqlite` | `refql::postgres` |
 | C++26 mapping | `refql::sqlite_mapping` | `refql::postgres_mapping` |
 | Prepared CRUD | All five operations, reset and clear on reuse | All five operations, named prepared statements |
 | Direct commands | `execute` for no result columns, `prepare` and `step` for rows | `execute` returns a buffered result, named `prepare` supports reuse |

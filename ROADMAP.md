@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M16 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M17 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -140,7 +140,7 @@ M8 builds explicit multi-table reads and grouped results on the M6 query descrip
 - Identify each source by entity and role. Check membership and ambiguity in a compile-time query scope. Carry source and field indexes in predicates, ordering and projections.
 - Run a qualified single-source query through the existing eager and lazy ADL operations.
 
-**Acceptance** covers primary, unique and self-referencing targets, invalid roles and members, qualified static and dynamic queries, comparison with hand-written SQL, streaming and independent C++23 backends.
+**Acceptance** covers primary, unique and self-referencing targets, invalid roles and members, qualified static and dynamic queries, comparison with hand-written SQL, streaming and independent backends.
 
 ### M8a.2 — Foreign-key joins
 
@@ -257,7 +257,7 @@ headers, each driver and reflected operations on enabled backends.
 ## M12 — Common refql additions
 
 The [shared API](docs/RELATIONS.md) uses the existing ADL boundary for
-common free functions. Native resources remain in the C++23 drivers.
+common free functions. Native resources remain in the drivers.
 Backend-specific extensions belong to separate milestones.
 
 | Increment | Status and deliverable |
@@ -321,7 +321,7 @@ extensions remain deferred.
 Complete. [Native driver guide](docs/SQLITE_NATIVE.md) and
 [driver tests](tests/sqlite/). The existing connection defaults, common
 ADL requests and PostgreSQL API are unchanged. New driver facilities
-use C++20 idioms with the existing C++23 result contract.
+use C++20 and the shared [result contract](docs/ERRORS.md).
 
 | Step | Delivered |
 |---|---|
@@ -366,6 +366,25 @@ blocking execution and common ADL requests retain their defaults.
 | M16o | Relation-specific VACUUM, ANALYZE and REINDEX |
 | M16p | Extension discovery and explicit create, update and drop operations |
 | M16q | Windowed pipelines of parameterized commands with ordered results and indexed errors |
+
+## M17 — C++20 native drivers and C++26 reflected mapping
+
+Complete. Both native drivers build and run under C++20. The default
+build retains C++26 reflection, the mapped APIs and ADL dispatch. See
+[standalone builds](docs/PACKAGING.md#standalone-c20-builds) and the
+[portable error model](docs/ERRORS.md).
+
+| Step | Status |
+|---|---|
+| M17a | Complete. C++20 probes and C++23 driver benchmark baseline |
+| M17b | Complete. Portable expected, unexpected, void and checked access |
+| M17c | Complete. Drivers, callbacks, mapping, examples and tests use the shared result type |
+| M17d | Complete. C++20 SQL rendering, range searches and recursive CTE traversal |
+| M17e | Complete. SQLite driver, codecs and native tests in C++20 |
+| M17f | Complete. PostgreSQL driver, binary wire conversions, COPY and native tests in C++20 |
+| M17g | Complete. Standalone driver builds, CMake exports and relocatable packages |
+| M17h | Complete. [Mixed-standard callbacks and results](tests/cpp/mixed.cpp), C++20 consumers and mapped integration tests |
+| M17i | Complete. [Runtime comparison](docs/BENCHMARKS.md#m17-driver-comparison) against the C++23 baseline |
 
 ## O1–O7 — Runtime optimization pass
 
@@ -712,6 +731,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M14 — Common table expressions and window functions | Complete ([guide](docs/ANALYTICS.md), [tests](tests/shared/analytics.hpp)) |
 | M15 — Native SQLite expansion | Complete ([guide](docs/SQLITE_NATIVE.md), [tests](tests/sqlite/)) |
 | M16 — Native PostgreSQL expansion | Complete ([guide](docs/POSTGRES_NATIVE.md), [tests](tests/postgres/)) |
+| M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

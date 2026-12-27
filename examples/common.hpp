@@ -16,7 +16,7 @@ namespace backend = refql::sqlite;
 namespace demo {
 
 // Local application policy to keep the examples short. The library uses
-// std::expected. See basic/main.cpp for explicit error propagation.
+// refql::expected. See basic/main.cpp for explicit error propagation.
 template<class T>
 T require(refql::result<T> result)
 {

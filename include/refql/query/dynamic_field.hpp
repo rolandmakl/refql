@@ -30,7 +30,7 @@ class dynamic_field
                 if constexpr (requires { predicate_type(make(f)); })
                     return predicate_type(make(f));
                 else
-                    return std::unexpected(error{-1, -1, "incompatible operation or operand for "
+                    return refql::unexpected(error{-1, -1, "incompatible operation or operand for "
                         + std::string(name()), "dynamic_field"});
             }
         }
@@ -62,11 +62,11 @@ class dynamic_field
             if (table.columns[column.field_index].name != name)
                 continue;
             if (found)
-                return std::unexpected(error{-1, -1, "ambiguous persisted field", "resolve"});
+                return refql::unexpected(error{-1, -1, "ambiguous persisted field", "resolve"});
             found = Scope::position_of(column);
         }
         if (!found)
-            return std::unexpected(error{-1, -1, "unknown persisted field", "resolve"});
+            return refql::unexpected(error{-1, -1, "unknown persisted field", "resolve"});
         return dynamic_field(*found);
     }
 
@@ -79,7 +79,7 @@ public:
     [[nodiscard]] static result<dynamic_field> resolve(std::size_t source, std::string_view name)
     {
         if (source >= Scope::size)
-            return std::unexpected(error{-1, -1, "unknown query source", "resolve"});
+            return refql::unexpected(error{-1, -1, "unknown query source", "resolve"});
         return lookup(source, name);
     }
 
@@ -107,7 +107,7 @@ public:
             if (column == this->column()) {
                 if constexpr (requires { { visitor(F{}) } -> std::convertible_to<result<R>>; })
                     return visitor(F{});
-                return std::unexpected(error{-1, -1, "incompatible field: " + std::string(name()), "visit"});
+                return refql::unexpected(error{-1, -1, "incompatible field: " + std::string(name()), "visit"});
             }
         }
         std::unreachable();

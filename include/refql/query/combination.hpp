@@ -91,7 +91,7 @@ auto describe_read(DB& db, const Q& q, Run run)
                               && !requires { output_of_t<Q>::fields(); }
                               && !requires { typename output_of_t<Q>::values; }) {
                     if (!std::ranges::equal(left.projection, right.projection))
-                        return std::unexpected(error{-1, -1, "runtime projection layouts differ", "set"});
+                        return refql::unexpected(error{-1, -1, "runtime projection layouts differ", "set"});
                 }
                 query_combination tree{Q::combination, left, right};
                 if constexpr (Q::combination == combination_kind::with) {
@@ -147,19 +147,19 @@ auto read_one(DB& db, const Q& query, bool unique) -> result<std::optional<typen
 {
     auto cursor = stream(db, query);
     if (!cursor)
-        return std::unexpected(std::move(cursor.error()));
+        return refql::unexpected(std::move(cursor.error()));
     auto row = cursor->next();
     if (!row)
         return row;
     if (unique && *row) {
         auto extra = cursor->next();
         if (!extra)
-            return std::unexpected(std::move(extra.error()));
+            return refql::unexpected(std::move(extra.error()));
         if (*extra)
-            return std::unexpected(error{-1, -1, "more than one matching row", "one"});
+            return refql::unexpected(error{-1, -1, "more than one matching row", "one"});
     }
     if (auto closed = cursor->close(); !closed)
-        return std::unexpected(std::move(closed.error()));
+        return refql::unexpected(std::move(closed.error()));
     return row;
 }
 
@@ -257,7 +257,7 @@ template<detail::read_query L, detail::read_query R>
         } else if constexpr (requires { where_in(left, f, right); }) {
             return where_in(std::move(left), f, std::move(right));
         }
-        return std::unexpected(error{-1, -1, "expected one compatible subquery column", "where_in"});
+        return refql::unexpected(error{-1, -1, "expected one compatible subquery column", "where_in"});
     });
 }
 
@@ -326,7 +326,7 @@ template<class DB, detail::read_query Q>
         };
         auto status = execute_select(db, {d, bind, read});
         if (!status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         return found;
     });
 }

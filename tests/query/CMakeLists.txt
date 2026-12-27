@@ -4,7 +4,7 @@ target_compile_options(query_expressions PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.expressions COMMAND query_expressions)
 
 add_library(query_test_backend STATIC range.cpp)
-target_compile_features(query_test_backend PRIVATE cxx_std_23)
+refql_use_cxx20(query_test_backend)
 target_include_directories(query_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(query_test_backend PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -18,7 +18,7 @@ add_test(NAME query.invalid COMMAND ${CMAKE_COMMAND}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid.cmake)
 
 add_library(stream_test_backend STATIC sequence.cpp)
-target_compile_features(stream_test_backend PRIVATE cxx_std_23)
+refql_use_cxx20(stream_test_backend)
 target_include_directories(stream_test_backend PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(stream_test_backend PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -28,7 +28,7 @@ target_compile_options(streaming_dispatch PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.streaming_dispatch COMMAND streaming_dispatch)
 
 add_executable(sql_builder sql_builder.cpp)
-target_compile_features(sql_builder PRIVATE cxx_std_23)
+refql_use_cxx20(sql_builder)
 target_include_directories(sql_builder PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(sql_builder PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME query.sql_builder COMMAND sql_builder)

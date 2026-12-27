@@ -9,17 +9,17 @@ result<integrity_report> inspect(connection& db, const char* sql)
 {
     auto stmt = db.prepare(sql);
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     integrity_report report;
     auto status = detail::rows(*stmt, [&](const row_view& row) -> result<void> {
         auto text = row.text(0);
         if (!text)
-            return std::unexpected(text.error());
+            return refql::unexpected(text.error());
         report.issues.emplace_back(*text);
         return {};
     });
     if (!status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     if (report.issues.empty())
         return detail::failure(SQLITE_ERROR, "integrity_check", "missing integrity report");
     if (report.issues.size() == 1 && report.issues[0] == "ok")
@@ -33,7 +33,7 @@ result<void> command(connection& db, const char* sql, std::string_view name)
         return detail::failure(SQLITE_MISUSE, sql, "empty name or embedded NUL");
     auto stmt = db.prepare(sql);
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     if (auto bound = stmt->bind(1, name); !bound)
         return bound;
     return stmt->execute();
@@ -50,7 +50,7 @@ result<void> optimize(connection& db)
 {
     auto stmt = db.prepare("PRAGMA main.optimize");
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     return detail::rows(*stmt, [](const row_view&) { return result<void>{}; });
 }
 
@@ -65,7 +65,7 @@ result<void> attach(connection& db, std::string_view path, std::string_view name
         return detail::failure(SQLITE_MISUSE, "attach", "invalid path or name");
     auto stmt = db.prepare("ATTACH DATABASE ? AS ?");
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     if (auto bound = stmt->bind(1, path); !bound)
         return bound;
     if (auto bound = stmt->bind(2, name); !bound)
@@ -82,7 +82,7 @@ result<std::vector<database_info>> list_databases(connection& db)
 {
     auto stmt = db.prepare("PRAGMA database_list");
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     std::vector<database_info> entries;
     auto status = detail::rows(*stmt, [&](const row_view& row) -> result<void> {
         auto name = row.text(1);
@@ -93,7 +93,7 @@ result<std::vector<database_info>> list_databases(connection& db)
         return {};
     });
     if (!status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     return entries;
 }
 
@@ -121,7 +121,7 @@ result<query_plan> detail::read_plan(statement& stmt)
         return {};
     });
     if (!status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     return plan;
 }
 
@@ -129,7 +129,7 @@ result<query_plan> explain_query_plan(connection& db, std::string_view sql)
 {
     auto stmt = db.prepare("EXPLAIN QUERY PLAN " + std::string(sql));
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     return detail::read_plan(*stmt);
 }
 

@@ -63,7 +63,7 @@ struct hook_state
     {
         auto raw = session::get(db, "hook");
         if (!raw)
-            return std::unexpected(raw.error());
+            return refql::unexpected(raw.error());
         if (!callback || interval <= 0)
             return failure(SQLITE_MISUSE, "hook", "invalid interval or empty callback");
         auto& slot = session::state(db)->hooks.at(static_cast<std::size_t>(kind));

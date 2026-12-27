@@ -11,7 +11,7 @@
 
 namespace refql {
 
-// C++23, non-owning and synchronous. Only named callbacks can be borrowed.
+// C++20, non-owning and synchronous. Only named callbacks can be borrowed.
 // The constructor pairs each object with its own typed invocation function.
 template<class Argument>
 class operation_callback

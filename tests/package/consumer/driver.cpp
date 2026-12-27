@@ -6,8 +6,8 @@
 #include <refql/postgres.hpp>
 #endif
 
-#ifdef __cpp_impl_reflection
-#error "A driver enabled reflection on a C++23 consumer"
+#if defined(__cpp_impl_reflection) || __cplusplus != 202002L
+#error "A driver must support a C++20 consumer without reflection"
 #endif
 
 int main()

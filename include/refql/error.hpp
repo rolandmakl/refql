@@ -2,8 +2,9 @@
 #define REFQL_ERROR_H
 
 #include <any>
-#include <expected>
 #include <string>
+
+#include <refql/expected.hpp>
 
 namespace refql {
 
@@ -20,7 +21,7 @@ struct error
 
 /// Checked success value or an owning error. Inspect the result before dereferencing.
 template<class T>
-using result = std::expected<T, error>;
+using result = refql::expected<T, error>;
 
 } // namespace refql
 

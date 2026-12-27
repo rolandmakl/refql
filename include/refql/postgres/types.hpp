@@ -172,7 +172,7 @@ struct codec<array<T>>
             }
             auto encoded = codec<T>::encode(*item);
             if (!encoded)
-                return std::unexpected(encoded.error());
+                return refql::unexpected(encoded.error());
             if (!std::in_range<std::int32_t>(encoded->size()))
                 return codec_error("array element too large");
             bytes += detail::pack<std::int32_t>(encoded->size());
@@ -185,20 +185,20 @@ struct codec<array<T>>
     {
         auto count = detail::array_header(bytes, codec<T>::type);
         if (!count)
-            return std::unexpected(count.error());
+            return refql::unexpected(count.error());
         array<T> result;
         result.values.reserve(*count);
         for (std::size_t i = 0; i < *count; ++i) {
             auto item = detail::array_element(bytes);
             if (!item)
-                return std::unexpected(item.error());
+                return refql::unexpected(item.error());
             if (!*item) {
                 result.values.emplace_back();
                 continue;
             }
             auto value = codec<T>::decode(**item);
             if (!value)
-                return std::unexpected(value.error());
+                return refql::unexpected(value.error());
             result.values.emplace_back(std::move(*value));
         }
         if (!bytes.empty())

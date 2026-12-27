@@ -1,7 +1,7 @@
 # SQLite API
 
 Include `<refql/sqlite.hpp>` and link the CMake target `refql::sqlite`.
-The driver uses C++23 and the SQLite C library. It has no reflection dependency.
+The driver uses C++20 and the SQLite C library. It has no reflection dependency.
 
 See [native SQLite operations](SQLITE_NATIVE.md) for access modes, configuration,
 backup, incremental BLOBs, diagnostics, callbacks and optional extensions.
@@ -34,11 +34,11 @@ refql::result<void> add_note(refql::sqlite::connection& db, std::string_view tex
 {
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(tx.error());
+        return refql::unexpected(tx.error());
 
     auto insert = db.prepare("INSERT INTO notes(body) VALUES (?)");
     if (!insert)
-        return std::unexpected(insert.error());
+        return refql::unexpected(insert.error());
 
     return insert->bind(1, text)
         .and_then([&] { return insert->execute(); })
@@ -49,7 +49,7 @@ refql::result<void> run()
 {
     auto db = refql::sqlite::connection::open(":memory:");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
 
     if (auto created = db->execute("CREATE TABLE notes(body TEXT)"); !created)
         return created;
@@ -58,17 +58,17 @@ refql::result<void> run()
 
     auto query = db->prepare("SELECT body FROM notes");
     if (!query)
-        return std::unexpected(query.error());
+        return refql::unexpected(query.error());
 
     for (;;) {
         auto row = query->step();
         if (!row)
-            return std::unexpected(row.error());
+            return refql::unexpected(row.error());
         if (!row->has_value())
             return {};
         auto text = row->value().text(0);
         if (!text)
-            return std::unexpected(text.error());
+            return refql::unexpected(text.error());
         std::cout << *text << '\n';
     }
 }
@@ -84,7 +84,7 @@ int main()
 }
 ```
 
-`refql::result<T>` aliases `std::expected<T, refql::error>`. Each `and_then`
+`refql::result<T>` aliases `refql::expected<T, refql::error>`. Each `and_then`
 runs its callback only on success. A bind or execution failure skips commit,
 and leaving the function destroys the uncommitted guard. All database work
 happens at runtime. The compiler checks the callback signatures and return

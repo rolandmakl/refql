@@ -83,7 +83,7 @@ template<view_entity T, class DB>
     auto view = describe_table(db, std::type_identity<T>{});
     auto kind = detail::relation(db, view.name);
     if (!kind)
-        return std::unexpected(std::move(kind.error()));
+        return refql::unexpected(std::move(kind.error()));
     if (*kind != relation_kind::view) {
         auto issue = *kind ? schema_issue_kind::unsupported_definition : schema_issue_kind::missing_view;
         return schema_report{std::string(view.name), {{issue, {}, "view", *kind ? "table" : "missing"}}};
@@ -109,13 +109,13 @@ template<reflected_record... Entities, class DB>
                 return validate_table<T>(db, mode);
         }();
         if (!table)
-            status = std::unexpected(std::move(table.error()));
+            status = refql::unexpected(std::move(table.error()));
         else
             report.tables.push_back(std::move(*table));
     };
     (inspect.template operator()<Entities>(), ...);
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return report;
 }
 

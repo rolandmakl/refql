@@ -71,7 +71,7 @@ template<class DB>
 result<std::optional<relation_kind>> relation(DB& db, std::string_view name)
 {
     if (name.empty() || name.contains('\0'))
-        return std::unexpected(error{-1, -1, "invalid relation name", "inspect"});
+        return refql::unexpected(error{-1, -1, "invalid relation name", "inspect"});
     return execute_relation_kind(db, name);
 }
 
@@ -81,7 +81,7 @@ auto inspect_relation(DB& db, std::string_view name, Read read)
     using output = decltype(read());
     return relation(db, name).and_then([&](auto kind) -> output {
         if (!kind)
-            return std::unexpected(error{-1, -1, "missing table or view: " + std::string(name), "inspect"});
+            return refql::unexpected(error{-1, -1, "missing table or view: " + std::string(name), "inspect"});
         return read();
     });
 }

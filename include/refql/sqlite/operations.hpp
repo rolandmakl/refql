@@ -16,7 +16,7 @@ template<std::same_as<std::int64_t> T>
 [[nodiscard]] result<T> read_value(const rowid_result& key, int column)
 {
     if (column != 0)
-        return std::unexpected(error{-1, -1, "expected key column zero", "insert_many"});
+        return refql::unexpected(error{-1, -1, "expected key column zero", "insert_many"});
     return key.value;
 }
 

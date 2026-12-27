@@ -132,12 +132,12 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
     schema_report report{std::string(table.name), {}};
     parameter_list params;
     if (auto bound = bind_value(params, 1, report.table); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     auto tables = inspect<relation>(db, params, "SELECT relkind::text AS kind FROM tab");
     if (!tables)
-        return std::unexpected(std::move(tables.error()));
+        return refql::unexpected(std::move(tables.error()));
     if (tables->empty()) {
         report.issues.push_back({issue::missing_table, "", "table", "absent"});
         return report;
@@ -157,7 +157,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
         WHERE a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum)");
     if (!fields)
-        return std::unexpected(std::move(fields.error()));
+        return refql::unexpected(std::move(fields.error()));
 
     auto indexes = inspect<sql::index_column>(db, params, R"(
         SELECT idx.relname::text AS name, coalesce(a.attname::text, '') AS column_name,
@@ -174,7 +174,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = i.indkey[k.pos]
         ORDER BY idx.relname, k.pos)");
     if (!indexes)
-        return std::unexpected(std::move(indexes.error()));
+        return refql::unexpected(std::move(indexes.error()));
 
     auto refs = inspect<reference>(db, params, R"(
         SELECT a.attname::text AS column_name, p.relname::text AS parent, b.attname::text AS target,
@@ -191,7 +191,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         JOIN pg_catalog.pg_attribute b ON b.attrelid = p.oid AND b.attnum = c.confkey[1]
         WHERE c.contype = 'f' ORDER BY c.conname)");
     if (!refs)
-        return std::unexpected(std::move(refs.error()));
+        return refql::unexpected(std::move(refs.error()));
     auto singles = sql::compare_indexes(report, table, mode, *indexes, true);
     compare(report, table, mode, *fields, singles, *refs);
     return report;

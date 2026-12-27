@@ -63,7 +63,7 @@ result<listener> listen(connection& db, std::string_view channel)
     // and remove the caller's subscription when this guard closes.
     auto active = db.execute("SELECT 1 FROM pg_catalog.pg_listening_channels() LIMIT 1");
     if (!active)
-        return std::unexpected(active.error());
+        return refql::unexpected(active.error());
     if (active->row_count())
         return detail::failure("listen", "connection already has LISTEN subscriptions");
     auto data = std::make_unique<listener::state>();
@@ -72,7 +72,7 @@ result<listener> listen(connection& db, std::string_view channel)
     data->unsubscribe = "UNLISTEN " + name;
     auto response = db.execute("LISTEN " + name);
     if (!response)
-        return std::unexpected(response.error());
+        return refql::unexpected(response.error());
     data->owner = detail::session::state(db);
     data->owner->busy = true;
     return listener(std::move(data));
@@ -135,7 +135,7 @@ result<void> notify(connection& db, std::string_view channel, std::string_view p
         return bound;
     auto sent = db.execute("SELECT pg_catalog.pg_notify($1, $2)", params);
     if (!sent)
-        return std::unexpected(sent.error());
+        return refql::unexpected(sent.error());
     return {};
 }
 

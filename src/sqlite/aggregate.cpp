@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <utility>
 
@@ -95,7 +96,7 @@ std::string_view append_aggregate(sql::builder& out, std::span<const source_desc
     case maximum: out.append("MAX("); break;
     case sum:     out.append("SUM("); break;
     case average: out.append("AVG("); break;
-    default: std::unreachable();
+    default: std::terminate();
     }
     sql::append_column(out, sources, term.column);
     out.append(")");
@@ -104,7 +105,7 @@ std::string_view append_aggregate(sql::builder& out, std::span<const source_desc
     // FILTER preserves the original operand and its collation.
     out.append(" FILTER (WHERE refql_aggregate_input(");
     sql::append_column(out, sources, term.column);
-    out.append(", ").number(std::to_underlying(term.input)).append("))");
+    out.append(", ").number(static_cast<std::size_t>(term.input)).append("))");
     return {};
 }
 

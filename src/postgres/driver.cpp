@@ -10,9 +10,9 @@ int client_version() noexcept { return PQlibVersion(); }
 
 namespace detail {
 
-std::unexpected<error> failure(std::string operation, std::string message)
+refql::unexpected<error> failure(std::string operation, std::string message)
 {
-    return std::unexpected(error{-1, -1, std::move(message), std::move(operation)});
+    return refql::unexpected(error{-1, -1, std::move(message), std::move(operation)});
 }
 
 result<result_buffer> connection_state::receive(PGresult* raw, const char* operation)
@@ -71,7 +71,7 @@ result<connection> connection::open(std::string_view conninfo, std::string_view 
         return detail::failure("open", "embedded NUL in connection options");
     auto state = std::make_shared<detail::connection_state>();
     if (auto status = state->configure_schema(schema); !status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     state->db.reset(PQconnectdb(std::string(conninfo).c_str()));
     return initialize(std::move(state));
 }
@@ -153,7 +153,7 @@ bool row_view::valid_column(int index) const noexcept
     return valid() && index >= 0 && index < columns_;
 }
 
-static std::unexpected<error> invalid_column()
+static refql::unexpected<error> invalid_column()
 {
     return detail::failure("row", "expired row or invalid column");
 }

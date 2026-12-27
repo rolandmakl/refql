@@ -36,7 +36,7 @@ result<void> set(connection& db, const char* name, std::string value, setting_sc
         return bound;
     auto rows = db.execute("SELECT pg_catalog.set_config($1, $2, $3)", params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     return {};
 }
 
@@ -54,15 +54,15 @@ result<milliseconds> get_timeout(connection& db, const char* name)
     // pg_settings reports these three settings in ms regardless of SHOW formatting.
     parameter_list params;
     if (auto bound = bind_value(params, 1, std::string(name)); !bound)
-        return std::unexpected(bound.error());
+        return refql::unexpected(bound.error());
     auto rows = db.execute("SELECT setting::bigint FROM pg_catalog.pg_settings WHERE name = $1 AND unit = 'ms'", params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     if (rows->row_count() != 1)
         return detail::failure(name, "timeout unavailable");
     auto value = read_value<std::int64_t>(*rows->row(0), 0);
     if (!value)
-        return std::unexpected(value.error());
+        return refql::unexpected(value.error());
     return milliseconds(*value);
 }
 
@@ -86,7 +86,7 @@ result<connection> connection::open(const open_options& options)
                             options.application_name.c_str(), timeout.c_str(), options.password.c_str(), nullptr};
     auto state = std::make_shared<detail::connection_state>();
     if (auto status = state->configure_schema(options.schema); !status)
-        return std::unexpected(status.error());
+        return refql::unexpected(status.error());
     // Do not expand a database name as a second connection string.
     state->db.reset(PQconnectdbParams(keys, values, 0));
     return initialize(std::move(state));
@@ -164,7 +164,7 @@ result<std::string> get_application_name(connection& db)
 {
     auto rows = db.execute("SELECT pg_catalog.current_setting('application_name')");
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     if (rows->row_count() != 1)
         return detail::failure("application_name", "setting unavailable");
     return read_value<std::string>(*rows->row(0), 0);

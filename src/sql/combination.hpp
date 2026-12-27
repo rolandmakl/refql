@@ -1,6 +1,7 @@
 #ifndef REFQL_SQL_COMBINATION_H
 #define REFQL_SQL_COMBINATION_H
 
+#include "contains.hpp"
 #include "keyset.hpp"
 
 namespace refql::sql {
@@ -23,9 +24,9 @@ inline std::size_t parameter_count(select_description d)
 inline result<std::string> combination_sql(select_description root, std::string_view schema, char prefix,
                                            std::size_t maximum, auto aggregate, auto ordering)
 {
-    auto invalid = [](const char* reason) { return std::unexpected(error{-1, -1, reason, "select"}); };
+    auto invalid = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "select"}); };
     std::vector<const void*> bindings;
-    auto render = [&](this auto& self, select_description query, std::size_t start, std::size_t depth,
+    auto render = [&](auto& self, select_description query, std::size_t start, std::size_t depth,
                       std::string condition) -> result<std::string> {
         using enum combination_kind;
         if (start > maximum)
@@ -45,7 +46,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 query.sources = resolved;
             }
             if (auto status = validate(query, maximum - start, -1, -1); !status)
-                return std::unexpected(std::move(status.error()));
+                return refql::unexpected(std::move(status.error()));
             // Nested pages use a single disjunction so a correlation applies
             // to every range before ordering and limiting the branch.
             std::size_t range_slots = 0;
@@ -88,7 +89,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
             bool recursive = false;
             while (query.combination && query.combination->kind == with) {
                 const auto& def = *query.combination;
-                if (!def.cte || def.names.empty() || std::ranges::contains(bindings, def.cte))
+                if (!def.cte || def.names.empty() || sql::contains(bindings, def.cte))
                     return invalid("invalid or duplicate CTE");
                 if (bindings.size() != base)
                     definitions.append(", ");
@@ -106,7 +107,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                     auto parts = def.right.combination;
                     if (!parts || (parts->kind != union_all && parts->kind != union_distinct))
                         return invalid("expected recursive UNION");
-                    auto anchor = self(parts->left, start, depth + 1, {});
+                    auto anchor = self(self, parts->left, start, depth + 1, {});
                     if (!anchor)
                         return anchor;
                     definitions.append("SELECT * FROM (").append(*anchor).append(") AS seed");
@@ -118,12 +119,12 @@ inline result<std::string> combination_sql(select_description root, std::string_
                             return term.aggregate != aggregate_kind::none;
                         }))
                         return invalid("recursive step must be a plain SELECT");
-                    auto next = self(step, start + parameter_count(parts->left), depth + 1, {});
+                    auto next = self(self, step, start + parameter_count(parts->left), depth + 1, {});
                     if (!next)
                         return next;
                     definitions.append(*next);
                 } else {
-                    auto body = self(def.right, start, depth + 1, {});
+                    auto body = self(self, def.right, start, depth + 1, {});
                     if (!body)
                         return body;
                     definitions.append(*body);
@@ -133,7 +134,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 start += parameter_count(def.right);
                 query = def.left;
             }
-            auto body = self(query, start, depth, std::move(condition));
+            auto body = self(self, query, start, depth, std::move(condition));
             bindings.resize(base);
             if (!body)
                 return body;
@@ -148,7 +149,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
         const auto outer = node.outer;
         const auto inner = node.inner;
         if (kind == probe) {
-            auto sub = self(left, start, depth + 1, {});
+            auto sub = self(self, left, start, depth + 1, {});
             if (!sub)
                 return sub;
             return "SELECT EXISTS (" + *sub + ")";
@@ -178,13 +179,13 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 }
                 predicate = kind == exists ? "EXISTS (" : "NOT EXISTS (";
             }
-            auto sub = self(right, next, depth + 1, std::move(link));
+            auto sub = self(self, right, next, depth + 1, std::move(link));
             if (!sub)
                 return sub;
             predicate += *sub + ")";
             if (!condition.empty())
                 predicate += " AND " + condition;
-            return self(left, start, depth, std::move(predicate));
+            return self(self, left, start, depth, std::move(predicate));
         }
 
         if (!condition.empty())
@@ -197,10 +198,10 @@ inline result<std::string> combination_sql(select_description root, std::string_
         case except: op = " EXCEPT "; break;
         default: return invalid("unknown set operation");
         }
-        auto a = self(left, start, depth, {});
+        auto a = self(self, left, start, depth, {});
         if (!a)
             return a;
-        auto b = self(right, next, depth, {});
+        auto b = self(self, right, next, depth, {});
         if (!b)
             return b;
         builder out(a->size() + b->size() + 80);
@@ -208,7 +209,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
            .append("SELECT * FROM (").append(*b).append(") AS rhs");
         return std::move(out).finish();
     };
-    return render(root, 0, 0, {});
+    return render(render, root, 0, 0, {});
 }
 
 } // namespace refql::sql

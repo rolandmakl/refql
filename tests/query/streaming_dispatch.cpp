@@ -54,7 +54,7 @@ int main()
         return 1;
     stats = {.fail_close = true};
     auto failed = refql::for_each_view(db, query.project(refql::count()), [](std::int64_t) -> refql::result<void> {
-        return std::unexpected(refql::error{5, 5, "visitor failed", "visit"});
+        return refql::unexpected(refql::error{5, 5, "visitor failed", "visit"});
     });
     if (failed || failed.error().code != 5 || stats.closes != 1)
         return 1;

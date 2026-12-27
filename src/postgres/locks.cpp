@@ -23,10 +23,10 @@ result<bool> lock_command(connection& db, advisory_key key, lock_scope scope, lo
     auto pair = std::get_if<lock_pair>(&key);
     auto params = pair ? parameters(pair->first, pair->second) : parameters(std::get<std::int64_t>(key));
     if (!params)
-        return std::unexpected(params.error());
+        return refql::unexpected(params.error());
     auto rows = db.execute("SELECT pg_catalog." + name + (pair ? "($1,$2)" : "($1)"), *params);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     if (rows->row_count() != 1)
         return detail::failure("advisory_lock", "missing lock result");
     if (operation == action::acquire)
@@ -40,7 +40,7 @@ result<void> advisory_lock(connection& db, advisory_key key, lock_scope scope, l
 {
     auto locked = lock_command(db, key, scope, mode, action::acquire);
     if (!locked)
-        return std::unexpected(std::move(locked.error()));
+        return refql::unexpected(std::move(locked.error()));
     return {};
 }
 

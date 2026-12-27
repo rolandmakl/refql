@@ -2,6 +2,7 @@
 #define REFQL_SQL_INSERT_H
 
 #include <refql/operations.hpp>
+#include "contains.hpp"
 #include "builder.hpp"
 
 namespace refql::sql {
@@ -22,14 +23,14 @@ inline bool append_returning(builder& sql, table_metadata table, std::span<const
 inline result<std::string> insert_sql(insert_description query, std::string_view schema, char prefix,
                                       auto render_select)
 {
-    auto fail = [](const char* reason) { return std::unexpected(error{-1, -1, reason, "insert"}); };
+    auto fail = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "insert"}); };
     const auto columns = query.table.columns;
     const auto targets = query.columns;
     builder sql(100 + 50 * targets.size());
     sql.append("INSERT INTO ").append(schema).identifier(query.table.name).append(" AS dest");
     for (std::size_t i = 0; i < targets.size(); ++i) {
         auto index = targets[i];
-        if (index >= columns.size() || columns[index].generated || std::ranges::contains(targets.first(i), index))
+        if (index >= columns.size() || columns[index].generated || sql::contains(targets.first(i), index))
             return fail("invalid insert column");
         sql.append(i ? ", " : " (").identifier(columns[index].name);
     }
@@ -40,7 +41,7 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
     } else if (query.source) {
         auto select = render_select(*query.source);
         if (!select)
-            return std::unexpected(std::move(select.error()));
+            return refql::unexpected(std::move(select.error()));
         sql.append(") ").append(*select);
     } else {
         sql.append(") VALUES (");
@@ -53,7 +54,7 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
     }
     if (query.conflict != std::dynamic_extent) {
         auto key = query.conflict;
-        if (!std::ranges::contains(targets, key) || !(columns[key].primary_key || columns[key].unique))
+        if (!sql::contains(targets, key) || !(columns[key].primary_key || columns[key].unique))
             return fail("conflict target must be a supplied primary or unique key");
         sql.append(" ON CONFLICT (").identifier(columns[key].name).append(") DO ");
         bool update = false;

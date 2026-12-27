@@ -125,7 +125,7 @@ struct source_token<T, detail::cte_role<T, Tag, Alias>>
     {
         constexpr auto layout = detail::record_types<T>();
         auto fields = detail::output_of(query).fields();
-        auto invalid = [] { return std::unexpected(error{-1, -1, "incompatible CTE projection", "with"}); };
+        auto invalid = [] { return refql::unexpected(error{-1, -1, "incompatible CTE projection", "with"}); };
         if (fields.size() != layout.size())
             return invalid();
         using scope = typename Q::scope_type;

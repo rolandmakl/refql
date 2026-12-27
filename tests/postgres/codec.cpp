@@ -6,6 +6,14 @@ using namespace std::chrono;
 
 int main()
 {
+    auto check_wire = []<class T>(T value, std::string_view bytes) {
+        CHECK(require(codec<T>::encode(value)) == bytes);
+        CHECK(require(codec<T>::decode(bytes)) == value);
+    };
+    check_wire(std::int16_t{-2}, "\xff\xfe");
+    check_wire(std::int32_t{0x01020304}, "\x01\x02\x03\x04");
+    check_wire(std::int64_t{0x0102030405060708}, "\x01\x02\x03\x04\x05\x06\x07\x08");
+
     auto db = test::open();
     auto roundtrip = [&]<class T>(T value) {
         parameter_list params;

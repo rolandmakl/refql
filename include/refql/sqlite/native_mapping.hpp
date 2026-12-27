@@ -28,11 +28,11 @@ template<refql::detail::read_query Q>
     return refql::detail::describe_read(db, query, [&](select_description description) -> result<query_plan> {
         auto stmt = detail::prepare_plan(db, description);
         if (!stmt)
-            return std::unexpected(stmt.error());
+            return refql::unexpected(stmt.error());
         refql::detail::read_bindings<Q> bindings{query};
         auto write = refql::detail::query_writer(bindings, "explain");
         if (auto bound = write(*stmt); !bound)
-            return std::unexpected(bound.error());
+            return refql::unexpected(bound.error());
         return detail::read_plan(*stmt);
     });
 }

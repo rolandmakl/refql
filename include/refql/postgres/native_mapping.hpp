@@ -20,11 +20,11 @@ result<std::string> explain_read(connection& db, const Q& query, explain_options
         parameter_list params;
         auto sql = select_statement(description, params, db.schema_prefix());
         if (!sql)
-            return std::unexpected(sql.error());
+            return refql::unexpected(sql.error());
         refql::detail::read_bindings<Q> bindings{query};
         auto write = refql::detail::query_writer(bindings, "explain");
         if (auto bound = write(params); !bound)
-            return std::unexpected(bound.error());
+            return refql::unexpected(bound.error());
         return analyze ? explain_analyze(db, *sql, options, params) : explain(db, *sql, options, params);
     });
 }
@@ -48,17 +48,17 @@ template<mappable_record T, bindable... Args>
 {
     auto params = parameters(args...);
     if (!params)
-        return std::unexpected(params.error());
+        return refql::unexpected(params.error());
     auto rows = call_function(db, function, *params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     refql::detail::record_decoder<T> decoder;
     std::vector<T> output;
     output.reserve(rows->row_count());
     for (int i = 0; i < rows->row_count(); ++i) {
         auto record = decoder.decode(*rows->row(i));
         if (!record)
-            return std::unexpected(record.error());
+            return refql::unexpected(record.error());
         output.push_back(std::move(*record));
     }
     return output;
@@ -77,13 +77,13 @@ template<refql::detail::read_query Q>
         parameter_list params;
         auto sql = detail::select_statement(description, params, db.schema_prefix());
         if (!sql)
-            return std::unexpected(sql.error());
+            return refql::unexpected(sql.error());
         refql::detail::read_bindings<Q> bindings{query};
         auto write = refql::detail::query_writer(bindings, "create_materialized_view");
         if (auto bound = write(params); !bound)
             return bound;
         if (params.size())
-            return std::unexpected(error{-1, -1, "materialized view requires a parameter-free query",
+            return refql::unexpected(error{-1, -1, "materialized view requires a parameter-free query",
                                          "create_materialized_view"});
         using projection = refql::detail::output_of_t<Q>;
         std::span<const std::string_view> columns;

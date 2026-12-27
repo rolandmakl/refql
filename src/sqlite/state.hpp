@@ -75,8 +75,8 @@ struct statement_state
     std::uint64_t execution = 0;
 };
 
-std::unexpected<error> failure(int code, const char* operation, const char* message);
-std::unexpected<error> native_error(sqlite3* db, int code, const char* operation);
+refql::unexpected<error> failure(int code, const char* operation, const char* message);
+refql::unexpected<error> native_error(sqlite3* db, int code, const char* operation);
 result<void> check(sqlite3* db, int code, const char* operation);
 
 } // namespace refql::sqlite::detail

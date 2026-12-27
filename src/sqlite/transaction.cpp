@@ -71,7 +71,7 @@ result<savepoint> transaction::make_savepoint()
         return detail::failure(SQLITE_MISUSE, "savepoint", "transaction inactive or connection busy");
     auto id = state_->marks.open(*state_);
     if (!id)
-        return std::unexpected(std::move(id.error()));
+        return refql::unexpected(std::move(id.error()));
     return savepoint(state_, *id);
 }
 

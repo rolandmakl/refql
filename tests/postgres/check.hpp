@@ -5,12 +5,12 @@
 
 #include <cstdlib>
 #include <iostream>
-#include <source_location>
+#include "../shared/source_location.hpp"
 
 namespace test {
 
 inline void check(bool passed, const char* expression,
-                  std::source_location where = std::source_location::current())
+                  source_location where = source_location::current())
 {
     if (!passed) {
         std::cerr << where.file_name() << ':' << where.line() << ": " << expression << '\n';
@@ -19,7 +19,7 @@ inline void check(bool passed, const char* expression,
 }
 
 template<class T>
-T require(refql::result<T> result, std::source_location where = std::source_location::current())
+T require(refql::result<T> result, source_location where = source_location::current())
 {
     if (!result) {
         auto& err = result.error();

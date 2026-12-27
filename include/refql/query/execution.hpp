@@ -31,42 +31,42 @@ result<void> validate_select(const Projection& projection, const select_descript
 {
     if constexpr (requires { projection.valid_arguments(); })
         if (!projection.valid_arguments())
-            return std::unexpected(error{-1, -1, "invalid window offset or frame", "select"});
+            return refql::unexpected(error{-1, -1, "invalid window offset or frame", "select"});
     if (limit < 0 || offset < 0)
-        return std::unexpected(error{-1, -1, "limit or offset outside [0, INT64_MAX]", "select"});
+        return refql::unexpected(error{-1, -1, "limit or offset outside [0, INT64_MAX]", "select"});
 
     // An empty span means all columns to the backend. A moved-from runtime
     // selection must never silently turn into a full-entity query.
     if constexpr (!std::same_as<Projection, record_projection<typename Projection::entity_type>>) {
         if (projection.fields().empty())
-            return std::unexpected(error{-1, -1, "empty projection", "select"});
+            return refql::unexpected(error{-1, -1, "empty projection", "select"});
         if (description.grouping.empty() && !description.ordering.empty()
             && projection.fields().front().window == window_kind::none
             && projection.fields().front().aggregate != aggregate_kind::none)
-            return std::unexpected(error{-1, -1, "ungrouped aggregate cannot order by a source field", "select"});
+            return refql::unexpected(error{-1, -1, "ungrouped aggregate cannot order by a source field", "select"});
     }
     if constexpr (grouped_scope<Scope>) {
         if (description.grouping.empty())
-            return std::unexpected(error{-1, -1, "empty grouping", "select"});
+            return refql::unexpected(error{-1, -1, "empty grouping", "select"});
         auto allowed = [&](projection_term term) {
             return term.aggregate != aggregate_kind::none
                 || std::ranges::contains(description.grouping, term.column);
         };
         for (auto order : description.ordering)
             if (!allowed(order.expression()))
-                return std::unexpected(error{-1, -1, "ordering field is not a grouping key", "select"});
+                return refql::unexpected(error{-1, -1, "ordering field is not a grouping key", "select"});
 
         if constexpr (!static_grouped_scope<Scope>) {
             for (auto field : projection.fields())
                 if (field.window == window_kind::none && (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
                     && !field.arithmetic.parameter && !allowed({field.arithmetic.right}))))
-                    return std::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
+                    return refql::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
             for (auto node : description.having) {
                 using enum expression_op;
                 if (node.operation != logical_and && node.operation != logical_or
                     && node.operation != logical_not
                     && (!allowed(node.expression()) || (node.compares_fields() && !allowed({node.other}))))
-                    return std::unexpected(error{-1, -1, "HAVING field is not a grouping key", "select"});
+                    return refql::unexpected(error{-1, -1, "HAVING field is not a grouping key", "select"});
             }
         }
     }
@@ -92,13 +92,13 @@ result<std::vector<typename Projection::row_type>> collect_rows(
     auto read = [&](const auto& row) -> result<void> {
         auto value = decoder.decode(row);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         rows.push_back(std::move(*value));
         return {};
     };
     auto status = execute_select(db, {description, write, read, rows});
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return rows;
 }
 
@@ -111,7 +111,7 @@ auto open_rows(DB& db, Projection&& projection,
     using row_type = typename std::remove_cvref_t<Projection>::row_type;
     using rows = result_set<row_type, typename decltype(cursor)::value_type, decoder>;
     if (!cursor)
-        return result<rows>{std::unexpected(std::move(cursor.error()))};
+        return result<rows>{refql::unexpected(std::move(cursor.error()))};
     return result<rows>{std::in_place, std::move(*cursor), decoder_for(std::forward<Projection>(projection))};
 }
 
@@ -125,7 +125,7 @@ auto query_writer(const auto& query, const char* operation, const auto&... proje
             if (!status)
                 return;
             if (slot == std::numeric_limits<int>::max()) {
-                status = std::unexpected(error{-1, -1, "too many parameters", operation});
+                status = refql::unexpected(error{-1, -1, "too many parameters", operation});
                 return;
             }
             status = bind_value(writer, ++slot, value);

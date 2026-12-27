@@ -24,7 +24,7 @@ result<bool> connection::read_only() const
 {
     auto db = detail::session::get(*this, "read_only");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     return sqlite3_db_readonly(*db, "main") != 0;
 }
 
@@ -32,7 +32,7 @@ result<std::string> connection::filename() const
 {
     auto db = detail::session::get(*this, "filename");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     auto name = sqlite3_db_filename(*db, "main");
     return std::string(name ? name : "");
 }
@@ -41,7 +41,7 @@ result<bool> connection::autocommit() const
 {
     auto db = detail::session::get(*this, "autocommit");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     return sqlite3_get_autocommit(*db) != 0;
 }
 
@@ -49,7 +49,7 @@ result<std::int64_t> connection::changes() const
 {
     auto db = detail::session::get(*this, "changes");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     return sqlite3_changes64(*db);
 }
 
@@ -57,7 +57,7 @@ result<std::int64_t> connection::total_changes() const
 {
     auto db = detail::session::get(*this, "total_changes");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     return sqlite3_total_changes64(*db);
 }
 
@@ -65,7 +65,7 @@ result<std::int64_t> connection::last_insert_rowid() const
 {
     auto db = detail::session::get(*this, "last_insert_rowid");
     if (!db)
-        return std::unexpected(db.error());
+        return refql::unexpected(db.error());
     return sqlite3_last_insert_rowid(*db);
 }
 
@@ -77,11 +77,11 @@ result<journal_mode> journal(connection& db, std::string_view sql)
 {
     auto stmt = db.prepare(sql);
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     return detail::scalar<journal_mode>(*stmt, [](const row_view& row) -> result<journal_mode> {
         auto value = row.text(0);
         if (!value)
-            return std::unexpected(value.error());
+            return refql::unexpected(value.error());
         for (std::size_t i = 0; i < journals.size(); ++i)
             if (*value == journals[i])
                 return static_cast<journal_mode>(i);
@@ -93,11 +93,11 @@ result<int> setting(connection& db, const char* name)
 {
     auto stmt = db.prepare(std::string("PRAGMA ") + name);
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     return detail::scalar<int>(*stmt, [name](const row_view& row) -> result<int> {
         auto value = row.integer(0);
         if (!value)
-            return std::unexpected(value.error());
+            return refql::unexpected(value.error());
         if (!std::in_range<int>(*value))
             return detail::failure(SQLITE_RANGE, name, "setting out of range");
         return static_cast<int>(*value);
@@ -114,7 +114,7 @@ result<void> change(connection& db, const char* name, int value, int low, int hi
         return status;
     auto actual = setting(db, name);
     if (!actual)
-        return std::unexpected(actual.error());
+        return refql::unexpected(actual.error());
     if (*actual != value)
         return detail::failure(SQLITE_ERROR, name, "setting did not take effect");
     return {};
@@ -131,7 +131,7 @@ result<void> set_journal_mode(connection& db, journal_mode mode)
         return detail::failure(SQLITE_RANGE, "journal_mode", "invalid mode");
     auto actual = journal(db, std::string("PRAGMA main.journal_mode=") + journals[i]);
     if (!actual)
-        return std::unexpected(actual.error());
+        return refql::unexpected(actual.error());
     if (*actual != mode)
         return detail::failure(SQLITE_ERROR, "journal_mode", "journal mode did not take effect");
     return {};
@@ -141,7 +141,7 @@ result<synchronous> get_synchronous(connection& db)
 {
     auto n = setting(db, "main.synchronous");
     if (!n)
-        return std::unexpected(n.error());
+        return refql::unexpected(n.error());
     return static_cast<synchronous>(*n);
 }
 
@@ -154,7 +154,7 @@ result<temp_store> get_temp_store(connection& db)
 {
     auto n = setting(db, "temp_store");
     if (!n)
-        return std::unexpected(n.error());
+        return refql::unexpected(n.error());
     return static_cast<temp_store>(*n);
 }
 
@@ -175,7 +175,7 @@ result<std::chrono::milliseconds> get_busy_timeout(connection& db)
 {
     auto n = setting(db, "busy_timeout");
     if (!n)
-        return std::unexpected(n.error());
+        return refql::unexpected(n.error());
     return std::chrono::milliseconds(*n);
 }
 
@@ -183,7 +183,7 @@ result<void> set_busy_timeout(connection& db, std::chrono::milliseconds timeout)
 {
     auto raw = detail::session::get(db, "busy_timeout");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (timeout.count() < 0 || !std::in_range<int>(timeout.count()))
         return detail::failure(SQLITE_RANGE, "busy_timeout", "invalid timeout");
     return detail::check(*raw, sqlite3_busy_timeout(*raw, static_cast<int>(timeout.count())), "busy_timeout");
@@ -195,7 +195,7 @@ result<void> set_wal_autocheckpoint(connection& db, int pages)
 {
     auto raw = detail::session::get(db, "wal_autocheckpoint");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     if (pages < 0)
         return detail::failure(SQLITE_RANGE, "wal_autocheckpoint", "negative page count");
     return detail::check(*raw, sqlite3_wal_autocheckpoint(*raw, pages), "wal_autocheckpoint");
@@ -205,7 +205,7 @@ result<checkpoint_result> checkpoint(connection& db, checkpoint_mode mode)
 {
     auto raw = detail::session::get(db, "checkpoint");
     if (!raw)
-        return std::unexpected(raw.error());
+        return refql::unexpected(raw.error());
     constexpr std::array modes{SQLITE_CHECKPOINT_PASSIVE, SQLITE_CHECKPOINT_FULL,
                                SQLITE_CHECKPOINT_RESTART, SQLITE_CHECKPOINT_TRUNCATE};
     auto index = static_cast<std::size_t>(mode);

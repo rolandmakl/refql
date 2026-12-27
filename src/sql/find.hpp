@@ -47,7 +47,7 @@ result<void> with_matches(bulk_find_request<Writer, Reader> request, auto consum
         // The selected primary key is required on every actual match.
         auto missing = row.is_null(static_cast<int>(request.table.key_index));
         if (!missing)
-            return std::unexpected(std::move(missing.error()));
+            return refql::unexpected(std::move(missing.error()));
         const lookup_row<Reader> match{*missing ? nullptr : &row};
         return request.read(match);
     };

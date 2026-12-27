@@ -8,7 +8,7 @@ build tree under the selected prefix, for example
 | Source | What to look for |
 |---|---|
 | [Basic](basic/main.cpp) | Explicit result propagation with a generated key, SQLite |
-| [Raw SQL](raw_sql/main.cpp) | Driver-only C++23 parameter and result handling |
+| [Raw SQL](raw_sql/main.cpp) | Driver-only C++20 parameter and result handling |
 | [Mapping](mapping/main.cpp) | Bind a record, read columns in a different order, skip a transient field |
 | [CRUD](crud/main.cpp) | Validate a table, insert, find, update, list and erase |
 | [Dynamic filters](dynamic_queries/main.cpp) | Optional filters and a validated runtime sort field |

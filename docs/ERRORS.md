@@ -1,13 +1,13 @@
 # Handling errors
 
-`refql::result<T>` is an alias for `std::expected<T, refql::error>`.
-The C++23 type carries either the value or a diagnostic. Check the result
+`refql::result<T>` is an alias for `refql::expected<T, refql::error>`.
+The result carries either a value or a diagnostic. Check the result
 before dereferencing. For a lookup there are three outcomes.
 
 ```cpp
 auto result = refql::find<note>(db, key);
 if (!result)
-    return std::unexpected(result.error());  // The operation failed.
+    return refql::unexpected(result.error());  // The operation failed.
 if (!*result)
     return {};                              // Successful miss.
 const note& saved = **result;              // Borrows from result.
@@ -17,6 +17,33 @@ This fragment belongs in a function returning `refql::result<void>`. The
 [complete CRUD example](../examples/basic/main.cpp) also checks affected
 counts. Zero affected rows is a successful result. A successful schema
 inspection can still report drift. Check `report.valid()` and its issues.
+
+## Portable expected values
+
+Include `<refql/expected.hpp>` for generic `refql::expected<T, E>` and
+`refql::unexpected<E>`, or `<refql/error.hpp>` for the library error and
+`result<T>` alias. Both C++20 drivers and the C++26 reflection layer use
+the same definition, including when a callback returns an error.
+
+- Return a value for success, or `{}` for a successful `result<void>`.
+  Return `refql::unexpected(err)` to propagate an error. Use
+  `refql::unexpected(std::move(err))` to transfer ownership.
+- Use `std::in_place` or `refql::unexpect` to construct the selected
+  alternative directly. The payload lives inside the result object.
+- Dereference and arrow access require success. Call `error()` only on
+  failure. Checked `value()` throws `refql::bad_expected_access<E>` with
+  the diagnostic. `value_or` and `error_or` return a value or fallback.
+- `and_then` and `or_else` chain result-returning callbacks on success
+  and failure respectively. `transform` and `transform_error` map the
+  corresponding payload. Move the result when transferring a move-only
+  value or error. A successful void result passes no argument.
+
+**Upgrading from M16** requires rebuilding both drivers, mapping libraries
+and consumers together. The underlying result type changed. Code returning
+`std::unexpected` to a refql API must use `refql::unexpected`. Update
+explicit type checks and exception handlers too. The standard and refql
+types are distinct even when their sizes match. See the [contract
+tests](../tests/cpp/portable_expected.cpp).
 
 ## Diagnostics
 

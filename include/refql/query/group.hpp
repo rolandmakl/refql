@@ -250,7 +250,7 @@ struct selectable : projectable<T, Role, Scope>
         using projection = dynamic_group_projection<T, Scope, Items...>;
         auto prefix = dynamic_projection<T, selection_scope_t<T, Scope>>::make(std::forward<Range>(fields));
         if (!prefix)
-            return std::unexpected(std::move(prefix.error()));
+            return refql::unexpected(std::move(prefix.error()));
         return projected_query<decltype(self), projection>{
             std::move(self), projection(std::move(*prefix), std::move(items)...)};
     }
@@ -290,13 +290,13 @@ public:
             group.grouping.reserve(std::min<std::size_t>(std::ranges::size(keys), seen.size()));
         for (field_type key : keys) {
             if (seen[key.index()])
-                return std::unexpected(error{-1, -1,
+                return refql::unexpected(error{-1, -1,
                     "duplicate grouping key: " + std::string(key.name()), "group_by"});
             seen[key.index()] = true;
             group.grouping.push_back(key.column());
         }
         if (group.grouping.empty())
-            return std::unexpected(error{-1, -1, "empty grouping", "group_by"});
+            return refql::unexpected(error{-1, -1, "empty grouping", "group_by"});
         auto sorts = take_ordering(self);
         return grouped_query<decltype(self), group_scope<Scope>>{
             std::move(self), std::move(group), {}, std::move(sorts), {}};

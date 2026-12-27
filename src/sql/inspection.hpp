@@ -80,7 +80,7 @@ inline result<std::vector<inspected_foreign_key>> foreign_keys(std::vector<refer
             result.push_back({std::move(row.name), std::move(row.parent), {}, {},
                               action(row.on_delete), action(row.on_update)});
         if (result.empty() || !std::cmp_equal(row.position, result.back().columns.size() + 1))
-            return std::unexpected(error{-1, -1, "invalid foreign key positions", "inspect_foreign_keys"});
+            return refql::unexpected(error{-1, -1, "invalid foreign key positions", "inspect_foreign_keys"});
         result.back().columns.push_back(std::move(row.field));
         result.back().target_columns.push_back(std::move(row.target));
     }

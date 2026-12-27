@@ -19,7 +19,7 @@ result<std::array<int, N>> resolve_columns(const auto& row,
 {
     auto count = row.column_count();
     if (!count)
-        return std::unexpected(std::move(count.error()));
+        return refql::unexpected(std::move(count.error()));
     if (!std::cmp_equal(*count, N))
         return projection_error("expected " + std::to_string(N) + " columns, got "
                                 + std::to_string(*count));
@@ -29,7 +29,7 @@ result<std::array<int, N>> resolve_columns(const auto& row,
     for (int i = 0; i < *count; ++i) {
         auto name = row.column_name(i);
         if (!name)
-            return std::unexpected(std::move(name.error()));
+            return refql::unexpected(std::move(name.error()));
         const auto field = names[i] == *name ? names.begin() + i : std::ranges::find(names, *name);
         if (field == names.end())
             return projection_error("unexpected column: " + std::string(*name));
@@ -41,10 +41,10 @@ result<std::array<int, N>> resolve_columns(const auto& row,
     return columns;
 }
 
-inline std::unexpected<error> field_error(std::string_view name, error cause)
+inline refql::unexpected<error> field_error(std::string_view name, error cause)
 {
     cause.message = std::string(name) + ": " + cause.message;
-    return std::unexpected(std::move(cause));
+    return refql::unexpected(std::move(cause));
 }
 
 template<class Writer, class T>
@@ -72,7 +72,7 @@ template<class T>
     if (!columns) {
         auto matched = resolve_columns(row, entity_descriptor<T>::names, projection_error);
         if (!matched)
-            return std::unexpected(std::move(matched.error()));
+            return refql::unexpected(std::move(matched.error()));
         columns = *matched;
     }
 
@@ -89,7 +89,7 @@ template<class T>
             value = std::move(*decoded);
     });
     if (!status) REFQL_UNLIKELY
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return object;
 }
 

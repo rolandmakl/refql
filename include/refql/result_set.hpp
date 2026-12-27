@@ -68,17 +68,17 @@ public:
         auto raw = next_row(*cursor_);
         if (!raw) {
             (void)finish(); // Preserve the original step error.
-            return std::unexpected(std::move(raw.error()));
+            return refql::unexpected(std::move(raw.error()));
         }
         if (!*raw) {
             if (auto status = finish(); !status)
-                return std::unexpected(std::move(status.error()));
+                return refql::unexpected(std::move(status.error()));
             return std::nullopt;
         }
         auto decoded = decoder_.decode(**raw);
         if (!decoded) {
             (void)finish();
-            return std::unexpected(std::move(decoded.error()));
+            return refql::unexpected(std::move(decoded.error()));
         }
         // A selected NULL scalar is an engaged row holding an empty optional.
         return std::optional<Row>{std::in_place, std::move(*decoded)};
@@ -153,7 +153,7 @@ private:
     {
         auto item = next();
         if (!item)
-            current_.emplace(std::unexpected(std::move(item.error())));
+            current_.emplace(refql::unexpected(std::move(item.error())));
         else if (*item)
             current_.emplace(std::in_place, std::move(**item));
     }

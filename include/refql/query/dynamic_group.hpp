@@ -50,7 +50,7 @@ public:
             return key;
         } else {
             if (!key)
-                return std::unexpected(std::move(key.error()));
+                return refql::unexpected(std::move(key.error()));
             return decode_tuple<Scope, row_type, Aggregates...>(row, static_cast<int>(count), std::move(*key));
         }
     }

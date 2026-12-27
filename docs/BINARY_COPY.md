@@ -21,13 +21,13 @@ refql::result<std::int64_t> import_events(
 {
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(std::move(tx.error()));
+        return refql::unexpected(std::move(tx.error()));
     auto options = refql::without_keys | refql::postgres::binary_copy{};
     auto count = refql::insert_many(db, events, options);
     if (!count)
-        return std::unexpected(std::move(count.error()));
+        return refql::unexpected(std::move(count.error()));
     if (auto status = tx->commit(); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return *count;
 }
 ```

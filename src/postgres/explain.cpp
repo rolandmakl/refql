@@ -23,14 +23,14 @@ result<std::string> render_plan(connection& db, std::string_view sql, explain_op
     command.append(sql);
     auto rows = db.execute(command, params);
     if (!rows)
-        return std::unexpected(rows.error());
+        return refql::unexpected(rows.error());
     if (rows->row_count() == 0 || rows->column_count() != 1)
         return detail::failure("explain", "missing plan");
     std::string output;
     for (int i = 0; i < rows->row_count(); ++i) {
         auto line = rows->row(i)->value(0, type);
         if (!line)
-            return std::unexpected(line.error());
+            return refql::unexpected(line.error());
         if (i)
             output += '\n';
         output += *line;

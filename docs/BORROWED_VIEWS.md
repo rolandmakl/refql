@@ -53,7 +53,7 @@ refql::result<std::vector<attachment>> keep_small(auto& db)
             kept.push_back(refql::own(row));
     });
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return kept;
 }
 ```

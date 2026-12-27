@@ -32,13 +32,13 @@ store(refql::postgres::connection& db, std::span<const event> events)
         return std::vector<std::int64_t>{};
     auto tx = db.begin_transaction();
     if (!tx)
-        return std::unexpected(std::move(tx.error()));
+        return refql::unexpected(std::move(tx.error()));
 
     auto keys = refql::insert_many(db, events, refql::postgres::pipelined{32});
     if (!keys)
         return keys;
     if (auto status = tx->commit(); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return keys;
 }
 ```
@@ -79,7 +79,7 @@ synchronization waits. See the [window measurements](PIPELINE_PERFORMANCE.md#win
 auto plan = refql::prepare_insert_many<event>(
     db, events.size(), refql::postgres::pipelined{.window = 32});
 if (!plan)
-    return std::unexpected(std::move(plan.error()));
+    return refql::unexpected(std::move(plan.error()));
 
 // During an explicit transaction on this session
 auto keys = plan->execute(events);

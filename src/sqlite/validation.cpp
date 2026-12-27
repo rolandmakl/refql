@@ -178,7 +178,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         FROM pragma_table_list WHERE schema = 'main' AND name = ? COLLATE NOCASE
     )", table);
     if (!tables)
-        return std::unexpected(std::move(tables.error()));
+        return refql::unexpected(std::move(tables.error()));
     if (tables->empty()) {
         report.issues.push_back({issue::missing_table, "", "table", "missing"});
         return report;
@@ -196,7 +196,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         FROM pragma_table_xinfo(?, 'main') ORDER BY cid
     )", table);
     if (!fields)
-        return std::unexpected(std::move(fields.error()));
+        return refql::unexpected(std::move(fields.error()));
     compare_columns(report, columns, types, *fields, mode);
 
     auto indexes = inspect<sql::index_column>(db, R"(
@@ -208,7 +208,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         WHERE x.key = 1 ORDER BY i.name, x.seqno
     )", table);
     if (!indexes)
-        return std::unexpected(std::move(indexes.error()));
+        return refql::unexpected(std::move(indexes.error()));
     auto singles = sql::compare_indexes(report, definition, mode, *indexes);
     compare_indexes(report, columns, singles, mode);
     // INTEGER PRIMARY KEY DESC has a separate index and cannot generate rowids.
@@ -225,7 +225,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
         FROM pragma_foreign_key_list(?, 'main')
     )", table);
     if (!references)
-        return std::unexpected(std::move(references.error()));
+        return refql::unexpected(std::move(references.error()));
     compare_references(report, columns, *references, info.enforced);
     return report;
 }

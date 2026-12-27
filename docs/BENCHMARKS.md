@@ -129,6 +129,29 @@ The workload creates, populates, commits and drops public tables named
 Docker helper. The runner and report scripts assume Linux, Ninja, GNU
 time and Python 3 as supplied in the tools image.
 
+## M17 driver comparison
+
+Compared the C++23 drivers at `a3a01f7` with the C++20 port using
+`./dev sqlite benchmark` and `./dev postgres benchmark`. Both versions
+used the same portable result type, GCC 16.2 Release builds, C++26
+reflected workloads, SQLite 3.46.1 and PostgreSQL 17.12 over loopback.
+Each case ran three times. For each matching case, divide the new median
+wall time by the old one and subtract one. The table shows the median
+percentage change in each set. Negative values mean less elapsed time.
+
+| Storage | Cases | All cases | Driver calls | Direct C controls |
+|---|---:|---:|---:|---:|
+| SQLite memory | 326 | -2.6% | -2.8% | +1.5% |
+| SQLite file | 326 | +1.5% | -2.3% | +2.8% |
+| PostgreSQL | 357 | -3.8% | +3.0% | +1.1% |
+
+The last two columns isolate the 32 `/driver/` cases and the matching
+`/native/` calls to SQLite or libpq. The full suite includes reflected
+workloads and controls. The control timings also moved between runs.
+This comparison checks for broad regressions. Small changes in either
+direction need repeated measurements before attributing them to the
+language mode.
+
 ## Baseline observations
 
 Measured on 19 December 2026 with GCC 16.2.0, libstdc++, CMake, Ninja,
@@ -264,7 +287,7 @@ measures complete programs and does not isolate a single template.
   otherwise. Results are medians. CV is sample standard deviation divided
   by the mean. System load, planner state, storage and Docker scheduling
   all contribute to variation. No regression thresholds are applied.
-- [Compilation probes](../benchmarks/compile/probe.cpp) build the C++23
+- [Compilation probes](../benchmarks/compile/probe.cpp) build the C++20
   driver case and six C++26 cases with 5, 20 and 100 fields. The metadata
   case requests table creation. Other cases instantiate mapped reads and
   writes, CRUD, typed and dynamic filters or a joined grouped projection.

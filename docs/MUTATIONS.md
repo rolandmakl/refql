@@ -67,13 +67,13 @@ refql::result<std::int64_t> edit(auto& db, std::string_view target,
 {
     auto q = refql::dynamic_update<task>();
     if (auto set = q.set(target, "done"); !set)
-        return std::unexpected(set.error());
+        return refql::unexpected(set.error());
     auto field = q.resolve(filter);
     if (!field)
-        return std::unexpected(field.error());
+        return refql::unexpected(field.error());
     auto match = field->equal(key);
     if (!match)
-        return std::unexpected(match.error());
+        return refql::unexpected(match.error());
     q.where(std::move(*match));
     if (only_open)
         q.where(status == "open");

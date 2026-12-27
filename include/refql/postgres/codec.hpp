@@ -1,6 +1,8 @@
 #ifndef REFQL_POSTGRES_CODEC_H
 #define REFQL_POSTGRES_CODEC_H
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -57,9 +59,9 @@ enum class data_type : unsigned
     numeric_array = 1231,
 };
 
-inline std::unexpected<error> codec_error(std::string message)
+inline refql::unexpected<error> codec_error(std::string message)
 {
-    return std::unexpected(error{-1, -1, std::move(message), "codec"});
+    return refql::unexpected(error{-1, -1, std::move(message), "codec"});
 }
 
 template<class T>
@@ -75,11 +77,25 @@ concept codable = std::same_as<T, std::remove_cvref_t<T>>
 
 namespace detail {
 
+// Conversion between host order and PostgreSQL's network order is symmetric.
+template<std::integral T>
+constexpr T network_order(T value) noexcept
+{
+    static_assert(std::endian::native == std::endian::little || std::endian::native == std::endian::big);
+    if constexpr (std::endian::native == std::endian::little) {
+        using bytes = std::array<std::byte, sizeof(T)>;
+        const auto host = std::bit_cast<bytes>(value);
+        bytes reversed{};
+        std::reverse_copy(host.begin(), host.end(), reversed.begin());
+        return std::bit_cast<T>(reversed);
+    }
+    return value;
+}
+
 template<std::integral T>
 std::string pack(T value)
 {
-    if constexpr (std::endian::native == std::endian::little)
-        value = std::byteswap(value);
+    value = network_order(value);
     return std::string(reinterpret_cast<const char*>(&value), sizeof(T));
 }
 
@@ -90,9 +106,7 @@ result<T> unpack(std::string_view bytes)
         return codec_error("wrong binary length");
     T value;
     std::memcpy(&value, bytes.data(), sizeof(T));
-    if constexpr (std::endian::native == std::endian::little)
-        value = std::byteswap(value);
-    return value;
+    return network_order(value);
 }
 
 } // namespace detail
@@ -117,7 +131,7 @@ struct codec<T>
     {
         auto n = detail::unpack<wire>(bytes);
         if (!n)
-            return std::unexpected(std::move(n.error()));
+            return refql::unexpected(std::move(n.error()));
         if (!std::in_range<T>(*n))
             return codec_error("integer outside member range");
         return static_cast<T>(*n);
@@ -154,7 +168,7 @@ struct codec<T>
     {
         auto raw = detail::unpack<bits>(bytes);
         if (!raw)
-            return std::unexpected(std::move(raw.error()));
+            return refql::unexpected(std::move(raw.error()));
         auto value = std::bit_cast<T>(*raw);
         if (!std::isfinite(value))
             return codec_error("non-finite floating point result");
@@ -168,7 +182,7 @@ struct codec<std::string>
     static constexpr auto type = data_type::text;
     static result<std::string> encode(const std::string& value)
     {
-        if (value.contains('\0'))
+        if (value.find('\0') != value.npos)
             return codec_error("embedded NUL in PostgreSQL text");
         return value;
     }
@@ -212,7 +226,7 @@ struct codec<std::chrono::sys_seconds>
     {
         auto value = detail::unpack<std::int64_t>(bytes);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         if (*value % scale != 0)
             return codec_error("timestamp is infinite or loses subsecond precision");
         return std::chrono::sys_seconds{std::chrono::seconds{*value / scale + epoch}};
@@ -227,13 +241,13 @@ template<bindable T>
 {
     if constexpr (refql::detail::is_optional<T>) {
         if (!value)
-            return params.bind(index, std::to_underlying(codec<typename T::value_type>::type), std::nullopt);
+            return params.bind(index, static_cast<unsigned>(codec<typename T::value_type>::type), std::nullopt);
         return bind_value(params, index, *value);
     } else {
         auto bytes = codec<T>::encode(value);
         if (!bytes)
-            return std::unexpected(std::move(bytes.error()));
-        return params.bind(index, std::to_underlying(codec<T>::type), std::move(*bytes));
+            return refql::unexpected(std::move(bytes.error()));
+        return params.bind(index, static_cast<unsigned>(codec<T>::type), std::move(*bytes));
     }
 }
 
@@ -241,11 +255,11 @@ template<bindable T>
 [[nodiscard]] result<T> read_value(const row_view& row, int index)
 {
     using value = typename refql::detail::unwrap_optional<T>::type;
-    constexpr auto type = std::to_underlying(codec<value>::type);
+    constexpr auto type = static_cast<unsigned>(codec<value>::type);
     if constexpr (refql::detail::is_optional<T>) {
         auto bytes = row.nullable_value(index, type);
         if (!bytes) REFQL_UNLIKELY
-            return std::unexpected(std::move(bytes.error()));
+            return refql::unexpected(std::move(bytes.error()));
         if (!*bytes)
             return std::nullopt;
         return codec<value>::decode(**bytes).transform([](value&& v) {
@@ -254,7 +268,7 @@ template<bindable T>
     } else {
         auto bytes = row.value(index, type);
         if (!bytes) REFQL_UNLIKELY
-            return std::unexpected(std::move(bytes.error()));
+            return refql::unexpected(std::move(bytes.error()));
         return codec<value>::decode(*bytes);
     }
 }

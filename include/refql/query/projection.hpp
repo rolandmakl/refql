@@ -217,7 +217,7 @@ result<Result> decode_tuple(const auto& row, int position, auto&&... previous)
 {
     auto value = selection<Scope, First>::read(row, position);
     if (!value)
-        return std::unexpected(std::move(value.error()));
+        return refql::unexpected(std::move(value.error()));
     if constexpr (sizeof...(Rest) == 0)
         return Result{std::move(previous)..., std::move(*value)};
     else
@@ -343,7 +343,7 @@ struct mapped_projection : projection_operands<typename Bindings::item...>
                 return;
             auto value = selection<Scope, typename Binding::item>::read(row, position++);
             if (!value) {
-                status = std::unexpected(std::move(value.error()));
+                status = refql::unexpected(std::move(value.error()));
                 return;
             }
             if constexpr (std::same_as<Output, R>) {
@@ -357,7 +357,7 @@ struct mapped_projection : projection_operands<typename Bindings::item...>
         };
         (assign.template operator()<Bindings>(), ...);
         if (!status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         return output;
     }
 };
@@ -453,7 +453,7 @@ struct projectable : typed_projectable<T, Scope>
     {
         auto selection = runtime_projection::make(std::forward<R>(columns));
         if (!selection)
-            return std::unexpected(std::move(selection.error()));
+            return refql::unexpected(std::move(selection.error()));
         return projected_query<decltype(self), runtime_projection>{
             std::move(self), std::move(*selection)};
     }

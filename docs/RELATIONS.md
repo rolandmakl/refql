@@ -2,7 +2,7 @@
 
 ## Savepoints
 
-The C++23 drivers expose the same move-only savepoint contract. Start an
+The C++20 drivers expose the same move-only savepoint contract. Start an
 explicit transaction first. The example uses an existing transaction and
 accepts one operation only on success.
 
@@ -11,7 +11,7 @@ refql::result<void> apply(auto& tx, auto operation)
 {
     auto point = tx.make_savepoint();
     if (!point)
-        return std::unexpected(point.error());
+        return refql::unexpected(point.error());
     auto status = operation();
     if (!status)
         return status;
@@ -25,7 +25,7 @@ refql::result<void> apply(auto& tx, auto operation)
 - `commit()` releases the innermost mark. The outer transaction can still
   roll back all changes. Committing a parent with outstanding children fails.
 - An unfinished guard attempts rollback and release on destruction,
-  including an early return through `std::expected`. If a stream or bulk
+  including an early return through `refql::result`. If a stream or bulk
   operation reserves the session, cleanup waits until it finishes. A failed
   cleanup leaves the outer commit blocked. Roll back the transaction.
 - Moving transfers ownership. `active()` becomes false on the moved-from

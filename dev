@@ -5,6 +5,8 @@ cd "$(dirname "$0")"
 usage() {
     echo 'Usage: ./dev [sqlite|postgres] image | shell | package | docs | tools-image'
     echo '       ./dev [sqlite|postgres] {configure|build|test|clean} [debug|release]'
+    echo '       ./dev {sqlite|postgres} {build-driver|test-driver} [debug|release]'
+    echo '       ./dev {sqlite|postgres} package-driver'
     echo '       ./dev {sqlite|postgres} examples [debug|release]'
     echo '       ./dev {sqlite|postgres} benchmark | benchmark-compile | benchmark-report'
     echo '       ./dev {sqlite|postgres} benchmark-analytics | benchmark-analytics-compare'
@@ -21,7 +23,15 @@ case "${1:-}" in
 esac
 action=${1:-help}
 preset=${2:-debug}
+mapping=ON
 case "$action" in
+    build-driver|test-driver|package-driver)
+        if [ "$backend" = common ]; then
+            echo "$action requires an explicit backend: ./dev sqlite $action or ./dev postgres $action" >&2
+            exit 2
+        fi
+        mapping=OFF
+        action=${action%-driver} ;;
     help|-h|--help) usage; exit 0 ;;
     examples|benchmark|benchmark-analytics|benchmark-analytics-compare|benchmark-compile|benchmark-report)
         if [ "$backend" = common ]; then
@@ -39,6 +49,9 @@ case "$preset" in
 esac
 
 prefix="docker/$backend-gcc-16.2"
+if [ "$mapping" = OFF ]; then
+    prefix="$prefix/driver"
+fi
 case "$action" in
     benchmark*|tools-image|docs)
         image="refql-$backend-tools:16.2-benchmark-1.9.1"
@@ -118,7 +131,7 @@ case "$action" in
         tree="$output/package"
         "$@" cmake -S . -B "$tree" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres" \
-            -DBUILD_TESTING=OFF -DREFQL_INSTALL=ON
+            -DBUILD_TESTING=OFF -DREFQL_INSTALL=ON -DREFQL_BUILD_MAPPING="$mapping"
         "$@" cmake --build "$tree" --target package --parallel 3
         exit 0 ;;
     examples)
@@ -141,8 +154,8 @@ if [ ! -d "$output/headers/target" ]; then
     '
 fi
 
-# Refresh both flags even when reusing an older or manually reconfigured tree.
-"$@" cmake --preset "$preset" -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
+# Refresh the scope flags even when reusing an older or manually reconfigured tree.
+"$@" cmake --preset "$preset" -DREFQL_BUILD_MAPPING="$mapping" -DREFQL_BUILD_SQLITE="$sqlite" -DREFQL_BUILD_POSTGRES="$postgres"
 case "$action" in
     clean) "$@" cmake --build --preset "$preset" --target clean ;;
     build|test) "$@" cmake --build --preset "$preset" --parallel 4 ;;

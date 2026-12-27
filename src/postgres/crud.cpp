@@ -69,7 +69,7 @@ result<result_buffer> execute(auto& target, table_metadata table, crud_operation
     else if (kind == crud_operation::update)
         params.reserve(table.columns.size());
     if (auto status = write(params); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return submit(target, table, kind, params);
 }
 
@@ -77,7 +77,7 @@ result<void> run(auto& db, insert_request<parameter_list, row_view> request)
 {
     auto rows = execute(db, request.table, crud_operation::insert, request.write);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     if (rows->row_count() != 1)
         return detail::failure("insert", "expected one returned key");
     return detail::read_all(*rows, request.read_key);
@@ -87,7 +87,7 @@ result<void> run(auto& db, find_request<parameter_list, row_view> request)
 {
     auto rows = execute(db, request.table, crud_operation::find, request.write_key);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     if (rows->row_count() > 1)
         return detail::failure("find", "multiple rows for a single key");
     return detail::read_all(*rows, request.read);
@@ -97,7 +97,7 @@ result<void> run(auto& db, list_request<row_view> request)
 {
     auto rows = submit(db, request.table, crud_operation::list, {});
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
@@ -119,7 +119,7 @@ result<result_buffer> submit_bulk(const auto& request, auto submit_group)
     params.reserve(request.count * (request.table.columns.size()
                                    - request.table.columns[request.table.key_index].generated));
     if (auto status = request.write(params); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return submit_group(params);
 }
 
@@ -127,7 +127,7 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 {
     auto rows = submit_bulk(request, submit_group);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     return detail::read_all(*rows, request.read_key);
 }
 
@@ -137,7 +137,7 @@ result<prepared_statement> prepare_mutation_handle(connection& db, mutation_desc
 {
     auto text = sql::mutation_sql(query, db.schema_prefix(), '$', 65535, -1, -1);
     if (!text)
-        return std::unexpected(std::move(text.error()));
+        return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);
 }
 
@@ -145,10 +145,10 @@ result<std::int64_t> execute_mutation(connection& db, mutation_request<parameter
 {
     auto text = sql::mutation_sql(request.query, db.schema_prefix(), '$', 65535, -1, -1);
     if (!text)
-        return std::unexpected(std::move(text.error()));
+        return refql::unexpected(std::move(text.error()));
     parameter_list params;
     if (auto bound = request.write(params); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return db.execute(*text, params).and_then(&result_buffer::affected_rows);
 }
 
@@ -157,7 +157,7 @@ result<std::int64_t> execute_mutation(prepared_statement& stmt, mutation_request
     parameter_list params;
     params.reserve(stmt.parameter_count());
     if (auto bound = request.write(params); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return stmt.execute(params).and_then(&result_buffer::affected_rows);
 }
 
@@ -274,12 +274,12 @@ result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
 {
     auto statement = change_statement(group.db, group.table, kind, group.count, group.method);
     if (!statement)
-        return std::unexpected(std::move(statement.error()));
+        return refql::unexpected(std::move(statement.error()));
     const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : 1);
     parameter_list params;
     params.reserve(slots);
     if (auto status = write(params); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     if (params.size() != slots)
         return detail::failure("bind", "wrong bulk parameter count");
     return group.db.execute(*statement, params);
@@ -309,7 +309,7 @@ result<void> execute_bulk_find(direct_key_group& group, bulk_find_request<parame
 {
     auto rows = submit_group(group, crud_operation::find, request.write);
     if (!rows)
-        return std::unexpected(std::move(rows.error()));
+        return refql::unexpected(std::move(rows.error()));
     return sql::with_matches(request, [&](auto& read) { return detail::read_all(*rows, read); });
 }
 

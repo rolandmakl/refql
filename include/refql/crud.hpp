@@ -86,15 +86,15 @@ template<crud_entity T, class DB>
     auto read_key = [&](const auto& row) -> result<void> {
         auto value = read_value<key_type_t<T>>(row, 0);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         key.emplace(std::move(*value));
         return {};
     };
     auto status = execute_insert(db, {table, write, read_key});
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     if (!key)
-        return std::unexpected(error{-1, -1, "backend returned no key", "insert"});
+        return refql::unexpected(error{-1, -1, "backend returned no key", "insert"});
     return std::move(*key);
 }
 
@@ -107,7 +107,7 @@ constexpr bool match_keys = !entity_descriptor<T>::columns[entity_descriptor<T>:
 
 inline auto bulk_error(const char* message)
 {
-    return std::unexpected(error{-1, -1, message, "insert_many"});
+    return refql::unexpected(error{-1, -1, message, "insert_many"});
 }
 
 struct default_bulk {};
@@ -198,7 +198,7 @@ result<void> insert_group(auto& target, table_metadata table, std::span<const T>
             return bulk_error("too many returned keys");
         auto key = read_value<key_type_t<T>>(row, 0);
         if (!key)
-            return std::unexpected(std::move(key.error()));
+            return refql::unexpected(std::move(key.error()));
         keys.push_back(std::move(*key));
         return {};
     };
@@ -230,7 +230,7 @@ result<void> insert_group(auto& target, table_metadata table, std::span<const T>
     auto write = group_writer(input);
     auto count = execute_bulk_insert_without_keys(target, {table, input.size(), write});
     if (!count)
-        return std::unexpected(std::move(count.error()));
+        return refql::unexpected(std::move(count.error()));
     if (*count < 0 || *count > std::numeric_limits<std::int64_t>::max() - total)
         return bulk_error("invalid affected row count");
     total += *count;
@@ -267,7 +267,7 @@ public:
             auto group = input.first(std::min(width_, input.size()));
             auto& handle = group.size() == width_ ? full_ : *tail_;
             if (auto status = insert_group<T>(handle, table_, group, value); !status)
-                return std::unexpected(std::move(status.error()));
+                return refql::unexpected(std::move(status.error()));
             input = input.subspan(group.size());
         }
         return value;
@@ -286,15 +286,15 @@ auto prepare_groups(auto& db, table_metadata table, std::size_t count, result<st
     using handle = typename decltype(prepare(count))::value_type;
     using output = result<prepared_bulk<T, Output, handle>>;
     if (!width)
-        return output(std::unexpected(std::move(width.error())));
+        return output(refql::unexpected(std::move(width.error())));
     auto full = prepare(*width);
     if (!full)
-        return output(std::unexpected(std::move(full.error())));
+        return output(refql::unexpected(std::move(full.error())));
     std::optional<handle> tail;
     if (auto remaining = count % *width) {
         auto stmt = prepare(remaining);
         if (!stmt)
-            return output(std::unexpected(std::move(stmt.error())));
+            return output(refql::unexpected(std::move(stmt.error())));
         tail.emplace(std::move(*stmt));
     }
     return output(std::in_place, std::move(*full), std::move(tail), table, count, *width);
@@ -338,12 +338,12 @@ public:
                 return bulk_error("too many returned keys");
             auto key = read_value<key_type_t<T>>(row, 0);
             if (!key)
-                return std::unexpected(std::move(key.error()));
+                return refql::unexpected(std::move(key.error()));
             keys.push_back(std::move(*key));
             return {};
         };
         if (auto status = execute_ordered_insert(handle_, {count_, write, read}); !status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         if (keys.size() != count_)
             return bulk_error("missing returned keys");
         return keys;
@@ -360,7 +360,7 @@ auto prepare_ordered(auto& db, std::size_t count, auto& policy, ordered_use use)
         return output(bulk_error("expected a positive count"));
     auto stmt = prepare_ordered_insert(db, table, policy, use);
     if (!stmt)
-        return output(std::unexpected(std::move(stmt.error())));
+        return output(refql::unexpected(std::move(stmt.error())));
     return output(std::in_place, std::move(*stmt), count);
 }
 
@@ -373,13 +373,13 @@ template<crud_entity T, class DB, class K>
     auto read = [&](const auto& row) -> result<void> {
         auto value = read_record<T>(row);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         found.emplace(std::move(*value));
         return {};
     };
     auto status = execute_find(db, {table, write_key, read});
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return found;
 }
 
@@ -391,13 +391,13 @@ template<crud_entity T, class DB>
     auto read = [&](const auto& row) -> result<void> {
         auto value = decoder.decode(row);
         if (!value)
-            return std::unexpected(std::move(value.error()));
+            return refql::unexpected(std::move(value.error()));
         rows.push_back(std::move(*value));
         return {};
     };
     auto status = execute_list(db, {table, read, rows});
     if (!status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     return rows;
 }
 
@@ -526,7 +526,7 @@ auto change_error(const char* message)
 {
     constexpr auto operation = Kind == crud_operation::find ? "find_many"
         : Kind == crud_operation::update ? "update_many" : "erase_many";
-    return std::unexpected(error{-1, -1, message, operation});
+    return refql::unexpected(error{-1, -1, message, operation});
 }
 
 template<class T, crud_operation Kind>
@@ -644,13 +644,13 @@ public:
                 }
                 auto value = decoder.decode(*row.match);
                 if (!value)
-                    return std::unexpected(std::move(value.error()));
+                    return refql::unexpected(std::move(value.error()));
                 rows.emplace_back(std::move(*value));
                 return {};
             };
             auto& handle = group.size() == width_ ? full_ : *tail_;
             if (auto status = execute_bulk_find(handle, {table_, write, read}); !status)
-                return std::unexpected(std::move(status.error()));
+                return refql::unexpected(std::move(status.error()));
             if (rows.size() != end)
                 return change_error<Kind>("missing lookup result");
             input = input.subspan(group.size());
@@ -664,13 +664,13 @@ public:
         if (input.size() != count_)
             return change_error<Kind>("input size differs from prepared count");
         if (auto valid = check_change_keys<T, Kind>(input); !valid)
-            return std::unexpected(std::move(valid.error()));
+            return refql::unexpected(std::move(valid.error()));
         std::int64_t total = 0;
         while (!input.empty()) {
             auto group = input.first(std::min(width_, input.size()));
             auto affected = apply(group.size() == width_ ? full_ : *tail_, group);
             if (!affected)
-                return std::unexpected(std::move(affected.error()));
+                return refql::unexpected(std::move(affected.error()));
             if (*affected < 0 || *affected > std::numeric_limits<std::int64_t>::max() - total)
                 return change_error<Kind>("invalid affected row count");
             total += *affected;
@@ -713,12 +713,12 @@ auto prepare_groups(auto& db, const auto& table, std::size_t count, std::size_t 
     using handle = typename decltype(full)::value_type;
     using output = result<prepared_key_groups<T, Kind, handle>>;
     if (!full)
-        return output(std::unexpected(std::move(full.error())));
+        return output(refql::unexpected(std::move(full.error())));
     std::optional<handle> tail;
     if (auto remaining = count % width) {
         auto stmt = prepare(remaining);
         if (!stmt)
-            return output(std::unexpected(std::move(stmt.error())));
+            return output(refql::unexpected(std::move(stmt.error())));
         tail.emplace(std::move(*stmt));
     }
     return output(std::in_place, std::move(*full), std::move(tail), table, count, width);
@@ -801,22 +801,22 @@ template<class DB, std::ranges::contiguous_range R, class Policy = detail::defau
     table_metadata table = describe_table(db, std::type_identity<T>{});
     auto size = detail::group_size<T>(db, table, input.size(), options);
     if (!size)
-        return std::unexpected(std::move(size.error()));
+        return refql::unexpected(std::move(size.error()));
     const auto width = *size;
     if (input.size() / width >= 2) {
         if constexpr (output == bulk_output::keys) {
             auto prepared = detail::prepare_groups<T, output>(db, table, input.size(), width);
             if (!prepared)
-                return std::unexpected(std::move(prepared.error()));
+                return refql::unexpected(std::move(prepared.error()));
             return prepared->execute(input);
         } else {
             // Reuse the full statement and submit a short count-only tail directly.
             auto full = prepare_bulk_insert(db, table, width, output);
             if (!full)
-                return std::unexpected(std::move(full.error()));
+                return refql::unexpected(std::move(full.error()));
             while (input.size() >= width) {
                 if (auto status = detail::insert_group<T>(*full, table, input.first(width), value); !status)
-                    return std::unexpected(std::move(status.error()));
+                    return refql::unexpected(std::move(status.error()));
                 input = input.subspan(width);
             }
         }
@@ -826,7 +826,7 @@ template<class DB, std::ranges::contiguous_range R, class Policy = detail::defau
     while (!input.empty()) {
         auto group = input.first(std::min(width, input.size()));
         if (auto status = detail::insert_group<T>(db, table, group, value); !status)
-            return std::unexpected(std::move(status.error()));
+            return refql::unexpected(std::move(status.error()));
         input = input.subspan(group.size());
     }
     return value;
@@ -845,7 +845,7 @@ template<class DB, std::ranges::contiguous_range R, class Policy>
         return detail::inserted_keys<T>{};
     auto prepared = detail::prepare_ordered<T>(db, input.size(), policy, ordered_use::immediate);
     if (!prepared)
-        return std::unexpected(std::move(prepared.error()));
+        return refql::unexpected(std::move(prepared.error()));
     return prepared->execute(input);
 }
 
@@ -879,7 +879,7 @@ template<crud_entity T, class DB, class Policy>
         return output(detail::bulk_error("expected a positive count"));
     auto plan = prepare_streamed_insert(db, table, options);
     if (!plan)
-        return output(std::unexpected(std::move(plan.error())));
+        return output(refql::unexpected(std::move(plan.error())));
     return output(std::in_place, std::move(*plan), count);
 }
 
@@ -893,7 +893,7 @@ template<class DB, std::ranges::contiguous_range R, class Policy>
         return 0;
     auto plan = prepare_insert_many<T>(db, std::ranges::size(objects), std::move(options));
     if (!plan)
-        return std::unexpected(std::move(plan.error()));
+        return refql::unexpected(std::move(plan.error()));
     return plan->execute(std::span<const T>(objects));
 }
 

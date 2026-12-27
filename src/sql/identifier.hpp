@@ -1,6 +1,7 @@
 #ifndef REFQL_SQL_IDENTIFIER_H
 #define REFQL_SQL_IDENTIFIER_H
 
+#include <exception>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,7 +47,7 @@ constexpr std::string_view action_sql(referential_action action)
     case referential_action::set_null:    return "SET NULL";
     case referential_action::set_default: return "SET DEFAULT";
     }
-    std::unreachable();
+    std::terminate();
 }
 
 } // namespace refql::sql

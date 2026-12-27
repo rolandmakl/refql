@@ -103,7 +103,7 @@ void run(auto& db)
     }));
     CHECK(calls == 1);
     auto failure = plan.for_each_view(q, [](const view&) -> refql::result<bool> {
-        return std::unexpected(refql::error{42, 42, "stop", "visitor"});
+        return refql::unexpected(refql::error{42, 42, "stop", "visitor"});
     });
     CHECK(!failure && failure.error().code == 42);
     try {

@@ -8,9 +8,9 @@ result<std::vector<std::string>> execute_list_relations(connection& db, relation
 {
     parameter_list params;
     if (auto bound = bind_value(params, 1, kind == relation_kind::view); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     if (auto bound = bind_value(params, 2, std::string(db.schema())); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return detail::catalog_rows<sql::relation_name>(db, params, R"(
         SELECT t.relname::text AS name
         FROM pg_catalog.pg_class t JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace

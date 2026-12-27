@@ -63,11 +63,11 @@ public:
 namespace detail {
 
 template<class Scope>
-std::unexpected<error> missing_field(std::size_t index)
+refql::unexpected<error> missing_field(std::size_t index)
 {
     auto column = Scope::columns[index];
     auto name = Scope::sources[column.source_index].table.columns[column.field_index].name;
-    return std::unexpected(error{-1, -1, "field was not selected: " + std::string(name), "get"});
+    return refql::unexpected(error{-1, -1, "field was not selected: " + std::string(name), "get"});
 }
 
 // Owning rows and batch views share the same type checks and diagnostics.

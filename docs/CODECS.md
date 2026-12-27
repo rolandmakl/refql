@@ -16,13 +16,13 @@ echo(connection& db, const std::optional<std::string>& input)
 {
     auto stmt = db.prepare("SELECT ?");
     if (!stmt)
-        return std::unexpected(stmt.error());
+        return refql::unexpected(stmt.error());
     if (auto bound = bind_value(*stmt, 1, input); !bound)
-        return std::unexpected(bound.error());
+        return refql::unexpected(bound.error());
 
     auto row = stmt->step();
     if (!row)
-        return std::unexpected(row.error());
+        return refql::unexpected(row.error());
     // SELECT ? always returns one row, even when the value is NULL.
     return read_value<std::optional<std::string>>(row->value(), 0);
 }
@@ -76,6 +76,6 @@ for invalid domain values. It reports `SQLITE_MISMATCH` with operation
 
 For a custom type, the optional codec checks `is_null()` first and calls
 the underlying codec only for non-NULL values.
-C++23 `std::expected::transform` wraps a successful read in an optional while
+`refql::expected::transform` wraps a successful read in an optional while
 preserving any failure. No runtime type registry or intermediate value variant
 is involved.

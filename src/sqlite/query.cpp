@@ -12,7 +12,7 @@ namespace refql::sqlite {
 
 namespace {
 
-std::unexpected<error> invalid_query(const char* message)
+refql::unexpected<error> invalid_query(const char* message)
 {
     return detail::failure(SQLITE_MISUSE, "select", message);
 }
@@ -28,7 +28,7 @@ result<std::string> select_statement(sqlite3* db, select_description query, std:
         return sql::combination_sql(query, "main.", '?', max_slots, detail::append_aggregate,
             [](sql::builder& text, sort_term sort, const auto&) { append_order(text, sort); });
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
-        return std::unexpected(std::move(status.error()));
+        return refql::unexpected(std::move(status.error()));
     if (auto boundary = sql::range_boundary(query.predicate))
         return sql::range_statement(query, *boundary, "main.", '?', detail::append_aggregate, append_order,
                                     sql::range_plan::flat_union, sqlite3_limit(db, SQLITE_LIMIT_COMPOUND_SELECT, -1));
@@ -54,7 +54,7 @@ result<statement> prepare_insert_handle(connection& db, insert_description descr
         return select_statement(db.handle(), source, sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1));
     });
     if (!text)
-        return std::unexpected(std::move(text.error()));
+        return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);
 }
 
@@ -79,7 +79,7 @@ static result<statement> prepare_read(connection& db, select_description descrip
     const auto max_slots = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
     auto sql = select_statement(db.handle(), description, max_slots);
     if (!sql)
-        return std::unexpected(std::move(sql.error()));
+        return refql::unexpected(std::move(sql.error()));
     if (explain)
         return db.prepare("EXPLAIN QUERY PLAN " + *sql);
     return db.prepare(*sql);
@@ -105,7 +105,7 @@ result<prepared_cursor> prepared_cursor::acquire(statement& stmt, operation_call
         return detail::failure(SQLITE_BUSY, "select", "prepared SELECT already active");
     prepared_cursor cursor(stmt);
     if (auto bound = write(*cursor.stmt_); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return cursor;
 }
 
@@ -144,7 +144,7 @@ result<void> execute_select(statement& stmt, select_request<statement, row_view>
 {
     auto cursor = prepared_cursor::acquire(stmt, request.write);
     if (!cursor)
-        return std::unexpected(std::move(cursor.error()));
+        return refql::unexpected(std::move(cursor.error()));
     if (auto result = detail::statement_reader::read_all(*cursor->stmt_, request.read); !result)
         return result;
     return close_cursor(*cursor);
@@ -154,9 +154,9 @@ result<statement> open_select(connection& db, open_select_request<statement> req
 {
     auto stmt = prepare_select_handle(db, request.query);
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     if (auto bound = request.write(*stmt); !bound)
-        return std::unexpected(std::move(bound.error()));
+        return refql::unexpected(std::move(bound.error()));
     return stmt;
 }
 
@@ -174,7 +174,7 @@ result<void> execute_select(connection& db, select_request<statement, row_view> 
 {
     auto stmt = open_select(db, {request.query, request.write});
     if (!stmt)
-        return std::unexpected(std::move(stmt.error()));
+        return refql::unexpected(std::move(stmt.error()));
     return detail::statement_reader::read_all(*stmt, request.read);
 }
 

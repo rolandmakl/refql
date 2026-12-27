@@ -8,6 +8,7 @@
 #include <refql/error.hpp>
 #include <refql/query/description.hpp>
 #include <refql/refql.hpp>
+#include "contains.hpp"
 #include "identifier.hpp"
 #include "window.hpp"
 
@@ -87,7 +88,7 @@ inline void append_calculation(builder& out, std::span<const source_description>
     if (prefix == '?') {
         // SQLite promotes overflowing integers to REAL and divides by zero
         // to NULL. Check the operands before coercion and the result before SET.
-        auto domain = std::to_underlying(c.domain);
+        auto domain = static_cast<std::size_t>(c.domain);
         out.append("refql_checked(refql_checked(");
         append_column(out, sources, c.left);
         out.append(",").number(domain).append(",0)").append(arithmetic_sql(c.operation));
@@ -164,10 +165,10 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
 {
     using enum expression_op;
     auto invalid_query = [invalid](const char* message) {
-        return std::unexpected(error{invalid, invalid, message, "select"});
+        return refql::unexpected(error{invalid, invalid, message, "select"});
     };
     auto overflow = [too_big] {
-        return std::unexpected(error{too_big, too_big, "too many parameters", "select"});
+        return refql::unexpected(error{too_big, too_big, "too many parameters", "select"});
     };
     const auto sources = query.sources;
     for (auto source : sources)
@@ -194,7 +195,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
         if (term.aggregate != aggregate_kind::count_rows && !valid(term.column))
             return false;
         return !after_grouping || term.aggregate != aggregate_kind::none
-            || std::ranges::contains(query.grouping, term.column);
+            || sql::contains(query.grouping, term.column);
     };
     const bool aggregated = !query.projection.empty()
         && query.projection.front().window == window_kind::none
@@ -320,7 +321,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     if (auto status = predicate(query.having, true); !status)
         return status;
     for (const auto& sort : query.ordering) {
-        if (query.distinct && !query.projection.empty() && !std::ranges::contains(query.projection, sort.expression()))
+        if (query.distinct && !query.projection.empty() && !sql::contains(query.projection, sort.expression()))
             return invalid_query("DISTINCT requires projected ordering expressions");
         if ((!grouped && sort.aggregate != aggregate_kind::none)
             || !valid_expression(sort.expression(), grouped)
@@ -543,7 +544,7 @@ inline result<void> create_view(auto& db, std::string_view schema, std::string_v
     if (auto status = validate(query, 0, -1, -1); !status)
         return status;
     if (columns.empty() || columns.size() != query.projection.size())
-        return std::unexpected(error{-1, -1, "view projection width mismatch", "create_view"});
+        return refql::unexpected(error{-1, -1, "view projection width mismatch", "create_view"});
     auto text = select_buffer(query);
     text.append("CREATE VIEW ").append(schema).identifier(name).append(" (");
     for (std::size_t i = 0; i < columns.size(); ++i) {
@@ -556,7 +557,7 @@ inline result<void> create_view(auto& db, std::string_view schema, std::string_v
     append_select(text, query, schema, '?', slot, aggregate, ordering);
     auto created = db.execute(std::move(text).finish());
     if (!created)
-        return std::unexpected(std::move(created.error()));
+        return refql::unexpected(std::move(created.error()));
     return {};
 }
 
