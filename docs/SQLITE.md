@@ -1,7 +1,10 @@
-# SQLite API (M1)
+# SQLite API
 
 Include `<refql/sqlite.hpp>` and link the CMake target `refql::sqlite`.
 The driver uses C++23 and the SQLite C library. It has no reflection dependency.
+
+See [native SQLite operations](SQLITE_NATIVE.md) for access modes, configuration,
+backup, incremental BLOBs, diagnostics, callbacks and optional extensions.
 
 Since M4.1, `connection::open` enables and verifies foreign-key enforcement
 on each connection or returns an error. This also applies to hand-written SQL
@@ -13,8 +16,8 @@ Raw SQL or native calls can subsequently change the setting. See
 M8b.1 also registers `refql_aggregate_input` on each connection. This
 [direct-only SQLite function](https://www.sqlite.org/c3ref/create_function.html)
 validates values in generated [aggregate queries](AGGREGATES.md). It
-has no external state. Keep this name reserved when registering other
-functions through the native handle.
+has no external state. The driver also registers `refql_checked` for arithmetic. Keep the
+`refql_` prefix reserved when registering functions through the native handle.
 
 See [M2 value codecs](CODECS.md) for typed binding and owning reads.
 
@@ -93,7 +96,7 @@ types. The SQL itself is checked by SQLite when prepared and executed.
   statements are move-only. Moving transfers ownership. Move assignment
   releases the old destination, like destruction. A moved-from owner has a
   null handle. Using it for database work returns an error.
-- Statements and transaction guards retain the connection state. Destroying
+- Statements, transaction guards, backups, BLOBs and subscriptions retain the connection state. Destroying
   the connection wrapper lets them finish. Explicit `close()` reports
   `SQLITE_BUSY` while they remain and leaves the connection usable.
 - A statement owns its SQLite VM. `finalize()` releases it even if it reports

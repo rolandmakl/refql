@@ -6,6 +6,7 @@
 
 #include <sqlite3.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -13,6 +14,8 @@
 #include "../sql/savepoints.hpp"
 
 namespace refql::sqlite::detail {
+
+enum class hook { progress, commit, rollback, update, trace, count };
 
 struct connection_state
 {
@@ -34,6 +37,8 @@ struct connection_state
     sqlite3* db = nullptr;
     bool has_guard = false;
     bool rowid_busy = false;
+    bool backup_target = false;
+    std::array<bool, static_cast<std::size_t>(hook::count)> hooks{};
 };
 
 enum class phase

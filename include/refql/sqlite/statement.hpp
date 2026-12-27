@@ -13,6 +13,11 @@ namespace refql::sqlite {
 
 namespace detail { struct reset_guard; }
 
+struct statement_statistics
+{
+    int full_scan_steps, sorts, autoindex_rows, vm_steps, reprepares, runs, memory_bytes;
+};
+
 /// Move-only prepared statement. Bind at one-based slots before stepping or after reset.
 class statement
 {
@@ -44,6 +49,7 @@ public:
     [[nodiscard]] result<void> reset();   // Retains bound values.
     [[nodiscard]] result<void> clear_bindings();
     [[nodiscard]] result<void> finalize();
+    [[nodiscard]] result<statement_statistics> statistics(bool reset = false) const;
     [[nodiscard]] sqlite3_stmt* handle() const noexcept;
 
 private:

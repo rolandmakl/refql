@@ -1,12 +1,29 @@
 #ifndef REFQL_SQLITE_CONNECTION_H
 #define REFQL_SQLITE_CONNECTION_H
 
+#include <chrono>
+#include <vector>
 #include <refql/sqlite/statement.hpp>
 #include <refql/sqlite/transaction.hpp>
 
 struct sqlite3;
 
 namespace refql::sqlite {
+
+namespace detail { struct session; }
+
+enum class access_mode { read_only, read_write, read_write_create };
+
+struct open_options
+{
+    access_mode access = access_mode::read_write_create;
+    std::chrono::milliseconds busy_timeout{};
+    bool uri = false;
+};
+
+[[nodiscard]] std::string_view version() noexcept;
+[[nodiscard]] bool threadsafe() noexcept;
+[[nodiscard]] std::vector<std::string> compile_options();
 
 /// Move-only SQLite session. Serialize access to the connection and its dependents.
 class connection
@@ -17,6 +34,13 @@ public:
 
     /// Open or create a database and enable foreign key enforcement. Use :memory: for private storage.
     [[nodiscard]] static result<connection> open(std::string_view path);
+    [[nodiscard]] static result<connection> open(std::string_view path, open_options);
+    [[nodiscard]] result<bool> read_only() const;
+    [[nodiscard]] result<std::string> filename() const;
+    [[nodiscard]] result<bool> autocommit() const;
+    [[nodiscard]] result<std::int64_t> changes() const;
+    [[nodiscard]] result<std::int64_t> total_changes() const;
+    [[nodiscard]] result<std::int64_t> last_insert_rowid() const;
     [[nodiscard]] result<void> close();
     /// Prepare one statement. The returned statement keeps the session alive.
     [[nodiscard]] result<statement> prepare(std::string_view sql);
@@ -27,6 +51,8 @@ public:
     [[nodiscard]] sqlite3* handle() const noexcept;
 
 private:
+    friend struct detail::session;
+    static result<connection> open(std::string_view, open_options, bool strict);
     std::shared_ptr<detail::connection_state> state_;
 
     explicit connection(std::shared_ptr<detail::connection_state> state)

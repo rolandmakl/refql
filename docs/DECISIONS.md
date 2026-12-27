@@ -1505,3 +1505,34 @@ the runtime prefix occupies one dynamic row and window results retain
 their individual C++ types. Aggregate input checks remain inside the
 aggregate. PostgreSQL result casts enclose the entire window expression.
 Use a [CTE](ANALYTICS.md) to filter window output in another query scope.
+
+## D083 — Explicit SQLite session operations
+
+M15 keeps SQLite operations in `refql::sqlite`. The original open overload
+retains SQLite's historical access fallback. An explicit options object
+checks requested write access. Journal changes can persist and durability
+settings affect application policy, so opening a connection never applies
+a tuning profile. Neither timed lock handling nor WAL activation is implicit.
+
+SQLite forbids competing operations on the backup destination. Reserve an
+idle destination until the backup finishes, retaining both connection
+states. BLOB handles and scoped subscriptions also retain their session.
+An application can move the wrapper without invalidating native pointers.
+A stop token lets another thread request cancellation while the owner
+thread continues to make all SQLite calls.
+
+## D084 — Native SQLite callbacks and capabilities
+
+Connection-local function and collation registrations own their callables.
+SQL functions default to direct-only and reserve the driver's internal
+prefix. Catch function exceptions at the C boundary. Require nonthrowing
+collations because a comparator cannot return a database error. Scoped
+hooks reject duplicate registrations so guard destruction cannot silently
+unregister another refql callback.
+
+The [native guide](SQLITE_NATIVE.md) distinguishes optional link symbols
+from functions and modules available on a live connection. Extension
+loading is an explicit trusted-code operation. Enable just the C API for
+the call and restore its previous setting. The reflected overloads reuse
+the existing field metadata and SELECT binding order. New driver code
+uses C++20 facilities alongside the project's existing result type.

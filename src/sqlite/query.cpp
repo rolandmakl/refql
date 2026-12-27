@@ -72,7 +72,7 @@ result<void> execute_create_view(connection& db, std::string_view name,
                             append_order);
 }
 
-result<statement> prepare_select_handle(connection& db, select_description description)
+static result<statement> prepare_read(connection& db, select_description description, bool explain)
 {
     if (!db.handle())
         return invalid_query("connection is closed");
@@ -80,8 +80,22 @@ result<statement> prepare_select_handle(connection& db, select_description descr
     auto sql = select_statement(db.handle(), description, max_slots);
     if (!sql)
         return std::unexpected(std::move(sql.error()));
+    if (explain)
+        return db.prepare("EXPLAIN QUERY PLAN " + *sql);
     return db.prepare(*sql);
 }
+
+result<statement> prepare_select_handle(connection& db, select_description description)
+{
+    return prepare_read(db, description, false);
+}
+
+namespace detail {
+result<statement> prepare_plan(connection& db, select_description description)
+{
+    return prepare_read(db, description, true);
+}
+} // namespace detail
 
 result<prepared_cursor> prepared_cursor::acquire(statement& stmt, operation_callback<statement> write)
 {

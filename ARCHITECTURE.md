@@ -539,6 +539,14 @@ backend. A PostgreSQL stream owns the session's active result exchange until
 drained. SQLite can interleave independent statements on one connection.
 The [shared tests](tests/shared/) exercise both through ADL.
 
+[M15](docs/SQLITE_NATIVE.md) keeps connection configuration, native storage
+handles, callback ownership and optional extensions in the compiled SQLite
+driver. A backup exclusively reserves the destination until finalization.
+Subscriptions retain the connection and use stable callback addresses
+across moves. Two C++26 conveniences resolve BLOB field names and send
+the existing SELECT description and operand visitor to SQLite for query
+plans. Neither requires new common requests.
+
 ## 10. Repository shape
 
 ```text

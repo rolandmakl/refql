@@ -20,6 +20,8 @@ CMake discovery from versions actually tested.
 | Single-column foreign keys | Enabled on open | Enforced by server under ordinary session settings |
 | [Composite indexes](SCHEMA.md#composite-indexes) | Ascending, non-unique | Ascending, non-unique btree |
 | Schema validation | Metadata and PRAGMAs, compatible affinity rules | Catalogs, matching physical types in both modes |
+| [SQLite native driver](SQLITE_NATIVE.md) | WAL, maintenance, online backup, BLOB I/O, diagnostics, functions, collations and hooks | SQLite-specific |
+| [SQLite optional features](SQLITE_NATIVE.md#optional-capabilities) | Check `sqlite::features(db)` for serialization, FTS5, JSON, JSONB, modules and native extension loading | SQLite-specific |
 | Stored foreign-key scan | `sqlite::check_foreign_keys` | No refql scan |
 | [Bulk inserts](CRUD.md#bulk-inserts) and [raw record decoder](MAPPING.md#reusing-a-raw-record-decoder) | Yes | Yes |
 | [Automatic group sizing](CRUD.md#choosing-a-group-size) | Up to 128 rows | Up to 512 rows with a 4,096-parameter target |

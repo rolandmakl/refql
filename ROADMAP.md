@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M14 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M15 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -315,6 +315,31 @@ The [guide](docs/ANALYTICS.md) and [shared tests](tests/shared/analytics.hpp)
 cover both SQL backends. Recursive steps use a single plain SELECT.
 RANGE, GROUPS, EXCLUDE, materialization hints and engine-specific recursive
 extensions remain deferred.
+
+## M15 — Native SQLite backend expansion
+
+Complete. [Native driver guide](docs/SQLITE_NATIVE.md) and
+[driver tests](tests/sqlite/). The existing connection defaults, common
+ADL requests and PostgreSQL API are unchanged. New driver facilities
+use C++20 idioms with the existing C++23 result contract.
+
+| Step | Delivered |
+|---|---|
+| M15a | Explicit access modes, URI option, busy timeout, capabilities and connection counters |
+| M15b | Checked PRAGMAs, WAL autocheckpoint and checkpoint reports |
+| M15c | Integrity reports, optimize, analyze, vacuum and vacuum into a file |
+| M15d | Incremental online backup and restore between connections with exclusive destination access |
+| M15e | Fixed-size incremental BLOB I/O with checked offsets and a [typed field overload](tests/query/sqlite_native.cpp) |
+| M15f | Scoped progress callbacks and cooperative cancellation using stop tokens |
+| M15g | Statement counters and EXPLAIN QUERY PLAN for SQL, typed and dynamic reads |
+| M15h | Scalar, aggregate and window functions with owned callbacks and per-group state |
+| M15i | Nonthrowing UTF-8 collations |
+| M15j | Scoped update, commit, rollback and statement trace hooks |
+| M15k | Bound ATTACH and DETACH, database listing |
+| M15l | Optional owned serialization and copying deserialization into a fresh memory database |
+| M15m | Optional FTS5 creation and ranked searches |
+| M15n | Optional JSON validation, conversion, extraction and JSONB |
+| M15o | Explicit trusted native extension loading and owned SQLite module registration |
 
 ## O1–O7 — Runtime optimization pass
 
@@ -659,6 +684,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M12 — Common refql additions | Complete ([guide](docs/RELATIONS.md), [tests](tests/shared/relations.hpp)) |
 | M13 — Relational queries and writes | Complete ([guide](docs/RELATIONAL_QUERIES.md), [tests](tests/shared/relational.hpp)) |
 | M14 — Common table expressions and window functions | Complete ([guide](docs/ANALYTICS.md), [tests](tests/shared/analytics.hpp)) |
+| M15 — Native SQLite expansion | Complete ([guide](docs/SQLITE_NATIVE.md), [tests](tests/sqlite/)) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

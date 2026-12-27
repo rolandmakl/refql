@@ -12,8 +12,8 @@ result<transaction> connection::begin_transaction(transaction_mode mode)
 {
     if (!state_)
         return detail::failure(SQLITE_MISUSE, "BEGIN", "connection is closed");
-    if (state_->rowid_busy)
-        return detail::failure(SQLITE_BUSY, "BEGIN", "rowid insert in progress");
+    if (state_->rowid_busy || state_->backup_target)
+        return detail::failure(SQLITE_BUSY, "BEGIN", "connection is reserved");
     if (state_->has_guard || !sqlite3_get_autocommit(state_->db))
         return detail::failure(SQLITE_MISUSE, "BEGIN", "nested transactions are unsupported");
 
