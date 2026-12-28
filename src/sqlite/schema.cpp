@@ -19,7 +19,7 @@ std::vector<std::string> detail::schema_statements(table_definition table)
         sql += table.types[i];
         if (!column.nullable)
             sql += " NOT NULL";
-        if (column.primary_key)
+        if (column.primary_key && table.key().size() == 1)
             sql += " PRIMARY KEY";
         if (column.unique)
             sql += " UNIQUE";
@@ -38,6 +38,7 @@ std::vector<std::string> detail::schema_statements(table_definition table)
                                  + " ON " + table_sql + " (" + quoted + ")");
         }
     }
+    refql::sql::append_constraints(statements.front(), table);
     statements.front() += ")";
     std::size_t ordinal = 0;
     for (auto index : table.composite_indexes) {

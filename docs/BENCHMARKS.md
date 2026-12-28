@@ -48,6 +48,8 @@ under `ordered_pages/` covering P5, C11 and C6.1. The
 [directional comparison](ORDERED_PAGES.md#directional-keyset-pages)
 adds ten `directional_pages/` workloads for C11.1 and C6.2, bringing
 the total to 326 cases per SQLite mode and 357 for PostgreSQL.
+The [M18 composite lookups](#m18-composite-lookups) add two cases,
+bringing those totals to 328 and 359.
 
 Run `./dev postgres benchmark-lookup` for the separate
 [B12 comparison](LATERAL_LOOKUPS.md). It varies table size independently
@@ -128,6 +130,31 @@ The workload creates, populates, commits and drops public tables named
 `refql_bench_*`. Interrupted runs can leave tables behind. Prefer the
 Docker helper. The runner and report scripts assume Linux, Ninja, GNU
 time and Python 3 as supplied in the tools image.
+
+## M18 composite lookups
+
+The [workload](../benchmarks/common/changes.hpp) looks up 256 two-integer
+keys in a 100,000-row membership table. It checks every result in input
+order, including one repeated key and one miss. Both paths use the
+default group size of 128. The one-shot call prepares its statements
+on each invocation. The reusable plan is prepared before timing starts.
+Both timings include binding, execution and decoding.
+
+The full suites ran with `./dev sqlite benchmark` and
+`./dev postgres benchmark`. A focused Release run on GCC 16.2 used
+`--benchmark_filter=^composite/find/`, nine randomly interleaved
+repetitions and a 100 ms minimum per repetition. The table shows median
+elapsed time per 256-key call. Reduction is relative to one-shot time.
+
+| Backend | One-shot | Prepared | Time reduction |
+|---|---:|---:|---:|
+| SQLite memory | 491.6 µs | 279.9 µs | 43.1% |
+| SQLite file | 669.8 µs | 449.3 µs | 32.9% |
+| PostgreSQL 17 | 1,576.3 µs | 642.2 µs | 59.3% |
+
+These figures measure statement reuse for the same composite lookup.
+PostgreSQL ran on local Docker loopback. Its one-shot samples had a
+20% coefficient of variation, so the exact reduction may vary.
 
 ## M17 driver comparison
 

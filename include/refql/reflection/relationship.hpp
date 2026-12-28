@@ -48,6 +48,54 @@ struct relationship
     static constexpr auto metadata = *entity_descriptor<source_type>::columns[source_column_index].reference;
 };
 
+namespace detail {
+
+template<class T, std::meta::info... Members>
+consteval auto relationship_group()
+{
+    constexpr std::array indices{column_index<T, Members>()...};
+    auto matches = [&](composite_foreign_key key) {
+        if (key.size != indices.size())
+            return false;
+        for (std::size_t i = 0; i < indices.size(); ++i)
+            if (entity_descriptor<T>::columns[indices[i]].name != key.links[i].name.text)
+                return false;
+        return true;
+    };
+    for (auto a : std::meta::annotations_of_with_type(^^T, ^^composite_foreign_key)) {
+        auto fk = std::meta::extract<composite_foreign_key>(a);
+        if (matches(fk)) return fk;
+    }
+    for (auto a : std::meta::annotations_of_with_type(^^T, ^^composite_references)) {
+        auto fk = std::meta::extract<composite_references>(a).relation;
+        if (matches(fk)) return fk;
+    }
+    throw "refql: expected a complete declared relationship in column order";
+}
+
+template<class Role, std::meta::info First, std::meta::info... Rest>
+    requires (member_of<member_owner<First>, Rest> && ...)
+struct relationship_group_token
+{
+    using source_type = member_owner<First>;
+    using role_type = Role;
+    static constexpr auto group = relationship_group<source_type, First, Rest...>();
+    using target_type = member_owner<group.links[0].target>;
+    static constexpr std::array indices{column_index<source_type, First>(), column_index<source_type, Rest>()...};
+};
+
+struct unqualified;
+
+} // namespace detail
+
+template<std::meta::info First, std::meta::info... Rest>
+inline constexpr auto relationship_of = [] {
+    if constexpr (sizeof...(Rest) == 0)
+        return relationship<First>{};
+    else
+        return detail::relationship_group_token<detail::unqualified, First, Rest...>{};
+}();
+
 } // namespace refql
 
 #endif // REFQL_RELATIONSHIP_H

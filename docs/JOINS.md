@@ -6,7 +6,9 @@ Pass the new source first and the referencing column second. The column's
 [logical reference](RELATIONS.md#sql-views) supplies the target.
 Source order determines which rows a left join preserves. For a join
 without a declared relationship, use an [explicit field comparison](RELATIONAL_QUERIES.md#cardinality-and-composition)
-or two resolved column names.
+or two resolved column names. A [composite relationship](COMPOSITE_KEYS.md#joins)
+or several explicit comparisons joined with `&&` add multiple conditions to
+one ON clause. Runtime names use a range of `refql::join_condition` values.
 
 ## Example
 
@@ -67,7 +69,7 @@ then have type `std::string`. The foreign key itself remains optional.
 
 ## Choosing the relationship
 
-Each join connects the new source to exactly one existing source.
+Each comparison connects the new source to an existing source.
 The same referencing column works in both directions. In the example,
 `staff.manager_id` references `manager.id`.
 
@@ -83,6 +85,11 @@ on a reverse join to identify an existing parent when several roles match.
 Chaining calls extends the scope in order. Each call must introduce a
 distinct source. Multiple foreign keys to the same table can each use
 their own target role.
+
+Sorting a column from a left-joined source places NULLs first in ascending
+order and last in descending order. This applies even to a required column
+when the join finds no match. A [multi-condition join](COMPOSITE_KEYS.md#joins)
+still introduces just one source.
 
 For a child type that occurs exactly once across the existing and new
 sources, `refql::field<^^child::parent_id>` or

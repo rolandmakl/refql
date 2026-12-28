@@ -52,14 +52,26 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
         }
         sql.append(")");
     }
-    if (query.conflict != std::dynamic_extent) {
-        auto key = query.conflict;
-        if (!sql::contains(targets, key) || !(columns[key].primary_key || columns[key].unique))
-            return fail("conflict target must be a supplied primary or unique key");
-        sql.append(" ON CONFLICT (").identifier(columns[key].name).append(") DO ");
+    if (query.conflict != std::dynamic_extent || !query.conflict_columns.empty()) {
+        auto keys = query.conflict_columns;
+        if (keys.empty()) {
+            auto key = query.conflict;
+            if (key >= columns.size() || !(columns[key].unique
+                || (columns[key].primary_key && query.table.key().size() == 1)))
+                return fail("conflict target must be a supplied primary or unique key");
+            keys = {&query.conflict, 1};
+        } else if (query.conflict != std::dynamic_extent || query.table.conflict_group(keys).empty()) {
+            return fail("invalid composite conflict target");
+        }
+        for (auto key : keys) {
+            if (!sql::contains(targets, key))
+                return fail("missing conflict column");
+            sql.append(key == keys.front() ? " ON CONFLICT (" : ", ").identifier(columns[key].name);
+        }
+        sql.append(") DO ");
         bool update = false;
         for (auto index : targets) {
-            if (query.ignore || index == key || columns[index].primary_key)
+            if (query.ignore || sql::contains(keys, index) || columns[index].primary_key)
                 continue;
             auto name = columns[index].name;
             sql.append(update ? ", " : "UPDATE SET ").identifier(name).append(" = excluded.").identifier(name);

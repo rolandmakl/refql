@@ -125,11 +125,17 @@ public:
               && (detail::valid_keyset_order<T>(ordering))
     {
         using entity = entity_descriptor<T>;
-        if constexpr (!ordering.empty() && ordering.back().column.field_index == entity::key_index) {
+        constexpr auto missing = [] consteval {
+            for (auto i : entity::key_columns)
+                if (!std::ranges::any_of(ordering, [i](auto term) { return term.column.field_index == i; }))
+                    return i;
+            return entity::members.size();
+        }();
+        if constexpr (missing == entity::members.size())
             return detail::keyset_page(std::move(self));
-        } else {
-            constexpr auto key = field_expression<entity::members[entity::key_index], Role>{};
-            return detail::keyset_page(std::move(self).order_by(key.ascending()));
+        else {
+            constexpr auto key = field_expression<entity::members[missing], Role>{};
+            return std::move(self).order_by(key.ascending()).keyset();
         }
     }
 

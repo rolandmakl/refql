@@ -164,6 +164,7 @@ struct insert_description
     bool ignore = false;
     const select_description* source = nullptr;
     std::span<const projection_term> returning{};
+    std::span<const std::size_t> conflict_columns{};
 };
 
 // Assignments bind first, in builder order. Predicate slots are local to WHERE.

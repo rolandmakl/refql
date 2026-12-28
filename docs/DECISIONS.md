@@ -1116,8 +1116,8 @@ iteration retain their optional row result. See the [S4 measurements](SQLITE_MAT
 | Project identity | `refql` project/namespace established. D074 sets package and export names. D076 records the MIT License. Name availability remains open. |
 | Error model | D017 and D018 cover driver and codec errors. How should query errors extend the model? |
 | Codecs | D018 and D037 retain backend-specific codecs. Revisit additional physical types as needed. |
-| Keys | D024 covers single keys and affected rows. How should composite keys be represented? |
-| Annotations | D020, D021 and D024 cover single-column constraints and generation. Revisit table-level constraints when needed. |
+| Keys | D024 covers scalar keys and affected rows. D093 adds ordered composite keys. Generation remains scalar. |
+| Annotations | D020, D021 and D024 cover single-column constraints and generation. D093 covers table-level key groups. |
 | Compile-time SQL | D025 uses static descriptions and runtime SQL generation. Revisit SQL generation costs after measurement. |
 | Async / threading | Is an async layer justified by a real consumer? Which executor owns blocking database calls? |
 | Backend portability | D037 covers PostgreSQL 17. D087 adds connection-scoped schemas. |
@@ -1250,8 +1250,9 @@ names in order. At that location the fields cannot yet be reflected by
 member name. Resolve each name against the final persisted descriptor at
 compile time and expose only column positions to the backends. Validate
 each full list independently of its physical name. Compatible validation
-allows additional ordinary non-unique indexes. Composite uniqueness,
-custom ordering and expression indexes remain outside the mapping.
+allows additional ordinary non-unique indexes. D072 later added index
+directions and D093 added composite uniqueness. Expression indexes
+remain outside the mapping.
 
 ## D065 — Composite keyset comparisons
 
@@ -1663,3 +1664,22 @@ failure and moved-from access. All participants must be rebuilt because
 the type name stays the same across the layout change. The
 [contract tests](../tests/cpp/portable_expected.cpp) cover ownership,
 callback propagation and rollback if copying a diagnostic throws.
+
+## D093 — Ordered key and relationship groups
+
+M18 represents a constraint as an ordered group of persisted positions.
+A primary component participates in identity and is immutable in updates.
+Only a complete declared group can establish uniqueness for an upsert
+or a physical foreign key. This distinction prevents a tenant identifier
+alone from accidentally selecting another user's record.
+
+Reflection resolves group names and target members once. Scalar keys
+keep their member type. Composite values own a tuple tagged by entity.
+The existing ADL requests carry spans and bind callbacks, so the C++20
+drivers can render all components without understanding reflected types.
+Rebuild consumers and backends together because descriptor layouts changed.
+
+A join introduces one source and may have several comparisons. Flatten
+conjunctions into ordered ON terms for both builders and include every
+term in prepared shape checks. Keeping them in ON preserves unmatched
+rows of outer joins. See the [contract](COMPOSITE_KEYS.md).

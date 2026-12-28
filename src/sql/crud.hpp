@@ -6,6 +6,18 @@
 
 namespace refql::sql {
 
+inline void returning_key(builder& out, table_metadata table, bool qualify)
+{
+    bool first = true;
+    for (auto i : table.key()) {
+        out.append(first ? " RETURNING " : ", ");
+        if (qualify)
+            out.identifier(table.name).append(".");
+        out.identifier(table.columns[i].name);
+        first = false;
+    }
+}
+
 inline std::string insert(table_metadata table, std::string_view schema, std::size_t count,
                           auto parameter, auto returning)
 {
@@ -50,8 +62,17 @@ inline std::string select_record(table_metadata table, std::string_view schema,
             out.append(" AS ").identifier(name);
     }
     out.append(" FROM ").append(schema).identifier(table.name).append(" AS t");
-    if (!key_parameter.empty())
-        out.append(" WHERE t.").identifier(table.columns[table.key_index].name).append(" = ").append(key_parameter);
+    if (!key_parameter.empty()) {
+        std::size_t slot = 0;
+        for (auto i : table.key()) {
+            out.append(slot ? " AND t." : " WHERE t.").identifier(table.columns[i].name).append(" = ");
+            if (key_parameter == "?")
+                out.append("?");
+            else
+                out.parameter(key_parameter.front(), slot + 1);
+            ++slot;
+        }
+    }
     return std::move(out).finish();
 }
 

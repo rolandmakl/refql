@@ -131,6 +131,8 @@ a supplied unique column, including on tables with a generated primary
 key. Conflicts update supplied non-key fields other than the conflict
 target. `.do_nothing()` skips the conflicting row. Other constraint
 violations propagate normally. NULL uniqueness follows the database.
+For a [composite conflict target](COMPOSITE_KEYS.md#upsert), pass each
+typed field or a range of runtime names or resolved fields in declared order.
 
 ```cpp
 struct archive

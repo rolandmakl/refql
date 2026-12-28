@@ -104,12 +104,55 @@ inline void change_batches(benchmark::State& state, db_type& db, int n, bool era
     state.SetItemsProcessed(state.iterations() * n);
 }
 
+struct [[=refql::composite_primary_key{"team", "member"}]] refql_bench_membership
+{
+    int member;
+    int team;
+    std::string label;
+};
+
+inline void composite_lookup(benchmark::State& state, db_type& db, bool prepared)
+{
+    using row = refql_bench_membership;
+    auto tx = take(db.begin_transaction());
+    take(refql::create_table<row>(db));
+    take(db.execute("INSERT INTO " + table("membership")
+                    + " SELECT (id-1)/10,team,label FROM " + table("entry")));
+    take(db.execute("ANALYZE " + table("membership")));
+    std::vector<refql::key_type_t<row>> keys;
+    keys.reserve(256);
+    for (int i = 0; i < 256; ++i) {
+        int position = (i * 197 % 256) * 389;
+        keys.emplace_back(position % 10 + 1, position / 10);
+    }
+    keys[1] = refql::make_key<row>(1, -1);
+    keys[2] = keys[0];
+    auto plan = prepare_if(prepared, [&] { return refql::prepare_find_many<row>(db, keys.size()); });
+    auto read = [&] { return take(plan ? plan->execute(keys) : refql::find_many<row>(db, keys)); };
+    {
+        auto result = read();
+        check(result.size() == keys.size());
+        for (std::size_t i = 0; i < result.size(); ++i)
+            check(i == 1 ? !result[i] : result[i] && refql::key_of(*result[i]) == keys[i]
+                                        && result[i]->label == payload);
+    }
+    for (auto _ : state) {
+        auto rows = read();
+        benchmark::DoNotOptimize(rows);
+    }
+    state.SetItemsProcessed(state.iterations() * keys.size());
+    take(tx.rollback());
+}
+
 inline void changes(db_type& db)
 {
     auto lookup = [&](std::string mode, change_mode strategy) {
         benchmark::RegisterBenchmark("changes/find/" + mode + "/256", find_batches,
                                      std::ref(db), strategy)->UseRealTime()->Iterations(5);
     };
+    for (bool reuse : {false, true})
+        benchmark::RegisterBenchmark(reuse ? "composite/find/reuse/256" : "composite/find/once/256",
+                                     composite_lookup, std::ref(db), reuse)->UseRealTime();
     lookup("loop", change_mode::loop);
     lookup("once", change_mode::once);
     lookup("reuse", change_mode::reuse);

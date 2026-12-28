@@ -15,7 +15,7 @@ std::string insert_sql(connection& db, table_metadata table, std::size_t count =
         [](sql::builder& out, std::size_t slot) { out.parameter('$', slot); },
         [&](sql::builder& out) {
             if (output == bulk_output::keys)
-                out.append(" RETURNING ").identifier(table.columns[table.key_index].name);
+                sql::returning_key(out, table, false);
         });
 }
 
@@ -42,7 +42,10 @@ std::string crud_sql(connection& db, table_metadata table, crud_operation kind)
     } else {
         out.append("DELETE FROM ").append(db.schema_prefix()).identifier(table.name);
     }
-    out.append(" WHERE ").identifier(table.columns[table.key_index].name).append(" = ").parameter('$', ++slot);
+    for (auto i : table.key()) {
+        out.append(i == table.key_index ? " WHERE " : " AND ").identifier(table.columns[i].name).append(" = ");
+        out.parameter('$', ++slot);
+    }
     return std::move(out).finish();
 }
 
@@ -168,13 +171,14 @@ result<void> execute_bulk_find(prepared_statement& stmt, bulk_find_request<param
 
 change_limits bulk_change_limits(connection&, table_metadata table, crud_operation kind)
 {
-    const auto columns = kind == crud_operation::update ? table.columns.size() : 1;
+    const auto columns = kind == crud_operation::update ? table.columns.size() : table.key().size();
+    if (!columns) return {};
     return {65535 / columns, std::clamp<std::size_t>(4096 / columns, 1, 512)};
 }
 
 namespace {
 
-std::string lateral_find(connection& db, table_metadata table, std::size_t count, std::string_view type)
+std::string lateral_find(connection& db, table_metadata table, std::size_t count, auto type)
 {
     auto out = sql::begin_bulk_find(table, count, '$', type, 80 + table.columns.size() * 24);
     out.append("LATERAL (SELECT ");
@@ -183,8 +187,8 @@ std::string lateral_find(connection& db, table_metadata table, std::size_t count
             out.append(", ");
         out.append("candidate.").identifier(table.columns[i].name);
     }
-    out.append(" FROM ").append(db.schema_prefix()).identifier(table.name).append(" AS candidate WHERE candidate.");
-    out.identifier(table.columns[table.key_index].name).append(" = wanted.k");
+    out.append(" FROM ").append(db.schema_prefix()).identifier(table.name).append(" AS candidate WHERE ");
+    sql::match_wanted(out, table, "candidate.");
     // A second match must reach the common decoder so it can reject a
     // non-unique key. LEFT JOIN still produces one NULL row for a miss.
     out.append(" LIMIT 2) AS t ON TRUE ORDER BY wanted.pos");
@@ -199,7 +203,7 @@ result<std::string> change_statement(connection& db, table_definition table, cru
     if (!count || count > bulk_change_limits(db, table, kind).maximum)
         return detail::failure("prepare", "invalid bulk count");
     if (kind == crud_operation::find) {
-        const auto type = detail::type_name(table.types[table.key_index]);
+        auto type = [&](std::size_t i) { return detail::type_name(table.types[i]); };
         if (method == detail::group_method::lateral)
             return lateral_find(db, table, count, type);
         return sql::bulk_find(table, db.schema_prefix(), count, '$', type);
@@ -208,20 +212,34 @@ result<std::string> change_statement(connection& db, table_definition table, cru
         return detail::failure("prepare", "invalid bulk change");
     if (count == 1)
         return crud_sql(db, table, kind);
-    const auto key = table.columns[table.key_index].name;
+    auto keys = table.key();
+    auto key_names = [&](sql::builder& out) {
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            if (i) out.append(", ");
+            out.identifier(table.columns[keys[i]].name);
+        }
+    };
     auto key_list = [&](sql::builder& out, std::size_t stride) {
-        out.identifier(key).append(" IN (");
+        if (keys.size() > 1) out.append("(");
+        key_names(out);
+        if (keys.size() > 1) out.append(")");
+        out.append(" IN (");
         for (std::size_t row = 1; row <= count; ++row) {
             if (row > 1)
                 out.append(", ");
-            out.parameter('$', row * stride);
+            if (keys.size() > 1) out.append("(");
+            for (std::size_t i = 0; i < keys.size(); ++i) {
+                if (i) out.append(", ");
+                out.parameter('$', row * stride - keys.size() + i + 1);
+            }
+            if (keys.size() > 1) out.append(")");
         }
         out.append(")");
     };
     if (kind == crud_operation::erase) {
         sql::builder out(80 + 8 * count);
         out.append("DELETE FROM ").append(db.schema_prefix()).identifier(table.name).append(" WHERE ");
-        key_list(out, 1);
+        key_list(out, keys.size());
         return std::move(out).finish();
     }
 
@@ -247,19 +265,26 @@ result<std::string> change_statement(connection& db, table_definition table, cru
     for (std::size_t row = 0; row < count; ++row) {
         out.append(row ? ", (" : "(");
         for (std::size_t i = 0; i < table.columns.size(); ++i) {
-            if (i == table.key_index)
+            if (table.columns[i].primary_key)
                 continue;
             parameter(i);
             out.append(", ");
         }
-        parameter(table.key_index);
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            if (i) out.append(", ");
+            parameter(keys[i]);
+        }
         out.append(")");
     }
     out.append(") AS v(");
     for (const auto& column : table.columns)
         if (!column.primary_key)
             out.identifier(column.name).append(", ");
-    out.identifier(key).append(") WHERE t.").identifier(key).append(" = v.").identifier(key);
+    key_names(out);
+    for (auto i : keys) {
+        auto key = table.columns[i].name;
+        out.append(i == keys.front() ? ") WHERE t." : " AND t.").identifier(key).append(" = v.").identifier(key);
+    }
     if (prefilter) {
         // Each VALUES row ends with its key. Reuse those slots to expose
         // an indexable restriction on the target without binding twice.
@@ -275,7 +300,7 @@ result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
     auto statement = change_statement(group.db, group.table, kind, group.count, group.method);
     if (!statement)
         return refql::unexpected(std::move(statement.error()));
-    const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : 1);
+    const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : group.table.key().size());
     parameter_list params;
     params.reserve(slots);
     if (auto status = write(params); !status)

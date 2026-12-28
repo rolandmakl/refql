@@ -6,6 +6,13 @@
 
 namespace refql {
 
+struct join_condition
+{
+    std::string_view left;
+    std::string_view right;
+    expression_op comparison = expression_op::equal;
+};
+
 namespace detail {
 
 template<class Scope>
@@ -13,7 +20,7 @@ struct runtime_join_plan
 {
     using scope_type = Scope;
     static constexpr bool distinct = false;
-    static constexpr std::array<join_term, Scope::size - 1> terms{};
+    static constexpr std::array<join_term, 0> terms{};
 };
 
 } // namespace detail
@@ -28,17 +35,17 @@ public:
 
 private:
     template<reflected_record, class, class> friend class dynamic_select_query;
-    std::array<join_term, scope_type::size - 1> joins_ = Plan::terms;
+    std::vector<join_term> joins_{std::from_range, Plan::terms};
 
     // Adding a source preserves all existing source indexes. Widen only the
     // outer operand variant, including when a self join repeats a record type.
     template<join_kind Kind, class Source>
-    auto extend(join_term term) &&
+    auto extend(std::span<const join_term> terms) &&
     {
         using scope = scope_type::template append<Source, Kind == join_kind::left>;
         dynamic_select_query<T, Role, detail::runtime_join_plan<scope>> next;
-        std::ranges::copy(joins_, next.joins_.begin());
-        next.joins_.back() = term;
+        next.joins_ = std::move(joins_);
+        next.joins_.append_range(terms);
         next.distinct_ = distinct_;
         next.ordering_ = std::move(ordering_);
         next.limit_ = limit_;
@@ -63,27 +70,58 @@ private:
         return next;
     }
 
-    template<join_kind Kind, class Source>
-    auto runtime_join(Source, std::string_view left, std::string_view right, expression_op op) &&
+    template<class Source>
+    static result<join_term> resolve_condition(join_kind kind, const field_type& lhs,
+                                               const dynamic_field<typename Source::entity_type>& rhs,
+                                               expression_op op)
     {
-        using output = result<decltype(std::move(*this).template extend<Kind, Source>({}))>;
-        auto lhs = field_type::resolve(left);
-        using incoming = dynamic_field<typename Source::entity_type>;
-        auto rhs = incoming::resolve(right);
-        if (!lhs || !rhs || op > expression_op::greater_equal)
-            return output(refql::unexpected(error{-1, -1, "invalid join fields or comparison", "join"}));
+        if (op < expression_op::equal || op > expression_op::greater_equal)
+            return refql::unexpected(error{-1, -1, "invalid join comparison", "join"});
         template for (constexpr auto a : scope_type::columns) {
             using L = typename detail::scoped_field<scope_type, a>::type;
             template for (constexpr auto b : entity_descriptor<typename Source::entity_type>::members) {
                 using R = field_expression<b>;
                 if constexpr (std::same_as<typename L::value_type, typename R::value_type>) {
-                    if (lhs->column() == a && rhs->index() == R::index)
-                        return output(std::move(*this).template extend<Kind, Source>(
-                            {Kind, {scope_type::size, R::index}, a, true, op}));
+                    if (lhs.column() == a && rhs.index() == R::index)
+                        return join_term{kind, {scope_type::size, R::index}, a, true, op};
                 }
             }
         }
-        return output(refql::unexpected(error{-1, -1, "incompatible join fields", "join"}));
+        return refql::unexpected(error{-1, -1, "incompatible join fields", "join"});
+    }
+
+    template<class Source>
+    static result<join_term> resolve_condition(join_kind kind, const join_condition& condition)
+    {
+        auto lhs = field_type::resolve(condition.left);
+        auto rhs = dynamic_field<typename Source::entity_type>::resolve(condition.right);
+        if (!lhs || !rhs)
+            return refql::unexpected(error{-1, -1, "invalid join fields", "join"});
+        return resolve_condition<Source>(kind, *lhs, *rhs, condition.comparison);
+    }
+
+    template<class Source>
+    static result<join_term> resolve_condition(join_kind kind,
+        const std::pair<field_type, dynamic_field<typename Source::entity_type>>& fields)
+    {
+        return resolve_condition<Source>(kind, fields.first, fields.second, expression_op::equal);
+    }
+
+    template<join_kind Kind, class Source, class Range>
+    auto runtime_join(Source, Range&& conditions) &&
+    {
+        using output = result<decltype(std::move(*this).template extend<Kind, Source>({}))>;
+        std::vector<join_term> terms;
+        for (const auto& condition : conditions) {
+            auto term = resolve_condition<Source>(Kind, condition);
+            if (!term)
+                return output(refql::unexpected(std::move(term.error())));
+            term->continuation = !terms.empty();
+            terms.push_back(*term);
+        }
+        if (terms.empty())
+            return output(refql::unexpected(error{-1, -1, "empty join", "join"}));
+        return output(std::move(*this).template extend<Kind, Source>(terms));
     }
 
     // Transfer the owned ordering when group_by closes the input query.
@@ -135,7 +173,17 @@ public:
     [[nodiscard]] auto inner_join(this auto self, source_token<U, R> source, std::string_view left,
                                    std::string_view right, expression_op op = expression_op::equal)
     {
-        return std::move(self).template runtime_join<join_kind::inner>(source, left, right, op);
+        return std::move(self).template runtime_join<join_kind::inner>(source,
+            std::array{join_condition{left, right, op}});
+    }
+
+    template<reflected_record U, class R, std::ranges::input_range Range>
+        requires (!scope_type::template contains<source_token<U, R>>())
+            && (std::same_as<std::ranges::range_value_t<Range>, join_condition>
+                || std::same_as<std::ranges::range_value_t<Range>, std::pair<field_type, dynamic_field<U>>>)
+    [[nodiscard]] auto inner_join(this auto self, source_token<U, R> source, Range&& conditions)
+    {
+        return std::move(self).template runtime_join<join_kind::inner>(source, std::forward<Range>(conditions));
     }
 
     template<reflected_record U, class R, class Key, class Parent = detail::infer_parent>
@@ -151,7 +199,17 @@ public:
     [[nodiscard]] auto left_join(this auto self, source_token<U, R> source, std::string_view left,
                                    std::string_view right, expression_op op = expression_op::equal)
     {
-        return std::move(self).template runtime_join<join_kind::left>(source, left, right, op);
+        return std::move(self).template runtime_join<join_kind::left>(source,
+            std::array{join_condition{left, right, op}});
+    }
+
+    template<reflected_record U, class R, std::ranges::input_range Range>
+        requires (!scope_type::template contains<source_token<U, R>>())
+            && (std::same_as<std::ranges::range_value_t<Range>, join_condition>
+                || std::same_as<std::ranges::range_value_t<Range>, std::pair<field_type, dynamic_field<U>>>)
+    [[nodiscard]] auto left_join(this auto self, source_token<U, R> source, Range&& conditions)
+    {
+        return std::move(self).template runtime_join<join_kind::left>(source, std::forward<Range>(conditions));
     }
 
     decltype(auto) distinct(this auto&& self, bool enabled = true)
@@ -186,9 +244,9 @@ public:
             return refql::unexpected(error{-1, -1, "keyset pagination cannot use OFFSET", "keyset"});
         if (!detail::valid_keyset_order<T>(self.ordering_))
             return refql::unexpected(error{-1, -1, "invalid keyset order", "keyset"});
-        constexpr auto key = entity_descriptor<T>::key_index;
-        if (self.ordering_.empty() || self.ordering_.back().column.field_index != key)
-            self.ordering_.push_back({{0, key}, sort_direction::ascending});
+        for (auto key : entity_descriptor<T>::key_columns)
+            if (!std::ranges::any_of(self.ordering_, [key](auto term) { return term.column.field_index == key; }))
+                self.ordering_.push_back({{0, key}, sort_direction::ascending});
         return detail::keyset_page(std::move(self));
     }
 

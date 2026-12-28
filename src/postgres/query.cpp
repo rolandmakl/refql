@@ -18,9 +18,20 @@ bool non_null_column(const select_description& query, const sort_term& sort)
     if (sort.aggregate != aggregate_kind::none)
         return false;
     const auto [source, field] = sort.column;
-    if (source != 0 && query.joins[source - 1].kind == join_kind::left)
+    if (query.sources[source].table.columns[field].nullable)
         return false;
-    return !query.sources[source].table.columns[field].nullable;
+    if (source == 0)
+        return true;
+
+    // Only the first ON term of each join introduces a source.
+    std::size_t joined = 0;
+    for (const auto& term : query.joins) {
+        if (term.continuation)
+            continue;
+        if (++joined == source)
+            return term.kind == join_kind::inner;
+    }
+    return false;
 }
 
 // Recognize only the complete postfix tree for a > x OR (a = y AND k > z)

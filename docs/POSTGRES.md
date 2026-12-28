@@ -196,13 +196,13 @@ synchronous. See the [measurements](PIPELINE_PERFORMANCE.md).
 The [inspector](../src/postgres/validation.cpp) reads the PostgreSQL catalogs
 using bound table names. It compares ordinary tables, persisted columns,
 exact physical types, nullability, identity mode, primary and unique keys,
-ordinary btree indexes including [composite indexes](SCHEMA.md#composite-indexes) and single-column foreign keys with update/delete
+ordinary btree indexes including [composite indexes](SCHEMA.md#composite-indexes) and [composite or scalar foreign keys](COMPOSITE_KEYS.md) with update/delete
 actions. It reports unsupported shapes such as partial or expression indexes,
 column defaults, generated expressions, deferrable or unvalidated references.
 Compatible mode tolerates extra ordinary nullable columns and extra supported
 nonunique indexes. Composite indexes must match the declared column order,
-directions and NULL placement on nullable columns. Custom operator classes,
-included columns and composite unique keys are unsupported. Binary decoding still requires the declared physical type.
+directions and NULL placement on nullable columns. Custom operator classes and
+included columns are unsupported. Binary decoding still requires the declared physical type.
 For consistent multi-statement inspection during concurrent DDL use an
 application-controlled transaction with a suitable isolation level.
 

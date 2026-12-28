@@ -8,17 +8,31 @@ namespace refql::sql {
 
 // Make the input the preserved side of a LEFT JOIN. The database applies
 // its key equality and collation even for repeated and differently spelled keys.
-inline builder begin_bulk_find(table_metadata table, std::size_t count, char prefix, std::string_view cast,
+inline builder begin_bulk_find(table_metadata table, std::size_t count, char prefix, auto cast,
                                std::size_t extra = 0)
 {
-    builder sql(144 + extra + table.columns.size() * 20 + count * (16 + cast.size()));
-    sql.append("WITH wanted(pos, k) AS (VALUES ");
+    builder sql(144 + extra + table.columns.size() * 20 + count * 24 * table.key().size());
+    sql.append("WITH wanted(pos");
+    for (std::size_t j = 0; j < table.key().size(); ++j) {
+        sql.append(", k");
+        if (j) sql.number(j);
+    }
+    sql.append(") AS (VALUES ");
+    std::size_t slot = 0;
     for (std::size_t i = 0; i < count; ++i) {
         if (i)
             sql.append(", ");
-        sql.append("(").number(i).append(", ").parameter(prefix, i + 1);
-        if (!cast.empty())
-            sql.append("::").append(cast);
+        sql.append("(").number(i);
+        for (auto index : table.key()) {
+            sql.append(", ").parameter(prefix, ++slot);
+            std::string_view type;
+            if constexpr (requires { cast(index); })
+                type = cast(index);
+            else
+                type = cast;
+            if (!type.empty())
+                sql.append("::").append(type);
+        }
         sql.append(")");
     }
     sql.append(") SELECT ");
@@ -31,12 +45,31 @@ inline builder begin_bulk_find(table_metadata table, std::size_t count, char pre
     return sql;
 }
 
-inline std::string bulk_find(table_metadata table, std::string_view schema, std::size_t count,
-                             char prefix, std::string_view cast = {})
+inline void match_wanted(builder& sql, table_metadata table, std::string_view alias)
+{
+    std::size_t j = 0;
+    for (auto i : table.key()) {
+        if (j)
+            sql.append(" AND ");
+        sql.append(alias).identifier(table.columns[i].name).append(" = wanted.k");
+        if (j) sql.number(j);
+        ++j;
+    }
+}
+
+struct untyped_key
+{
+    std::string_view operator()(std::size_t) const { return {}; }
+};
+
+template<class Cast = untyped_key>
+std::string bulk_find(table_metadata table, std::string_view schema, std::size_t count,
+                             char prefix, Cast cast = {})
 {
     auto sql = begin_bulk_find(table, count, prefix, cast);
-    sql.append(schema).identifier(table.name).append(" AS t ON t.");
-    sql.identifier(table.columns[table.key_index].name).append(" = wanted.k ORDER BY wanted.pos");
+    sql.append(schema).identifier(table.name).append(" AS t ON ");
+    match_wanted(sql, table, "t.");
+    sql.append(" ORDER BY wanted.pos");
     return std::move(sql).finish();
 }
 

@@ -8,7 +8,12 @@ namespace refql::detail {
 template<class T>
 concept keyset_record = reflected_record<T>
     && (entity_descriptor<T>::key_index < entity_descriptor<T>::members.size())
-    && std::copy_constructible<member_at<T, entity_descriptor<T>::key_index>>;
+    && ([] consteval {
+        template for (constexpr auto i : entity_descriptor<T>::key_columns)
+            if constexpr (!std::copy_constructible<member_at<T, i>>)
+                return false;
+        return true;
+    }());
 
 // Both builders use the same order contract. A primary key already in
 // the order must be last, otherwise later fields could never break a tie.
@@ -17,12 +22,15 @@ constexpr bool valid_keyset_order(std::span<const sort_term> order)
 {
     using entity = entity_descriptor<T>;
     std::array<bool, entity::members.size()> seen{};
+    auto remaining = entity::key_columns.size();
     for (auto term : order) {
         auto i = term.column.field_index;
         if (term.column.source_index || term.aggregate != aggregate_kind::none
-            || i >= seen.size() || seen[i] || seen[entity::key_index])
+            || i >= seen.size() || seen[i] || !remaining)
             return false;
         seen[i] = true;
+        if (entity::columns[i].primary_key)
+            --remaining;
     }
     template for (constexpr auto i : std::views::iota(std::size_t{}, entity::members.size())) {
         if constexpr (!std::copy_constructible<member_at<T, i>>)

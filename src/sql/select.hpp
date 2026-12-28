@@ -174,7 +174,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     for (auto source : sources)
         if (source.cte && source.binding == std::dynamic_extent)
             return invalid_query("unbound CTE source");
-    if (sources.empty() || query.joins.size() != sources.size() - 1)
+    if (sources.empty() || query.joins.size() < sources.size() - 1)
         return invalid_query("expected one join per additional source");
     const bool grouped = !query.grouping.empty();
     if ((!query.joins.empty() || grouped) && query.projection.empty())
@@ -233,8 +233,16 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     }
     if (window != query.windows.size())
         return invalid_query("unused window specification");
-    std::size_t next = 1;
+    std::size_t next = 0;
+    join_kind kind{};
     for (const auto& join : query.joins) {
+        if (join.continuation) {
+            if (!next || kind != join.kind)
+                return invalid_query("invalid join continuation");
+        } else {
+            kind = join.kind;
+            ++next;
+        }
         const auto fk = join.foreign_key;
         const auto key = join.target;
         if (!valid(fk) || !valid(key)
@@ -244,7 +252,6 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
 
         if (join.kind != join_kind::inner && join.kind != join_kind::left)
             return invalid_query("unknown join kind");
-        ++next;
         if (join.explicit_on) {
             if (comparison_sql(join.comparison).empty() || join.comparison == expression_op::like)
                 return invalid_query("invalid join comparison");
@@ -257,6 +264,8 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             return invalid_query("join does not match the foreign key");
 
     }
+    if (next + 1 != sources.size())
+        return invalid_query("incomplete joins");
     const std::size_t paging = query.has_limit + query.has_offset;
     if (paging > max_slots)
         return overflow();
@@ -501,10 +510,14 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     append_alias(sql, 0);
     std::size_t next = 1;
     for (const auto& join : query.joins) {
-        sql.append(join.kind == join_kind::inner ? " INNER JOIN " : " LEFT JOIN ");
-        relation(sources[next]);
-        append_alias(sql, next++);
-        sql.append(" ON ");
+        if (join.continuation) {
+            sql.append(" AND ");
+        } else {
+            sql.append(join.kind == join_kind::inner ? " INNER JOIN " : " LEFT JOIN ");
+            relation(sources[next]);
+            append_alias(sql, next++);
+            sql.append(" ON ");
+        }
         append_column(sql, sources, join.target);
         sql.append(join.explicit_on ? comparison_sql(join.comparison) : " = ");
         append_column(sql, sources, join.foreign_key);

@@ -49,10 +49,10 @@ if (sort) {
 - Use one ungrouped source with a primary key. Apply filters and ordering
   before `keyset()`. Set `limit` before or after it. Omitting the limit
   requests all remaining records.
-- An empty order uses the ascending primary key. Other orders gain that
-  key as the final tie breaker unless it is already last. Specify the key
-  last to choose its direction. Repeated fields, a non-final primary key
-  and any `offset` are rejected. Typed queries check these at compile time.
+- An empty order uses the ascending primary key. Both builders append
+  missing [key components](COMPOSITE_KEYS.md) in declaration order,
+  ascending. Explicit directions stay in effect. Repeated fields, terms
+  after the complete key and any `offset` are rejected. Typed queries check these at compile time.
 - The boundary is exclusive. A descending score of 80 followed by an
   ascending ID of 10 admits lower scores, NULL scores and other players
   scoring 80 with ID greater than 10. A NULL score at the boundary admits

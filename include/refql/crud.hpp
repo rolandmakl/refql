@@ -14,24 +14,39 @@
 #include <refql/operations.hpp>
 #include <refql/policy.hpp>
 #include <refql/schema.hpp>
+#include <refql/reflection/key.hpp>
 
 namespace refql {
 
+namespace detail {
+
+template<class T, std::size_t I = 0, class... Parts>
+result<key_type_t<T>> decode_key(const auto& row, Parts&&... parts)
+{
+    auto part = read_value<key_part<T, I>>(row, I);
+    if (!part)
+        return refql::unexpected(std::move(part.error()));
+    if constexpr (I + 1 == entity_descriptor<T>::key_columns.size())
+        return make_key<T>(std::forward<Parts>(parts)..., std::move(*part));
+    else
+        return decode_key<T, I + 1>(row, std::forward<Parts>(parts)..., std::move(*part));
+}
+
 template<class T>
-concept crud_entity = table_entity<T>
-    && (entity_descriptor<T>::key_index < entity_descriptor<T>::columns.size());
-
-namespace detail {
-
-template<crud_entity T>
-inline constexpr auto key_member = entity_descriptor<T>::members[entity_descriptor<T>::key_index];
-
-} // namespace detail
-
-template<crud_entity T>
-using key_type_t = [:std::meta::type_of(detail::key_member<T>):];
-
-namespace detail {
+result<void> bind_key(auto& writer, int& slot, const key_type_t<T>& key)
+{
+    if constexpr (entity_descriptor<T>::key_columns.size() == 1) {
+        return bind_value(writer, slot++, key);
+    } else {
+        result<void> status;
+        template for (constexpr auto i : std::views::iota(std::size_t{}, entity_descriptor<T>::key_columns.size())) {
+            status = bind_value(writer, slot++, key.template get<i>());
+            if (!status)
+                return status;
+        }
+        return status;
+    }
+}
 
 // Preserve exact keys (including move-only domain types). Other arguments
 // must be list-initializable without narrowing, e.g. int to int64_t.
@@ -44,10 +59,11 @@ template<class T, class K>
 auto key_writer(const K& key)
 {
     return [&key](auto& writer) {
+        int slot = 1;
         if constexpr (std::same_as<key_type_t<T>, K>)
-            return bind_value(writer, 1, key);
+            return bind_key<T>(writer, slot, key);
         else
-            return bind_value(writer, 1, key_type_t<T>{key});
+            return bind_key<T>(writer, slot, key_type_t<T>{key});
     };
 }
 
@@ -61,8 +77,9 @@ auto record_writer(const T& object, int first = 1)
         constexpr bool skip_key = Update || descriptor::columns[descriptor::key_index].generated;
         int parameter = first;
         result<void> status;
-        template for (constexpr auto field : descriptor::members) {
-            if constexpr (!skip_key || field != key_member<T>) {
+        template for (constexpr auto i : std::views::iota(std::size_t{}, descriptor::members.size())) {
+            constexpr auto field = descriptor::members[i];
+            if constexpr (!skip_key || !descriptor::columns[i].primary_key) {
                 status = bind_value(writer, parameter++, object.[:field:]);
                 if (!status) {
                     constexpr auto name = column_name_of(field);
@@ -71,8 +88,13 @@ auto record_writer(const T& object, int first = 1)
                 }
             }
         }
-        if constexpr (Update)
-            status = bind_value(writer, parameter, object.[:key_member<T>:]);
+        if constexpr (Update) {
+            template for (constexpr auto i : descriptor::key_columns) {
+                status = bind_value(writer, parameter++, object.[:descriptor::members[i]:]);
+                if (!status)
+                    return status;
+            }
+        }
         return status;
     };
 }
@@ -84,7 +106,7 @@ template<crud_entity T, class DB>
     auto write = detail::record_writer<false>(object);
     std::optional<key_type_t<T>> key;
     auto read_key = [&](const auto& row) -> result<void> {
-        auto value = read_value<key_type_t<T>>(row, 0);
+        auto value = decode_key<T>(row);
         if (!value)
             return refql::unexpected(std::move(value.error()));
         key.emplace(std::move(*value));
@@ -196,7 +218,7 @@ result<void> insert_group(auto& target, table_metadata table, std::span<const T>
     auto read = [&](const auto& row) -> result<void> {
         if (keys.size() - start == input.size())
             return bulk_error("too many returned keys");
-        auto key = read_value<key_type_t<T>>(row, 0);
+        auto key = decode_key<T>(row);
         if (!key)
             return refql::unexpected(std::move(key.error()));
         keys.push_back(std::move(*key));
@@ -211,9 +233,14 @@ result<void> insert_group(auto& target, table_metadata table, std::span<const T>
     // searching only the unmatched part of this bounded group on a mismatch.
     if constexpr (match_keys<T>) {
         for (std::size_t i = 0; i < input.size(); ++i) {
-            const auto& expected = input[i].[:key_member<T>:];
+            const auto& expected = key_fields(input[i]);
             auto current = keys.begin() + start + i;
-            auto found = std::find(current, keys.end(), expected);
+            auto found = std::find_if(current, keys.end(), [&](const auto& key) {
+                if constexpr (entity_descriptor<T>::key_columns.size() == 1)
+                    return key == expected;
+                else
+                    return key.values() == expected;
+            });
             if (found == keys.end())
                 return bulk_error("returned key does not match a supplied key");
             if (current != found)
@@ -336,7 +363,7 @@ public:
         auto read = [&](const auto& row) -> result<void> {
             if (keys.size() == count_)
                 return bulk_error("too many returned keys");
-            auto key = read_value<key_type_t<T>>(row, 0);
+            auto key = decode_key<T>(row);
             if (!key)
                 return refql::unexpected(std::move(key.error()));
             keys.push_back(std::move(*key));
@@ -402,7 +429,7 @@ template<crud_entity T, class DB>
 }
 
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > 1)
+    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] result<std::int64_t> update_impl(DB& db, table_metadata table, const T& object)
 {
     auto write = detail::record_writer<true>(object);
@@ -538,9 +565,9 @@ template<class T, crud_operation Kind>
 result<void> check_change_keys(std::span<const change_input<T, Kind>> input)
 {
     using key = key_type_t<T>;
-    auto project = [](const auto& value) -> const key& {
+    auto project = [](const auto& value) -> decltype(auto) {
         if constexpr (Kind == crud_operation::update)
-            return value.[:key_member<T>:];
+            return key_fields(value);
         else
             return value;
     };
@@ -563,11 +590,11 @@ result<void> check_change_keys(std::span<const change_input<T, Kind>> input)
         // pointers so the original inputs and their execution order survive.
         if (increasing)
             return {};
-        std::vector<const key*> seen;
+        std::vector<const change_input<T, Kind>*> seen;
         seen.reserve(input.size());
         for (const auto& value : input)
-            seen.push_back(std::addressof(project(value)));
-        auto dereference = [](const key* p) -> const key& { return *p; };
+            seen.push_back(std::addressof(value));
+        auto dereference = [&](const auto* p) -> decltype(auto) { return project(*p); };
         std::ranges::sort(seen, {}, dereference);
         if (std::ranges::adjacent_find(seen, {}, dereference) != seen.end())
             return change_error<Kind>("duplicate input key");
@@ -595,7 +622,7 @@ class prepared_key_groups
                         return status;
                     slot += entity_descriptor<T>::columns.size();
                 } else {
-                    if (auto status = bind_value(writer, slot++, value); !status)
+                    if (auto status = bind_key<T>(writer, slot, value); !status)
                         return status;
                 }
             }
@@ -629,7 +656,7 @@ public:
             auto write = [group](auto& writer) -> result<void> {
                 int slot = 1;
                 for (const auto& key : group)
-                    if (auto bound = bind_value(writer, slot++, key); !bound)
+                    if (auto bound = bind_key<T>(writer, slot, key); !bound)
                         return bound;
                 return {};
             };
@@ -935,7 +962,7 @@ template<crud_entity T, class DB>
 
 /// Write all persisted non-key members by primary key and return the affected row count.
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > 1)
+    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] result<std::int64_t> update(DB& db, const T& object)
 {
     return detail::update_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
@@ -951,7 +978,7 @@ template<crud_entity T, class DB, class K>
 
 /// Change distinct keys and report the sum of direct changes. Missing keys contribute zero.
 template<detail::change_entity T, class DB, class Policy = detail::default_bulk>
-    requires (entity_descriptor<T>::columns.size() > 1) && detail::update_policy<T, DB, Policy>
+    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size()) && detail::update_policy<T, DB, Policy>
 [[nodiscard]] auto prepare_update_many(DB& db, std::size_t count, Policy options = {})
 {
     return detail::prepare_key_groups<T, crud_operation::update>(db, count, options);
@@ -965,7 +992,7 @@ template<detail::change_entity T, class DB, detail::change_policy Policy = detai
 
 template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
     requires std::ranges::sized_range<R> && detail::change_entity<std::ranges::range_value_t<R>>
-          && (entity_descriptor<std::ranges::range_value_t<R>>::columns.size() > 1)
+          && (entity_descriptor<std::ranges::range_value_t<R>>::columns.size() > entity_descriptor<std::ranges::range_value_t<R>>::key_columns.size())
           && detail::update_policy<std::ranges::range_value_t<R>, DB, Policy>
 [[nodiscard]] result<std::int64_t> update_many(DB& db, R&& objects, Policy options = {})
 {
@@ -1008,7 +1035,7 @@ template<crud_entity T, class DB>
 }
 
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > 1)
+    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] auto prepare_update(DB& db)
 {
     return detail::prepare_operation<T, crud_operation::update>(db);

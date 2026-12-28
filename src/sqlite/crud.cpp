@@ -17,7 +17,7 @@ std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output 
         [](sql::builder& out, std::size_t) { out.append("?"); },
         [&](sql::builder& out) {
             if (output == bulk_output::keys)
-                out.append(" RETURNING ").identifier(table.name).append(".").identifier(table.columns[table.key_index].name);
+                sql::returning_key(out, table, true);
         });
 }
 
@@ -56,8 +56,12 @@ std::string change_sql(table_metadata table, bool update)
             first = false;
         }
     }
-    out.append(" WHERE main.").identifier(table.name).append(".").identifier(table.columns[table.key_index].name);
-    out.append(" = ?");
+    bool first = true;
+    for (auto i : table.key()) {
+        out.append(first ? " WHERE main." : " AND main.").identifier(table.name).append(".");
+        out.identifier(table.columns[i].name).append(" = ?");
+        first = false;
+    }
     return std::move(out).finish();
 }
 
@@ -133,10 +137,10 @@ change_limits bulk_change_limits(connection& db, table_metadata table, crud_oper
 {
     if (!db.handle())
         return {};
-    const auto columns = kind == crud_operation::erase ? 1 : table.columns.size();
+    const auto columns = kind == crud_operation::erase ? table.key().size() : table.columns.size();
     const auto limit = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
-    if (kind == crud_operation::find)
-        return {static_cast<std::size_t>(limit), 128};
+    if (kind == crud_operation::find && !table.key().empty())
+        return {static_cast<std::size_t>(limit) / table.key().size(), 128};
     // Rebinding one statement avoids constructing a VALUES table in SQLite.
     return {columns <= static_cast<std::size_t>(limit) ? 1u : 0u, 1};
 }

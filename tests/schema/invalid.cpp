@@ -143,3 +143,32 @@ void invalid_views()
     (void)refql::entity_descriptor<constrained_view>::columns;
     (void)refql::entity_descriptor<duplicate_link>::columns;
 }
+
+struct [[=refql::composite_primary_key{"a", "missing"}]] missing_part { int a, b; };
+struct [[=refql::composite_primary_key{"a", "b"}]] nullable_part { int a; std::optional<int> b; };
+struct [[=refql::composite_primary_key{"a", "b"}]] conflicting_key {
+    [[=refql::primary_key{.generated = true}]] std::int64_t a;
+    int b;
+};
+struct [[=refql::composite_unique{"a", "a"}]] repeated_part { int a; };
+struct [[=refql::composite_unique{"a", "b"}, =refql::composite_unique{"a", "b"}]] duplicate_group { int a, b; };
+struct [[=refql::composite_primary_key{"a", "b", "c"}]] triple { int a, b, c; };
+struct [[=refql::composite_foreign_key{refql::link{"a", ^^triple::a}, refql::link{"b", ^^triple::b}}]]
+    incomplete_reference { int a, b; };
+struct [[=refql::composite_foreign_key{refql::link{"a", ^^triple::a}, refql::link{"b", ^^parent::id}}]]
+    mixed_target { int a, b; };
+struct [[=refql::composite_foreign_key{refql::link{"a", ^^triple::a}, refql::link{"b", ^^triple::b},
+    refql::link{"c", ^^triple::c}}.on_update(refql::referential_action::set_null)]]
+    invalid_action { std::optional<int> a, b; int c; };
+
+void invalid_groups()
+{
+    (void)refql::entity_descriptor<missing_part>::metadata;
+    (void)refql::entity_descriptor<nullable_part>::metadata;
+    (void)refql::entity_descriptor<conflicting_key>::metadata;
+    (void)refql::entity_descriptor<repeated_part>::metadata;
+    (void)refql::entity_descriptor<duplicate_group>::metadata;
+    (void)refql::entity_descriptor<incomplete_reference>::metadata;
+    (void)refql::entity_descriptor<mixed_target>::metadata;
+    (void)refql::entity_descriptor<invalid_action>::metadata;
+}

@@ -34,8 +34,10 @@ backend header. See [mapping](MAPPING.md), [schema](SCHEMA.md),
 
 ## CRUD
 
-Include `<refql/crud.hpp>`. For a record `T` with a single primary key,
-`refql::key_type_t<T>` is the declared C++ key type. The table shows
+Include `<refql/crud.hpp>`. For a scalar primary key, `refql::key_type_t<T>`
+is the declared C++ member type. A [composite primary key](COMPOSITE_KEYS.md)
+uses `refql::composite_key<T>`. Construct either with `refql::make_key<T>(...)`
+or copy it from a record with `refql::key_of(record)`. The table shows
 success values inside [refql::result](ERRORS.md).
 
 | Operation | Success value |

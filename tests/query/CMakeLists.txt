@@ -132,6 +132,11 @@ target_link_libraries(sqlite_relational PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_relational PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME sqlite.relational COMMAND sqlite_relational)
 
+add_executable(sqlite_composite composite.cpp)
+target_link_libraries(sqlite_composite PRIVATE refql::sqlite_mapping)
+target_compile_options(sqlite_composite PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sqlite.composite COMMAND sqlite_composite)
+
 add_executable(sqlite_analytics analytics.cpp)
 target_link_libraries(sqlite_analytics PRIVATE refql::sqlite_mapping)
 target_compile_options(sqlite_analytics PRIVATE -Wall -Wextra -Wpedantic)

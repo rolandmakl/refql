@@ -100,8 +100,16 @@ The [SQLite schema layer](include/refql/sqlite/schema.hpp) derives physical
 type names from the codecs at compile time. It formats quoted identifiers and
 SQL at runtime. The [M4 contract](docs/SCHEMA.md) covers validation, explicit
 creation and caller-owned transactions. M5 retains assigned keys by default.
-An explicit generated `std::int64_t` key uses the SQLite rowid. Composite
-keys remain open. Applications own migrations.
+An explicit generated `std::int64_t` key uses the SQLite rowid. Applications
+own migrations.
+
+M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
+groups. Each primary component is immutable through updates. The group
+establishes uniqueness. The C++26 layer owns typed key values and maps
+them to bound slots and RETURNING columns. C++20 backends receive spans
+of persisted positions and ordinary callbacks through the same ADL hooks.
+The legacy `key_index` identifies the first component or the keyless sentinel.
+Use `table_metadata::key()` for the whole identity.
 
 M4.1 resolves a foreign key's target member and checks its type and annotations
 at compile time. The runtime descriptor exposes the persisted table and column
@@ -380,7 +388,9 @@ or an inline `tag<>` distinguishes occurrences of the same entity.
 The [join plan](include/refql/query/join.hpp) resolves a referencing
 column and its annotated target to a pair of column indexes in the
 extended scope. An explicit parent token can disambiguate a reverse join.
-The backend receives an ordered span of joins through both SELECT paths.
+The backend receives a flat span of comparisons through both SELECT paths.
+The first comparison introduces a source. Each continuation adds an AND
+term to that same ON clause. Prepared queries compare the entire list.
 
 The compiler checks every predicate leaf against the query scope, so a
 single Boolean expression may span multiple roles. A LEFT JOIN makes the

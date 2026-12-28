@@ -21,6 +21,13 @@ consteval auto types_for()
     static_assert(std::ranges::all_of(descriptor::composite_indexes, [](auto index) {
         return index.columns.size() <= 32;
     }), "refql: PostgreSQL supports at most 32 index columns");
+    static_assert(descriptor::key_columns.size() <= 32
+        && std::ranges::all_of(descriptor::unique_keys, [](auto key) { return key.columns.size() <= 32; }),
+        "refql: PostgreSQL supports at most 32 key columns");
+    static_assert(std::ranges::all_of(descriptor::relationships, [](auto link) {
+        return link.logical || (link.table.size() <= 63 && link.columns.size() <= 32
+            && std::ranges::all_of(link.targets, [](std::string_view name) { return name.size() <= 63; }));
+    }), "refql: invalid PostgreSQL composite foreign key");
     std::array<data_type, descriptor::members.size()> types{};
     std::size_t index = 0;
     template for (constexpr auto field : descriptor::members) {

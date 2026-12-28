@@ -65,6 +65,10 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | `primary_key{}` | One optional key declaration per table. Its value must be supplied and non-NULL. |
 | `primary_key{.generated = true}` | M5 opt-in for a generated `std::int64_t` key. |
 | `unique{}` | Add a single-column UNIQUE constraint. SQLite permits multiple NULLs. |
+| `composite_primary_key{"team", "user"}` | Define the supplied, non-null [primary key group](COMPOSITE_KEYS.md). |
+| `composite_unique{"team", "alias"}` | Require uniqueness of the complete pair. |
+| `composite_foreign_key{...}` | Link local persisted names to a complete declared key. |
+| `composite_references{...}` | Declare a logical relationship for joins, including views. |
 | `indexed{}` | Generate a separate non-unique index on this column. |
 | `composite_index{"team", "id"}` | Declare an ordered, non-unique multi-column index on the record type. |
 | `foreign_key{^^user::id}` | Reference a persisted primary or unique member. |
@@ -87,7 +91,7 @@ distinct under ASCII case folding. Result matching still uses the **exact**
 persisted spelling. Generated single-column index names use `refql_<table byte length>_<table>_<column>`.
 The length distinguishes pairs that would otherwise collide on underscores.
 
-Duplicate declarations of the same index, repeated single-use annotations, misplaced table or field annotations, multiple keys,
+Duplicate declarations of the same index, repeated single-use annotations, misplaced table or field annotations, multiple primary keys,
 optional keys, redundant indexes on keys or unique columns, and conflicting
 transient attributes fail at compile time. A record must have at least one
 persisted field. All [M3 structural requirements](MAPPING.md) still apply.

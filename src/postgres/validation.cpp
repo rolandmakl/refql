@@ -25,6 +25,8 @@ struct field
 
 struct reference
 {
+    std::string id;
+    int width;
     std::string column_name;
     std::string parent;
     std::string target;
@@ -107,7 +109,7 @@ void compare(schema_report& report, table_definition table, validation_mode mode
             if (expected != actual)
                 issues.push_back({kind, name, expected ? "1" : "0", std::to_string(actual)});
         };
-        check(issue::primary_key_mismatch, col.primary_key, pk);
+        check(issue::primary_key_mismatch, col.primary_key && table.key().size() == 1, pk);
         check(issue::unique_mismatch, col.unique, unique);
         if (!plain || exact)
             check(plain ? issue::unexpected_index : issue::missing_index, col.indexed, plain);
@@ -177,9 +179,10 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         return refql::unexpected(std::move(indexes.error()));
 
     auto refs = inspect<reference>(db, params, R"(
-        SELECT a.attname::text AS column_name, p.relname::text AS parent, b.attname::text AS target,
+        SELECT c.conname::text AS id, cardinality(c.conkey) AS width,
+               a.attname::text AS column_name, p.relname::text AS parent, b.attname::text AS target,
                c.confdeltype::text AS on_delete, c.confupdtype::text AS on_update,
-               (cardinality(c.conkey) = 1 AND n.nspname::text = $2 AND NOT c.condeferrable
+               (n.nspname::text = $2 AND NOT c.condeferrable
                 AND c.convalidated AND c.confmatchtype = 's') AS supported,
                (current_setting('session_replication_role') <> 'replica' AND NOT EXISTS
                   (SELECT FROM pg_catalog.pg_trigger g WHERE g.tgconstraint = c.oid
@@ -187,11 +190,24 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         FROM tab JOIN pg_catalog.pg_constraint c ON c.conrelid = tab.oid
         JOIN pg_catalog.pg_class p ON p.oid = c.confrelid
         JOIN pg_catalog.pg_namespace n ON n.oid = p.relnamespace
-        JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = c.conkey[1]
-        JOIN pg_catalog.pg_attribute b ON b.attrelid = p.oid AND b.attnum = c.confkey[1]
-        WHERE c.contype = 'f' ORDER BY c.conname)");
+        CROSS JOIN LATERAL generate_subscripts(c.conkey, 1) k(pos)
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = c.conkey[k.pos]
+        JOIN pg_catalog.pg_attribute b ON b.attrelid = p.oid AND b.attnum = c.confkey[k.pos]
+        WHERE c.contype = 'f' ORDER BY c.conname, k.pos)");
     if (!refs)
         return refql::unexpected(std::move(refs.error()));
+    for (auto& fk : *refs) {
+        if (fk.width == 1)
+            continue;
+        if (!fk.enabled)
+            report.issues.push_back({issue::enforcement_disabled, fk.column_name, "enabled", "disabled"});
+        if (!fk.supported)
+            report.issues.push_back({issue::unsupported_definition, fk.column_name,
+                                     "validated same-schema reference", fk.parent});
+        fk.on_delete = action(fk.on_delete);
+        fk.on_update = action(fk.on_update);
+    }
+    sql::compare_relationships(report, table, *refs);
     auto singles = sql::compare_indexes(report, table, mode, *indexes, true);
     compare(report, table, mode, *fields, singles, *refs);
     return report;

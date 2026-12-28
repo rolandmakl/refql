@@ -102,6 +102,7 @@ struct join_term
     column_ref target;
     bool explicit_on = false;
     expression_op comparison = expression_op::equal;
+    bool continuation = false; // Another AND comparison on the current ON clause.
     constexpr bool operator==(const join_term&) const = default;
 };
 
@@ -138,11 +139,30 @@ struct sort_term
 
 namespace detail {
 
+constexpr bool complete_key_order(table_metadata table, std::span<const sort_term> order)
+{
+    if (order.empty() || table.key().empty())
+        return false;
+    auto last = order.back().column.field_index;
+    if (table.key().size() == 1)
+        return last == table.key_index;
+    if (last >= table.columns.size() || !table.columns[last].primary_key)
+        return false;
+    for (auto part : table.key()) {
+        bool found = false;
+        for (auto term : order)
+            found |= term.column.field_index == part;
+        if (!found)
+            return false;
+    }
+    return true;
+}
+
 // The final key makes the ordering unique. A single strict row comparison
 // is equivalent to the expanded predicate only under these conditions.
 constexpr bool comparable_order(table_metadata table, std::span<const sort_term> order)
 {
-    if (order.size() < 2 || order.back().column.field_index != table.key_index)
+    if (order.size() < 2 || !complete_key_order(table, order))
         return false;
     for (auto term : order) {
         auto [source, field] = term.column;
@@ -158,7 +178,7 @@ constexpr bool comparable_order(table_metadata table, std::span<const sort_term>
 constexpr bool indexed_order(table_metadata table, std::span<const sort_term> order,
                              bool native_nulls_first = true)
 {
-    if (order.size() < 2 || order.size() > 32 || order.back().column.field_index != table.key_index
+    if (order.size() < 2 || order.size() > 32 || !complete_key_order(table, order)
         || table.key_index >= table.columns.size() || table.columns[table.key_index].nullable)
         return false;
     for (auto index : table.composite_indexes) {

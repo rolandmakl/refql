@@ -132,7 +132,7 @@ The three increments separate the shape of the result from how rows are retrieve
 
 ## M8 — Relationships, joins and grouping
 
-M8 builds explicit multi-table reads and grouped results on the M6 query descriptions and M7 projection and cursor contracts. Relationship access performs no implicit I/O. Cascades remain explicit schema choices. Add composite keys when a concrete use case requires them.
+M8 builds explicit multi-table reads and grouped results on the M6 query descriptions and M7 projection and cursor contracts. Relationship access performs no implicit I/O. Cascades remain explicit schema choices. M18 extends these joins to composite keys.
 
 ### M8a.1 — Relationship descriptors and qualified sources
 
@@ -388,12 +388,12 @@ build retains C++26 reflection, the mapped APIs and ADL dispatch. See
 
 ## M18 — Composite keys and relationships
 
-Planned for SQLite and PostgreSQL. Start with a membership table where
-`(team_id, user_id)` must be unique, even when each column repeats. Then
-use that pair as the primary key and reference it from another table.
-Keep existing single-column keys, generated IDs and caller-owned transactions.
+Complete on SQLite and PostgreSQL. [Composite keys and relationships](docs/COMPOSITE_KEYS.md)
+use the existing ADL operations and caller-owned transactions. A unique
+pair permits either component to repeat. Single-column keys keep their
+scalar type and generated IDs remain opt-in.
 
-| Step | Proposed scope |
+| Step | Implemented scope |
 |---|---|
 | M18a | Ordered column groups in reflected metadata and C++20 requests. Composite UNIQUE creation, inspection and validation on both backends. |
 | M18b | Typed and dynamic upsert targets for a complete declared unique group. Test partial targets, NULLs, skipped rows and RETURNING. |
@@ -401,19 +401,18 @@ Keep existing single-column keys, generated IDs and caller-owned transactions.
 | M18d | Single-row and prepared CRUD. Bind every key component in declared order and exclude the entire key from update assignments. |
 | M18e | Bulk CRUD, ordered lookups with duplicates and misses, parameter limits and deterministic keyset pagination. |
 | M18f | Multi-condition ON clauses, composite foreign keys, referential actions and relationship joins with typed and runtime field selection. |
+| M18.1 | Correct PostgreSQL NULL ordering after multi-condition joins. Both backends test typed and dynamic chains with ascending and descending sorts. |
 
-Use the existing ADL boundary throughout. Test each increment against
-hand-written SQL and keep single-key regression coverage. A unique pair
-must never imply that either column alone is unique.
+See the [shared integration suite](tests/shared/composite.hpp),
+[invalid declarations](tests/schema/invalid.cpp) and
+[ordered lookup benchmarks](docs/BENCHMARKS.md#m18-composite-lookups).
 
 ## C13 — Optional storage
 
-Investigate inline and heap-backed storage for large values. Start with
-ordered bulk lookups, where each missing row still consumes a result
-slot. Compare dense and sparse hits, fixed-size records and records
-owning strings or BLOBs. Measure memory, allocations, iteration and move
-costs. Check copy semantics, exception safety and nested optional states
-for nullable streamed rows before proposing a public type.
+Deferred. Retain `std::optional` for nullable values, lookup results and
+stream exhaustion. Revisit storage if large, sparse ordered bulk lookups
+show significant memory pressure. Compare the current representation
+with an opt-in dense vector of matches and an input-position map.
 
 ## C14 — Results and exceptions
 
@@ -778,8 +777,8 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M15 — Native SQLite expansion | Complete ([guide](docs/SQLITE_NATIVE.md), [tests](tests/sqlite/)) |
 | M16 — Native PostgreSQL expansion | Complete ([guide](docs/POSTGRES_NATIVE.md), [tests](tests/postgres/)) |
 | M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
-| M18 — Composite keys and relationships | Planned |
-| C13 — Optional storage | Investigation |
+| M18 — Composite keys and relationships | Complete ([guide](docs/COMPOSITE_KEYS.md)) |
+| C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |

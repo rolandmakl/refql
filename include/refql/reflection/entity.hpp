@@ -77,6 +77,69 @@ struct composite_index
     }
 };
 
+struct composite_primary_key
+{
+    const detail::identifier* names;
+    std::size_t size;
+
+    template<class... Names>
+    consteval composite_primary_key(const Names&... fields)
+        : names(std::define_static_array(std::array<detail::identifier, sizeof...(Names)>{
+              detail::identifier{fields}...}).data()), size(sizeof...(Names))
+    {
+        static_assert(sizeof...(Names) >= 2, "refql: a composite key needs at least two columns");
+    }
+};
+
+struct composite_unique : composite_primary_key
+{
+    using composite_primary_key::composite_primary_key;
+};
+
+struct link
+{
+    detail::identifier name;
+    std::meta::info target;
+};
+
+struct composite_foreign_key
+{
+    const link* links;
+    std::size_t size;
+    referential_action deletion = referential_action::none;
+    referential_action update = referential_action::none;
+
+    template<class... Links>
+    consteval composite_foreign_key(Links... fields)
+        : links(std::define_static_array(std::array<link, sizeof...(Links)>{fields...}).data()),
+          size(sizeof...(Links))
+    {
+        static_assert(sizeof...(Links) >= 2, "refql: a composite reference needs at least two columns");
+    }
+
+    consteval auto on_delete(referential_action action) const
+    {
+        auto copy = *this;
+        copy.deletion = action;
+        return copy;
+    }
+
+    consteval auto on_update(referential_action action) const
+    {
+        auto copy = *this;
+        copy.update = action;
+        return copy;
+    }
+};
+
+struct composite_references
+{
+    composite_foreign_key relation;
+
+    template<class... Links>
+    consteval composite_references(Links... fields) : relation(fields...) {}
+};
+
 struct foreign_key
 {
     std::meta::info target;
@@ -116,6 +179,19 @@ consteval std::optional<foreign_key> link_of(std::meta::info field)
     return fk;
 }
 
+consteval bool has_constraints(std::meta::info entity)
+{
+    return annotation<composite_primary_key>(entity)
+        || !std::meta::annotations_of_with_type(entity, ^^composite_unique).empty()
+        || !std::meta::annotations_of_with_type(entity, ^^composite_foreign_key).empty();
+}
+
+consteval bool has_groups(std::meta::info entity)
+{
+    return has_constraints(entity)
+        || !std::meta::annotations_of_with_type(entity, ^^composite_references).empty();
+}
+
 template<reflected_record T>
 consteval auto persisted_members()
 {
@@ -123,13 +199,13 @@ consteval auto persisted_members()
         throw "refql: field annotation on a record type";
 
     const bool view = annotation<sql_view>(^^T).has_value();
-    if (view && (annotation<table>(^^T)
+    if (view && (has_constraints(^^T) || annotation<table>(^^T)
         || !std::meta::annotations_of_with_type(^^T, ^^composite_index).empty()))
         throw "refql: SQL view cannot declare a table or index";
 
     constexpr auto context = std::meta::access_context::unchecked();
     for (auto member : std::meta::members_of(^^T, context)) {
-        if (std::meta::is_variable(member) && (has_column_attributes(member)
+        if (std::meta::is_variable(member) && (has_groups(member) || has_column_attributes(member)
             || annotation<transient>(member) || annotation<table>(member) || annotation<sql_view>(member)
             || !std::meta::annotations_of_with_type(member, ^^composite_index).empty()))
             throw "refql: annotation on a static data member";
@@ -137,6 +213,8 @@ consteval auto persisted_members()
 
     std::vector<std::meta::info> members;
     for (auto field : record_descriptor<T>::members) {
+        if (has_groups(field))
+            throw "refql: composite constraints belong on the record type";
         if (!std::meta::annotations_of_with_type(field, ^^composite_index).empty())
             throw "refql: composite index belongs on the record type";
         if (view && (annotation<foreign_key>(field) || annotation<primary_key>(field)
@@ -288,6 +366,36 @@ struct entity_descriptor
 
     static constexpr auto table_name = detail::table_name_of(^^T);
 
+    static consteval auto position(std::string_view name)
+    {
+        for (std::size_t i = 0; i < members.size(); ++i)
+            if (detail::column_name_of(members[i]) == name)
+                return i;
+        throw "refql: unknown composite key column";
+    }
+
+    static consteval auto resolve_key(const auto& group)
+    {
+        std::vector<std::size_t> indices;
+        for (auto name : std::span(group.names, group.size)) {
+            auto i = position(name.text);
+            if (std::ranges::contains(indices, i))
+                throw "refql: repeated composite key column";
+            indices.push_back(i);
+        }
+        return std::define_static_array(indices);
+    }
+
+    static constexpr auto key_columns = [] consteval {
+        if (auto key = detail::annotation<composite_primary_key>(^^T))
+            return resolve_key(*key);
+        std::vector<std::size_t> indices;
+        for (std::size_t i = 0; i < members.size(); ++i)
+            if (detail::annotation<primary_key>(members[i]))
+                indices.push_back(i);
+        return std::define_static_array(indices);
+    }();
+
     static constexpr auto columns = [] consteval {
         std::array<column_metadata, members.size()> result{};
         std::size_t i = 0;
@@ -299,14 +407,34 @@ struct entity_descriptor
             has_key |= metadata.primary_key;
             result[i++] = metadata;
         }
+        if (key_columns.size() > 1) {
+            if (has_key)
+                throw "refql: conflicting primary key declarations";
+            for (auto j : key_columns) {
+                if (result[j].nullable)
+                    throw "refql: primary key cannot be optional";
+                result[j].primary_key = true;
+            }
+        }
         return result;
     }();
 
-    static constexpr std::size_t key_index = [] consteval {
-        for (std::size_t i = 0; i < columns.size(); ++i)
-            if (columns[i].primary_key)
-                return i;
-        return columns.size();
+    static constexpr std::size_t key_index = key_columns.empty() ? columns.size() : key_columns.front();
+
+    static constexpr auto unique_keys = [] consteval {
+        constexpr auto count = std::meta::annotations_of_with_type(^^T, ^^composite_unique).size();
+        std::array<key_metadata, count> result{};
+        std::size_t n = 0;
+        for (auto a : std::meta::annotations_of_with_type(^^T, ^^composite_unique)) {
+            auto indices = resolve_key(std::meta::extract<composite_unique>(a));
+            if (std::ranges::equal(indices, key_columns))
+                throw "refql: primary key already implies unique";
+            for (std::size_t i = 0; i < n; ++i)
+                if (std::ranges::equal(indices, result[i].columns))
+                    throw "refql: duplicate unique constraint";
+            result[n++] = {indices};
+        }
+        return result;
     }();
 
     static constexpr auto composite_indexes = [] consteval {
@@ -346,7 +474,74 @@ struct entity_descriptor
         return result;
     }();
 
-    static constexpr table_metadata metadata{table_name, columns, key_index, composite_indexes};
+    static constexpr auto value_types = [] consteval {
+        std::array<std::meta::info, members.size()> result{};
+        std::size_t i = 0;
+        template for (constexpr auto field : members) {
+            using raw = [:std::meta::type_of(field):];
+            using value = typename detail::unwrap_optional<raw>::type;
+            result[i++] = std::meta::dealias(^^value);
+        }
+        return result;
+    }();
+
+    template<composite_foreign_key Group, bool Logical>
+    static consteval relationship_metadata describe_group()
+    {
+        constexpr auto parent = std::meta::parent_of(Group.links[0].target);
+        using owner = [:parent:];
+        using target = entity_descriptor<owner>;
+        static_assert(Logical || !detail::annotation<sql_view>(parent), "refql: foreign key cannot target a view");
+        std::vector<std::size_t> local, remote;
+        std::vector<const char*> names;
+        for (auto part : std::span(Group.links, Group.size)) {
+            if (!std::meta::is_nonstatic_data_member(part.target) || std::meta::parent_of(part.target) != parent
+                || detail::annotation<transient>(part.target))
+                throw "refql: expected persisted members of one target";
+            auto i = position(part.name.text);
+            auto j = target::position(detail::column_name_of(part.target));
+            if (std::ranges::contains(local, i) || std::ranges::contains(remote, j))
+                throw "refql: repeated relationship column";
+            if (value_types[i] != target::value_types[j])
+                throw "refql: incompatible foreign key types";
+            for (auto action : {Group.deletion, Group.update}) {
+                if (action < referential_action::none || action > referential_action::set_default)
+                    throw "refql: unknown referential action";
+                if (!columns[i].nullable && (action == referential_action::set_null
+                                             || action == referential_action::set_default))
+                    throw "refql: SET NULL or SET DEFAULT requires optional foreign keys";
+            }
+            local.push_back(i);
+            remote.push_back(j);
+            names.push_back(std::define_static_string(target::columns[j].name));
+        }
+        if (!Logical && !std::ranges::equal(remote, target::key_columns)
+            && !std::ranges::any_of(target::unique_keys, [&](auto key) {
+                return std::ranges::equal(remote, key.columns);
+            }))
+            throw "refql: foreign key must target a complete primary or unique key";
+        return {std::define_static_array(local), target::table_name, std::define_static_array(names),
+                Group.deletion, Group.update, Logical};
+    }
+
+    static constexpr auto relationships = [] consteval {
+        static constexpr auto physical = std::define_static_array(std::meta::annotations_of_with_type(^^T, ^^composite_foreign_key));
+        static constexpr auto logical = std::define_static_array(std::meta::annotations_of_with_type(^^T, ^^composite_references));
+        std::array<relationship_metadata, physical.size() + logical.size()> result{};
+        std::size_t i = 0;
+        template for (constexpr auto a : physical)
+            result[i++] = describe_group<std::meta::extract<composite_foreign_key>(a), false>();
+        template for (constexpr auto a : logical)
+            result[i++] = describe_group<std::meta::extract<composite_references>(a).relation, true>();
+        for (std::size_t j = 0; j < i; ++j)
+            for (std::size_t k = 0; k < j; ++k)
+                if (std::ranges::equal(result[j].columns, result[k].columns))
+                    throw "refql: ambiguous relationship on the same columns";
+        return result;
+    }();
+
+    static constexpr table_metadata metadata{table_name, columns, key_index, composite_indexes,
+                                             key_columns, unique_keys, relationships};
 
     static constexpr auto names = [] consteval {
         std::array<std::string_view, members.size()> result{};

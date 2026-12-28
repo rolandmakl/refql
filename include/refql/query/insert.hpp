@@ -24,7 +24,8 @@ template<class T>
 constexpr bool conflict_key(std::size_t i)
 {
     const auto& fields = entity_descriptor<T>::columns;
-    return i < fields.size() && !fields[i].generated && (fields[i].primary_key || fields[i].unique);
+    return i < fields.size() && !fields[i].generated && (fields[i].unique
+        || (fields[i].primary_key && entity_descriptor<T>::key_columns.size() == 1));
 }
 
 template<table_entity T, bool Upsert>
@@ -36,6 +37,7 @@ struct insert_values : returnable<T>
     T object;
     std::size_t conflict = std::dynamic_extent;
     bool ignore = false;
+    std::span<const std::size_t> group{};
 
     auto do_nothing(this auto self) requires Upsert
     {
@@ -51,7 +53,9 @@ struct insert_values : returnable<T>
 
     auto describe(auto&, table_metadata table, auto run) const
     {
-        return run(insert_description{table, columns, conflict, ignore});
+        insert_description description{table, columns, conflict, ignore};
+        description.conflict_columns = group;
+        return run(description);
     }
 };
 
@@ -143,10 +147,15 @@ template<table_entity T>
     return detail::insert_values<T, false>{{}, std::move(object)};
 }
 
-template<table_entity T> requires (detail::conflict_key<T>(entity_descriptor<T>::key_index))
+template<table_entity T>
+    requires (entity_descriptor<T>::key_columns.size() > 1 || detail::conflict_key<T>(entity_descriptor<T>::key_index))
 [[nodiscard]] auto upsert(T object)
 {
-    return detail::insert_values<T, true>{{}, std::move(object), entity_descriptor<T>::key_index};
+    using entity = entity_descriptor<T>;
+    if constexpr (entity::key_columns.size() > 1)
+        return detail::insert_values<T, true>{{}, std::move(object), std::dynamic_extent, false, entity::key_columns};
+    else
+        return detail::insert_values<T, true>{{}, std::move(object), entity::key_index};
 }
 
 template<table_entity T, detail::typed_field F>
@@ -154,6 +163,39 @@ template<table_entity T, detail::typed_field F>
 [[nodiscard]] auto upsert(T object, F)
 {
     return detail::insert_values<T, true>{{}, std::move(object), F::index};
+}
+
+template<table_entity T, detail::typed_field... Fields>
+    requires (sizeof...(Fields) > 1) && (detail::in_scope<Fields, detail::single_scope<T, void>> && ...)
+        && (!entity_descriptor<T>::metadata.conflict_group(std::array{Fields::index...}).empty())
+[[nodiscard]] auto upsert(T object, Fields...)
+{
+    constexpr auto group = entity_descriptor<T>::metadata.conflict_group(std::array{Fields::index...});
+    return detail::insert_values<T, true>{{}, std::move(object), std::dynamic_extent, false, group};
+}
+
+template<table_entity T, std::ranges::input_range Range>
+    requires (std::same_as<std::ranges::range_value_t<Range>, dynamic_field<T>>
+              || std::convertible_to<std::ranges::range_reference_t<Range>, std::string_view>)
+[[nodiscard]] auto dynamic_upsert(T object, Range&& keys) -> result<detail::insert_values<T, true>>
+{
+    std::vector<std::size_t> indices;
+    for (auto&& key : keys) {
+        if constexpr (std::same_as<std::ranges::range_value_t<Range>, dynamic_field<T>>) {
+            indices.push_back(key.index());
+        } else {
+            auto field = dynamic_field<T>::resolve(key);
+            if (!field)
+                return refql::unexpected(std::move(field.error()));
+            indices.push_back(field->index());
+        }
+    }
+    if (indices.size() == 1 && detail::conflict_key<T>(indices.front()))
+        return detail::insert_values<T, true>{{}, std::move(object), indices.front()};
+    auto group = entity_descriptor<T>::metadata.conflict_group(indices);
+    if (group.empty())
+        return refql::unexpected(error{-1, -1, "expected a complete primary or unique key", "upsert"});
+    return detail::insert_values<T, true>{{}, std::move(object), std::dynamic_extent, false, group};
 }
 
 template<table_entity T>

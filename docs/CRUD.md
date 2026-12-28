@@ -28,7 +28,9 @@ struct note
 static_assert(std::same_as<refql::key_type_t<note>, std::int64_t>);
 ```
 
-A `refql::crud_entity` has one persisted primary key. SQLite additionally
+A `refql::crud_entity` has one persisted primary key. A
+[composite primary key](COMPOSITE_KEYS.md) uses an owning key value in
+the same CRUD calls. SQLite additionally
 requires a [mappable record](MAPPING.md). A keyless record remains usable
 for raw mapping and schema operations. A key-only entity supports all
 operations except update.
@@ -156,7 +158,7 @@ See the [shared tests](../tests/shared/bulk.hpp) and [measurements](BULK_AND_DEC
 
 `refql::insert_many(db, objects, refql::without_keys)` returns
 `refql::result<std::int64_t>`. It takes the same sized contiguous ranges
-of single-key entities as `insert_many`. Supplied keys are still bound,
+of keyed entities as `insert_many`. Supplied keys are still bound,
 generated keys are omitted and the input stays unchanged. An empty range
 returns zero without touching the connection.
 

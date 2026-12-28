@@ -31,7 +31,8 @@ struct column_info
 
 struct foreign_info
 {
-    std::string field;
+    int id;
+    std::string column_name;
     std::string parent;
     std::optional<std::string> target;
     std::string on_delete;
@@ -43,10 +44,11 @@ using issue = schema_issue_kind;
 
 using detail::affinity;
 
-void compare_columns(schema_report& report, std::span<const column_metadata> columns,
+void compare_columns(schema_report& report, table_metadata table,
                      std::span<const std::string_view> types,
                      const std::vector<column_info>& actual, validation_mode mode)
 {
+    auto columns = table.columns;
     auto& issues = report.issues;
     for (std::size_t i = 0; i < columns.size(); ++i) {
         const auto& expected = columns[i];
@@ -68,9 +70,11 @@ void compare_columns(schema_report& report, std::span<const column_metadata> col
             issues.push_back({issue::nullability_mismatch, field.name,
                               expected.nullable ? "nullable" : "NOT NULL",
                               field.required ? "NOT NULL" : "nullable"});
-        if (field.pk != static_cast<int>(expected.primary_key))
+        auto keys = table.key();
+        int position = expected.primary_key ? 1 + (std::ranges::find(keys, i) - keys.begin()) : 0;
+        if (field.pk != position)
             issues.push_back({issue::primary_key_mismatch, field.name,
-                              expected.primary_key ? "1" : "0", std::to_string(field.pk)});
+                              std::to_string(position), std::to_string(field.pk)});
     }
     for (const auto& field : actual) {
         if (field.hidden)
@@ -139,7 +143,7 @@ void compare_references(schema_report& report, std::span<const column_metadata> 
         const auto& fk = *field.reference;
         const auto expected = describe_reference(fk.table, fk.column, detail::action_sql(fk.on_delete),
                                                  detail::action_sql(fk.on_update));
-        const auto found = std::ranges::find(actual, field.name, &foreign_info::field);
+        const auto found = std::ranges::find(actual, field.name, &foreign_info::column_name);
         if (found == actual.end()) {
             report.issues.push_back({issue::foreign_key_mismatch, std::string(field.name),
                                      expected, "missing"});
@@ -148,18 +152,18 @@ void compare_references(schema_report& report, std::span<const column_metadata> 
         if (found->parent != fk.table || found->target != fk.column
             || found->on_delete != detail::action_sql(fk.on_delete)
             || found->on_update != detail::action_sql(fk.on_update))
-            report.issues.push_back({issue::foreign_key_mismatch, found->field, expected,
+            report.issues.push_back({issue::foreign_key_mismatch, found->column_name, expected,
                 describe_reference(found->parent, found->target.value_or(""),
                                    found->on_delete, found->on_update)});
     }
 
     for (const auto& fk : actual) {
-        const auto field = std::ranges::find(columns, fk.field, &column_metadata::name);
-        if (fk.width != 1 || std::ranges::count(actual, fk.field, &foreign_info::field) > 1)
-            report.issues.push_back({issue::unsupported_definition, fk.field,
+        const auto field = std::ranges::find(columns, fk.column_name, &column_metadata::name);
+        if (fk.width != 1 || std::ranges::count(actual, fk.column_name, &foreign_info::column_name) > 1)
+            report.issues.push_back({issue::unsupported_definition, fk.column_name,
                                      "one single-column reference", "composite or multiple references"});
         if (field == columns.end() || !field->constraint())
-            report.issues.push_back({issue::foreign_key_mismatch, fk.field, "absent",
+            report.issues.push_back({issue::foreign_key_mismatch, fk.column_name, "absent",
                 describe_reference(fk.parent, fk.target.value_or(""), fk.on_delete, fk.on_update)});
     }
 }
@@ -197,7 +201,7 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
     )", table);
     if (!fields)
         return refql::unexpected(std::move(fields.error()));
-    compare_columns(report, columns, types, *fields, mode);
+    compare_columns(report, definition, types, *fields, mode);
 
     auto indexes = inspect<sql::index_column>(db, R"(
         SELECT i.name, coalesce(x.name, '') AS column_name, i.origin = 'pk' AS pk,
@@ -220,12 +224,15 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
     }
 
     auto references = inspect<foreign_info>(db, R"(
-        SELECT "from" AS field, "table" AS parent, "to" AS target,
+        SELECT id, "from" AS column_name, "table" AS parent, "to" AS target,
                on_delete, on_update, count(*) OVER (PARTITION BY id) AS width
-        FROM pragma_foreign_key_list(?, 'main')
+        FROM pragma_foreign_key_list(?, 'main') ORDER BY id, seq
     )", table);
     if (!references)
         return refql::unexpected(std::move(references.error()));
+    if (!info.enforced && std::ranges::any_of(definition.relationships, [](auto fk) { return !fk.logical; }))
+        report.issues.push_back({issue::enforcement_disabled, "", "foreign_keys ON", "OFF"});
+    sql::compare_relationships(report, definition, *references);
     compare_references(report, columns, *references, info.enforced);
     return report;
 }
