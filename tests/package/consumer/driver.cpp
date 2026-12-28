@@ -1,3 +1,5 @@
+#include <refql/async.hpp>
+#include <refql/async.hpp>
 #include <refql/connection_pool.hpp>
 #include <refql/connection_pool.hpp>
 #include <cstdlib>
@@ -16,7 +18,7 @@
 
 bool check_pool(auto factory, bool connect)
 {
-    auto pool = refql::make_pool(std::move(factory));
+    auto pool = refql::make_pool(factory);
     if (!pool || pool->stats().total)
         return false;
     if (connect && !refql::with_transaction(*pool, [](auto& db) -> refql::result<void> {
@@ -26,7 +28,21 @@ bool check_pool(auto factory, bool connect)
             return {};
         }))
         return false;
-    return pool->shutdown() && pool->stats().closed;
+    if (!pool->shutdown() || !pool->stats().closed)
+        return false;
+    if (!connect)
+        return true;
+    auto workers = refql::async::make_pool(std::move(factory));
+    if (!workers || !workers->submit([](auto& db) -> refql::result<bool> {
+            return refql::pool_reusable(db);
+        }).get().value_or(false))
+        return false;
+    auto stmt = refql::async::prepare(*workers, [](auto& db) { return db.prepare("SELECT 1"); }).get();
+    if (!stmt)
+        return false;
+    bool called = false;
+    auto done = stmt->schedule([](auto&) { return true; }).then([&](auto ok) { called = ok.value_or(false); });
+    return done.get() && called;
 }
 
 int main()

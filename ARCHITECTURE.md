@@ -168,6 +168,15 @@ specifies the detailed ownership, threading, error and invalidation contracts.
   [Scoped helpers](docs/CONNECTION_POOLS.md#scoped-work) reuse driver
   transaction guards. Shutdown rejects new leases while current borrowers
   retain their connections.
+- [M20 asynchronous execution](docs/ASYNC.md) uses a separate C++20 pool
+  and a bounded queue. Workers open connections with M19 factories and
+  invoke synchronous operations locally. Futures and awaitable operations
+  transfer owning results. Jobs can observe a cooperative stop token.
+  A separate C++26 header snapshots mapped inputs and calls the existing
+  CRUD and query functions. Each transaction job stays on one worker.
+  Prepared handles route successive jobs to that worker. Async streams
+  bound the queue of owning rows and close their cursor on the producer.
+  An optional executor can dispatch completion to the application.
 - Connections and statements are move-only. Statements and transaction guards
   retain internal connection state. Explicit close fails while dependents remain.
 - Transaction guards are move-constructible. Commit is explicit and destruction

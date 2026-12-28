@@ -239,6 +239,8 @@ public:
 };
 
 [[nodiscard]] session_status inspect_session(const connection&) noexcept;
+/// Local counts used to distinguish worker-owned prepared statements from leaked resources.
+[[nodiscard]] std::pair<long, std::size_t> session_resources(const connection&) noexcept;
 using refql::pool_reusable;
 [[nodiscard]] result<void> pool_reset(connection&);
 [[nodiscard]] result<void> pool_validate(connection&);

@@ -24,7 +24,7 @@ foreach(standard IN LISTS hint_standards)
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
 
-foreach(probe IN ITEMS policy connection_factory connection_pool)
+foreach(probe IN ITEMS policy connection_factory connection_pool async_pool async_operation async_delivery)
     add_executable(${probe} ${probe}.cpp)
     refql_use_cxx20(${probe})
     target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
@@ -34,7 +34,10 @@ endforeach()
 
 find_package(Threads REQUIRED)
 target_link_libraries(connection_pool PRIVATE Threads::Threads)
-set_tests_properties(connection_pool PROPERTIES TIMEOUT 30)
+target_link_libraries(async_pool PRIVATE Threads::Threads)
+target_link_libraries(async_operation PRIVATE Threads::Threads)
+target_link_libraries(async_delivery PRIVATE Threads::Threads)
+set_tests_properties(connection_pool async_pool async_operation async_delivery PROPERTIES TIMEOUT 30)
 
 add_test(NAME policy.invalid COMMAND ${CMAKE_COMMAND}
     -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include

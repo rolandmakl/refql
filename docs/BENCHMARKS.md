@@ -131,6 +131,66 @@ The workload creates, populates, commits and drops public tables named
 Docker helper. The runner and report scripts assume Linux, Ninja, GNU
 time and Python 3 as supplied in the tools image.
 
+## M20 asynchronous execution
+
+The single-query cases measure how long one caller waits for an answer.
+The batch cases measure throughput with 32 independent requests in flight.
+Use the [worker selection guide](ASYNC.md#when-to-use-workers) to relate
+these measurements to SQLite and PostgreSQL workloads.
+
+Run `./dev sqlite benchmark-async` or `./dev postgres benchmark-async`.
+The [C++20 benchmark](../benchmarks/async.cpp) uses the same native
+`SELECT 1` and integer decode as M19. The table shows median wall time
+in microseconds over seven randomly interleaved repetitions with a 0.1 s
+minimum in GCC 16.2 Release. SQLite used a temporary file and PostgreSQL
+17.12 ran on loopback. The harness writes `async.json`,
+`async_stream.json` and `environment.json` under
+`build/docker/<backend>-gcc-16.2/tools/benchmark-async/`.
+
+| Operation | SQLite (µs) | PostgreSQL (µs) |
+|---|---:|---:|
+| Direct, persistent connection | 0.803 | 44.80 |
+| Submit and wait for future | 36.40 | 78.62 |
+| Schedule and wait for operation | 36.61 | 76.23 |
+| Schedule, run inline callback and wait for delivery | 35.24 | 79.33 |
+| Execute an already prepared statement on its worker | 33.08 | 69.26 |
+| Await in a coroutine and wait for task | 38.92 | 77.35 |
+| Open one worker, query and join | 152.98 | 1,994.36 |
+| Enqueue, cancel and collect a waiting job | 0.346 | 0.358 |
+| 32 independent operations, one worker, whole batch | 248.26 | 2,157.90 |
+| 32 independent operations, four workers, whole batch | 263.38 | 738.02 |
+
+The cancellation case holds the worker behind a latch so no SQL runs.
+The batch cases submit all jobs before collecting results. Four PostgreSQL
+sessions delivered 43,359 queries/s versus 14,829 with one. SQLite delivered
+121,498 versus 128,896 queries/s. The prepared case includes dispatch and
+decoding and excludes initial preparation. Its wall-time coefficients of
+variation were 8.7% for SQLite and 14.9% for PostgreSQL. Small differences
+in these medians should be interpreted cautiously.
+Direct execution had the lowest single-query latency on both drivers.
+
+### Bounded delivery
+
+The [mapped benchmark](../benchmarks/async_stream.cpp) reads 1,024
+one-integer records and verifies their sum. Each measurement covers the
+whole scan. The direct and worker-local loops sum synchronously. The
+remaining cases transfer every owning row to a caller waiting on
+`next().get()`. The prepared case reuses a worker-local SELECT.
+
+| Scan | SQLite (µs) | PostgreSQL (µs) |
+|---|---:|---:|
+| Direct | 82.02 | 261.44 |
+| Entire scan in one job | 126.49 | 291.03 |
+| One buffered row | 14,945.28 | 15,867.76 |
+| 32 buffered rows (default) | 702.19 | 857.51 |
+| Prepared, 32 buffered rows | 662.28 | 940.21 |
+
+Compared with one slot, the default buffer reduced median wall time
+by 95.3% on SQLite and 94.6% on PostgreSQL. Computing the sum on the
+worker and returning one value was faster still. The delivery queue is useful
+when another thread needs the rows incrementally. Timing will depend
+on the consumer's workload, row size, driver buffering and network.
+
 ## M19 synchronous pools
 
 Run `./dev sqlite benchmark-pool` or `./dev postgres benchmark-pool`.

@@ -4,6 +4,11 @@ Include `<refql/connection_pool.hpp>` and the driver header. The pool uses
 C++20 synchronization. Link the platform's standard threading support
 (`Threads::Threads` in CMake). It creates no workers or background timers.
 
+Use a synchronous pool when the calling threads can wait for database I/O
+and you want to reuse connections. If a UI thread needs to stay responsive
+or you want to overlap independent requests, see
+[when to use async workers](ASYNC.md#when-to-use-workers).
+
 ```cpp
 #include <refql/connection_pool.hpp>
 #include <refql/postgres.hpp>

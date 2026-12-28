@@ -1,3 +1,5 @@
+#include <refql/async/mapping.hpp>
+#include <refql/async/mapping.hpp>
 #include <refql/connection_pool.hpp>
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
@@ -35,13 +37,18 @@ bool check(auto& db)
 
 bool check_mapped_pool(auto factory)
 {
-    auto pool = refql::make_pool(std::move(factory));
+    auto pool = refql::make_pool(factory);
     if (!pool)
         return false;
-    auto checked = refql::with_connection(*pool, [](auto& db) -> refql::result<bool> {
-        return check(db);
-    });
-    return checked.value_or(false) && pool->stats().idle == 1;
+    auto run = [](auto& db) -> refql::result<bool> { return check(db); };
+    if (!refql::with_connection(*pool, run).value_or(false) || pool->stats().idle != 1)
+        return false;
+    auto workers = refql::async::make_pool(std::move(factory));
+    if (!workers || !workers->submit(run).get().value_or(false))
+        return false;
+    auto rows = refql::async::execute(*workers, refql::select<installed_item>(),
+                                     {.deadline = refql::async::clock::now()}).get();
+    return !rows && refql::async::error_of(rows.error()) == refql::async::errc::deadline_exceeded;
 }
 
 int main()

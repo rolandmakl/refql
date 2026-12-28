@@ -13,6 +13,12 @@ CMake discovery from versions actually tested.
 | [Connection factories and session inspection](CONNECTION_FACTORIES.md) | Reopen file-backed databases | Reopen sessions created by an explicit factory |
 | [Synchronous connection pools](CONNECTION_POOLS.md) | Owner-thread acquisition, foreign key and timeout reset | Shared acquisition, optional DISCARD ALL and validation |
 | [Scoped transactions, statistics and shutdown](CONNECTION_POOLS.md#scoped-work) | Yes | Yes |
+| [C++20 async pool, futures and coroutines](ASYNC.md) | One connection per worker | One session per worker |
+| [Async stop tokens and deadlines](ASYNC.md#cancellation-and-deadlines) | Optional progress handler | Optional cancellable execution |
+| [Async CRUD, typed and dynamic queries](ASYNC.md#mapped-work-and-transactions) | C++26 | C++26 |
+| [Completion callbacks and custom executors](ASYNC.md#completion-callbacks) | C++20 | C++20 |
+| [Worker-owned prepared plans](ASYNC.md#prepared-operations) | Yes | Yes |
+| [Bounded async streams](ASYNC.md#bounded-streams) | Owning rows | Owning rows, optional driver chunks |
 | C++26 mapping | `refql::sqlite_mapping` | `refql::postgres_mapping` |
 | Prepared CRUD | All five operations, reset and clear on reuse | All five operations, named prepared statements |
 | Direct commands | `execute` for no result columns, `prepare` and `step` for rows | `execute` returns a buffered result, named `prepare` supports reuse |
@@ -91,7 +97,7 @@ base classes. Reading requires an owning, default-constructible record
 with assignable persisted members and suitable codecs. CRUD uses one primary
 key with one or more columns. Only scalar `std::int64_t` keys support automatic generation. A
 keyless record can still describe a SELECT. Applications manage migrations,
-session-specific cleanup and retries. All database operations are synchronous.
+session-specific cleanup and retries. The optional async pool runs blocking driver calls on worker threads.
 
 See [schema generation](SCHEMA.md), [validation](VALIDATION.md),
 [maintenance](MAINTENANCE.md) and [PostgreSQL specifics](POSTGRES.md).

@@ -1,6 +1,7 @@
 #include "check.hpp"
 
 #include <thread>
+#include <refql/async.hpp>
 
 using namespace refql::postgres;
 using namespace std::chrono_literals;
@@ -69,6 +70,17 @@ int main()
     auto error = execute_cancellable(db, "SELECT 1/0", source.get_token());
     CHECK(!error && error.error().sqlstate == "22012");
     CHECK(db.execute("SELECT 1"));
+    auto workers = require(refql::async::make_pool(connection_factory{std::getenv("REFQL_TEST_POSTGRES")}));
+    auto identify = [](connection& session) { return session.backend_pid(); };
+    auto worker_pid = require(workers.schedule(identify).get());
+    auto sleep = workers.schedule([](connection& session, std::stop_token stop) {
+        return execute_cancellable(session, "SELECT pg_sleep(10)", stop);
+    });
+    wait_for_sleep(worker_pid);
+    CHECK(sleep.cancel());
+    auto cancelled = sleep.get();
+    CHECK(!cancelled && is_query_canceled(cancelled.error()));
+    CHECK(require(refql::async::with_transaction(workers, transaction_options{}, identify).get()) == worker_pid);
     require(db.close());
     CHECK(!cancellation_handle(db));
 }

@@ -42,6 +42,14 @@ result<connection> connection::reopen() const
     return factory().and_then([](const connection_factory& factory) { return factory.open(); });
 }
 
+std::pair<long, std::size_t> session_resources(const connection& db) noexcept
+{
+    const auto& state = detail::session::state(db);
+    if (!state || !state->db)
+        return {-1, 0};
+    return {state.use_count(), state->prepared};
+}
+
 session_status inspect_session(const connection& db) noexcept
 {
     const auto& state = detail::session::state(db);

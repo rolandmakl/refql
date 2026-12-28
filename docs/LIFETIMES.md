@@ -10,6 +10,7 @@ blocking I/O.
 | Owner or view | Lifetime contract |
 |---|---|
 | [Connection lease](CONNECTION_POOLS.md) | Move-only. A lease can outlive its pool. Escaped owning resources retire the session and retain capacity through native teardown. |
+| [Async pool](ASYNC.md) | Move-only. A worker owns its connection. Submit owned inputs and return owned data. Accepted work survives dropping the future. |
 | Connection | Move-only. Dependent resources retain connection state. Close reports active dependents. |
 | Transaction guard | Move-constructible. Commit or roll back explicitly. Destruction attempts rollback. |
 | [Savepoint](RELATIONS.md#savepoints) | Move-constructible. An unfinished mark rolls back on destruction. Ending the transaction invalidates its marks. |

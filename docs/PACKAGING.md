@@ -65,8 +65,8 @@ Only requested backends trigger dependency discovery. Linking a driver
 alone leaves reflection disabled. Mapping targets propagate `-freflection`
 and C++26. See the [standalone test project](../tests/package/consumer/).
 
-The [pool header](CONNECTION_POOLS.md) is included in driver and mapped
-packages. For a pool consumer add `find_package(Threads REQUIRED)` and
+The [synchronous pool](CONNECTION_POOLS.md) and [async pool](ASYNC.md)
+headers are included in driver and mapped packages. For a pool consumer add `find_package(Threads REQUIRED)` and
 link `Threads::Threads` alongside the chosen refql target. There is no
 additional refql binary for pooling.
 

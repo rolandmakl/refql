@@ -96,6 +96,20 @@ result<connection> connection::reopen() const
     return factory().and_then([](const connection_factory& factory) { return factory.open(); });
 }
 
+std::pair<long, std::size_t> session_resources(const connection& db) noexcept
+{
+    const auto& state = detail::session::state(db);
+    if (!state || !state->db)
+        return {-1, 0};
+    std::size_t statements = 0;
+    for (auto* stmt = sqlite3_next_stmt(state->db, nullptr); stmt; stmt = sqlite3_next_stmt(state->db, stmt)) {
+        if (sqlite3_stmt_busy(stmt))
+            return {-1, 0};
+        ++statements;
+    }
+    return {state.use_count(), statements};
+}
+
 session_status inspect_session(const connection& db) noexcept
 {
     const auto& state = detail::session::state(db);

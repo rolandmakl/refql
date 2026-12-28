@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M19 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M19 and M20a–M20k are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -429,8 +429,27 @@ records the ownership and credential choices.
 | M19k | Complete. [Synchronized statistics and shutdown](docs/CONNECTION_POOLS.md#statistics-and-shutdown) wake blocked callers and preserve outstanding leases. |
 | M19l | Complete. [Concurrency tests](tests/cpp/connection_pool.cpp), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools), [relocated package checks](tests/package/consumer/) and documentation. |
 
-M20 can reuse factories to open worker-owned connections. Async execution
-remains separate from synchronous connection ownership.
+## M20 — Optional asynchronous execution
+
+The [C++20 worker pool](docs/ASYNC.md) owns independent blocking sessions.
+Existing synchronous callers keep their connections and execution model.
+See [D098](docs/DECISIONS.md#d098--worker-owned-asynchronous-execution) and [D099](docs/DECISIONS.md#d099--async-operations-and-cooperative-stop).
+
+| Increment | Scope |
+|---|---|
+| M20a | Complete. Fixed `std::jthread` workers, bounded FIFO queue, stop-aware waits and [concurrent submission tests](tests/cpp/async_pool.cpp). |
+| M20b | Complete. Open one session per worker using M19 factories, propagate startup failures and confine cleanup to the worker. [SQLite](tests/sqlite/async.cpp) and [PostgreSQL](tests/postgres/async.cpp) integration tests. |
+| M20c | Complete. [Future-based submission](include/refql/async.hpp), move-only callables and results, diagnostics, exception propagation and [installed consumer checks](tests/package/consumer/). |
+| M20d | Complete. Callable scheduling, move-only [operations](include/refql/async/operation.hpp), [mapped CRUD, bulk and typed/dynamic queries](include/refql/async/mapping.hpp), and single-session transaction jobs. |
+| M20e | Complete. Stop tokens, deadlines, waiting or rejecting on saturation, drain and cancellation policies. Tested with native SQLite and PostgreSQL interruption. |
+| M20f | Complete. C++20 coroutine tasks, awaitable operations, [concurrency and lifetime tests](tests/cpp/async_operation.cpp), [mapped integration](tests/query/async_mapping.cpp) and [benchmarks](docs/BENCHMARKS.md#m20-asynchronous-execution). |
+| M20g | Complete. [Transaction jobs](docs/ASYNC.md#mapped-work-and-transactions) and worker affinity for reusable statements. Ordinary submissions remain independent. |
+| M20h | Complete. [Completion callbacks and custom executors](docs/ASYNC.md#completion-callbacks) with single delivery and exception propagation. |
+| M20i | Complete in M20f. [C++20 tasks and awaitable operations](docs/ASYNC.md#coroutines) also support callback completion and stream reads. |
+| M20j | Complete. [Prepared operations](docs/ASYNC.md#prepared-operations), typed and dynamic mapped queries, and [bounded streaming](docs/ASYNC.md#bounded-streams) with cooperative shutdown. |
+| M20k | Complete. [Delivery, affinity and lifetime tests](tests/cpp/async_delivery.cpp), [native scheduling](benchmarks/async.cpp) and [mapped streaming benchmarks](benchmarks/async_stream.cpp) for both drivers. |
+
+See [D100](docs/DECISIONS.md#d100--completion-affinity-and-bounded-delivery) for lifetime and shutdown decisions.
 
 ## C13 — Optional storage
 
@@ -804,6 +823,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
 | M18 — Composite keys and relationships | Complete ([guide](docs/COMPOSITE_KEYS.md)) |
 | M19 — Connection factories and synchronous pooling | Complete ([factories](docs/CONNECTION_FACTORIES.md), [pools](docs/CONNECTION_POOLS.md), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools)). |
+| M20 — Optional asynchronous execution | M20a–M20k complete ([guide](docs/ASYNC.md), [measurements](docs/BENCHMARKS.md#m20-asynchronous-execution)). |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |

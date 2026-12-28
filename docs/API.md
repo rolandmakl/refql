@@ -3,7 +3,10 @@
 Choose the driver and mapping targets in the [feature matrix](FEATURES.md).
 Include the backend header and the common headers below. The concrete
 connection selects the implementation by [argument-dependent lookup](BACKENDS.md).
-All I/O is explicit and synchronous. The native APIs live in
+I/O is synchronous by default. The optional [async pool](ASYNC.md)
+runs callbacks on worker-owned connections. Use `<refql/async.hpp>` for C++20
+operations, futures and coroutines, and `<refql/async/mapping.hpp>` for
+C++26 CRUD and query helpers. The native APIs live in
 [`refql::sqlite`](SQLITE_NATIVE.md) and [`refql::postgres`](POSTGRES_NATIVE.md).
 
 ## Records and tables

@@ -1763,3 +1763,66 @@ release a slot and reacquire that mutex.
 [Statistics](CONNECTION_POOLS.md#statistics-and-shutdown) are snapshots
 taken under the same mutex. They report capacity and wait activity without
 issuing queries or adding an external metrics dependency.
+
+## D098 — Worker-owned asynchronous execution
+
+M20a–M20c make [background execution](ASYNC.md) opt-in. The same factory
+can open an ordinary application connection and independent sessions for
+a fixed number of C++20 workers. Creating and destroying each connection
+on its worker preserves SQLite thread confinement and exclusive access
+to PostgreSQL sessions. Ordinary driver calls acquire no queue or worker
+dependency.
+
+A bounded FIFO holds type-erased jobs with typed promises. A full queue
+returns a ready diagnostic. Move-only callbacks can own inputs and each
+future receives a result or an exception. Dropping the future does not
+cancel accepted database work. The queue mutex covers admission and
+removal only. Workers perform driver calls and destroy callbacks outside
+that mutex.
+
+Check local reuse eligibility before publishing a result. Discard a dirty
+session and open its replacement on the next job. Surface the original
+failure and never repeat the callback. Stop-aware waits let destruction
+drain accepted jobs without trying to interrupt blocking driver I/O.
+
+## D099 — Async operations and cooperative stop
+
+Preserve `submit` for future consumers. Add `schedule` for a single-consumer
+[operation](ASYNC.md) with cancellation, future extraction and C++20
+awaiting. Completion and registration share a mutex so a finishing job
+cannot miss a suspended coroutine. Resume outside locks, inline on the
+publishing thread. This avoids a waiting thread per future and means a
+blocking continuation can stall its worker or the deadline monitor.
+
+A waiting job can be removed safely. Once a callback starts, a deadline or
+cancellation requests stop through a token. Reporting cancellation after a
+successful write could invite an unsafe retry. Preserve the actual outcome
+and let explicit native cancellation hooks report driver errors. One
+optional deadline monitor serves the bounded queue and active jobs.
+Transaction jobs check for stop before committing and otherwise use the
+same guard as synchronous scoped work.
+
+Keep reflection in a separate C++26 header. Mapped jobs own their input
+values and invoke ordinary CRUD and query functions on the concrete
+connection. This keeps both native drivers and the executor usable in
+C++20 and avoids a second dispatch layer.
+
+## D100 — Completion, affinity and bounded delivery
+
+M20g–M20k reuse the operation readiness signal for callback dispatch.
+A caller can post the completion to an event loop without allocating a
+waiting thread. The executor receives a copyable function with a shared
+one-shot guard. Delivery failures reach a separate awaitable operation.
+
+A prepared handle routes work to one worker through the existing bounded
+queue. Other workers can skip jobs bound to a different session. Each
+worker retains native plans locally and checks its outstanding resources
+against the registered counts. Other users of `pool_reusable` keep the
+strict idle requirement. A dirty session loses all its plans. Releasing
+the last ticket wakes the worker for cleanup even when no work is pending.
+
+Keep a streaming cursor inside one job. Transferring owning rows through
+a bounded queue avoids sharing a connection or a borrowed row with the
+consumer. This occupies a worker until exhaustion or cancellation. Closing
+the pool wakes blocked producers even in drain mode to avoid a join
+depending on a reader that may have stopped. See the [async guide](ASYNC.md).

@@ -42,6 +42,7 @@ Run from the checkout on Linux or WSL.
 | Test the C++20 driver alone | — | `./dev sqlite test-driver` | `./dev postgres test-driver` |
 | Run examples | — | `./dev sqlite examples release` | `./dev postgres examples release` |
 | Benchmark | — | `./dev sqlite benchmark` | `./dev postgres benchmark` |
+| Benchmark [asynchronous execution](docs/ASYNC.md) | — | `./dev sqlite benchmark-async` | `./dev postgres benchmark-async` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
 Each backend includes the common code. Omit the backend to work without
@@ -65,6 +66,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 ## Documentation
 
 - [Connection factories](docs/CONNECTION_FACTORIES.md) and [synchronous connection pools](docs/CONNECTION_POOLS.md)
+- [Asynchronous execution, callbacks, coroutines, prepared operations and bounded streams](docs/ASYNC.md)
 - [Native SQLite configuration, backups, incremental BLOBs, callbacks and extensions](docs/SQLITE_NATIVE.md)
 - [Native PostgreSQL types, schemas, routines, COPY, large objects and pipelines](docs/POSTGRES_NATIVE.md)
 - [Composite primary keys, unique constraints and relationships](docs/COMPOSITE_KEYS.md)
