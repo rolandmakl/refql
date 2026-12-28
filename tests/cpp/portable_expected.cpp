@@ -24,6 +24,15 @@ using pointer = std::unique_ptr<int>;
 using handle = expected<pointer, pointer>;
 
 static_assert(std::same_as<refql::result<void>, expected<void, refql::error>>);
+static_assert(std::same_as<refql::result<int>, expected<int, refql::error>>);
+static_assert(sizeof(refql::result<int>) < sizeof(refql::error));
+static_assert(sizeof(refql::result<void>) >= sizeof(refql::error));
+static_assert(std::is_nothrow_move_constructible_v<refql::result<int>>);
+static_assert(std::is_nothrow_move_assignable_v<refql::result<int>>);
+static_assert(!std::is_nothrow_constructible_v<refql::result<int>, unexpected<refql::error>>);
+static_assert(std::is_nothrow_constructible_v<refql::result<void>, unexpected<refql::error>>);
+static_assert(std::same_as<decltype(std::declval<refql::result<int>&>().error()), refql::error&>);
+static_assert(std::same_as<decltype(std::declval<const refql::result<int>&&>().error()), const refql::error&&>);
 static_assert(!std::is_copy_constructible_v<handle> && !std::is_copy_assignable_v<handle>);
 static_assert(std::is_nothrow_move_constructible_v<handle> && std::is_nothrow_move_assignable_v<handle>);
 static_assert(std::is_trivially_destructible_v<expected<int, int>>);
@@ -224,6 +233,68 @@ void access()
     CHECK(!copy && copy.error().sqlstate == "test" && std::any_cast<int>(copy.error().details) == 42);
 }
 
+void diagnostics()
+{
+    using refql::error;
+    using refql::result;
+    result<int> failed(unexpect, error{1, 2, "message", "operation", "test", 42});
+    const auto* original = &failed.error();
+    auto copy = failed;
+    CHECK(&copy.error() != original);
+    copy.error().message = "changed";
+    std::any_cast<int&>(copy.error().details) = 7;
+    CHECK(original->message == "message" && std::any_cast<int>(original->details) == 42);
+    result<int> assigned = 3;
+    assigned = failed;
+    assigned = copy;
+    CHECK(assigned.error().message == "changed" && &assigned.error() != &copy.error());
+    assigned = std::move(failed);
+    CHECK(&assigned.error() == original && !failed);
+    CHECK(std::as_const(failed).error().message.empty());
+    failed.error().message = "reused";
+    CHECK(original->message == "message");
+    failed.emplace(5);
+    swap(assigned, failed);
+    CHECK(*assigned == 5 && &failed.error() == original);
+    auto moved = std::move(failed);
+    result<long> converted = std::move(moved);
+    CHECK(&converted.error() == original);
+    auto next = std::move(converted).and_then([](long) -> result<int> { return 7; });
+    auto last = std::move(next).transform([](int) { return 2.0; });
+    CHECK(&last.error() == original);
+    try {
+        (void)last.value();
+        CHECK(false);
+    } catch (const refql::bad_expected_access<error>& ex) {
+        CHECK(ex.error().sqlstate == "test");
+    }
+    auto status = last.transform([](double) {});
+    CHECK(!status && status.error().extended_code == 2);
+    auto again = std::move(status).transform([] { return 1; });
+    CHECK(!again && again.error_or(error{}).operation == "operation");
+    auto enriched = again.transform_error([](error e) { e.message += "!"; return e; });
+    CHECK(enriched.error().message == "message!" && again.error().message == "message");
+    auto recovered = std::move(enriched).or_else([](error&& e) -> result<int> { return e.code; });
+    CHECK(*recovered == 1);
+}
+
+void diagnostic_rollback()
+{
+    using refql::result;
+    result<tracked> value(std::in_place, 5);
+    result<tracked> failure(unexpect, refql::error{1, 2, "failed", "test", {}, tracked{3}});
+    auto* diagnostic = &failure.error();
+    must_throw([&] { swap(value, failure); });
+    must_throw([&] { failure = value; });
+    must_throw([&] { value = failure; });
+    CHECK(value->n == 5 && &failure.error() == diagnostic);
+    result<tracked> other(unexpect, refql::error{4, 5, "old", "test"});
+    must_throw([&] { other = failure; });
+    CHECK(other.error().message == "old" && std::any_cast<tracked&>(diagnostic->details).n == 3);
+    swap(other, failure);
+    CHECK(&other.error() == diagnostic && failure.error().message == "old");
+}
+
 void ownership()
 {
     handle a = std::make_unique<int>(21);
@@ -245,6 +316,9 @@ void ownership()
 int main()
 {
     access();
+    diagnostics();
+    diagnostic_rollback();
+    CHECK(tracked::live == 0);
     ownership();
     exceptions<expected, unexpect>();
 #if __cplusplus > 202002L

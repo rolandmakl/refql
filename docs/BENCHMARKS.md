@@ -152,6 +152,69 @@ This comparison checks for broad regressions. Small changes in either
 direction need repeated measurements before attributing them to the
 language mode.
 
+## C14c diagnostic storage
+
+Compared the M17 binaries at `edd0537` with C14c on Linux x86-64.
+Both used GCC 16.2 Release, C++20 drivers, C++26 reflected queries,
+SQLite 3.46.1 and PostgreSQL 17.12 over loopback. The benchmark process
+and server ran on separate fixed logical CPUs.
+
+| Result type | Inline bytes | C14c bytes |
+|---|---:|---:|
+| `result<int>` | 128 | 16 |
+| `result<std::string>` | 128 | 40 |
+| `result<std::vector<std::byte>>` | 128 | 32 |
+| `result<void>` | 128 | 128 |
+
+These sizes exclude dynamic allocations. The SQLite and PostgreSQL
+benchmark executables shrank by 1.6% and 1.1% respectively.
+
+### End-to-end timing
+
+Each standard workload ran three times per binary. For each matching case
+compute the percentage change in median wall time from the inline build.
+The table reports the median of those changes. Negative means faster.
+The full suite includes the direct C controls.
+
+| Storage | Cases | All cases | Driver calls | Direct C controls |
+|---|---:|---:|---:|---:|
+| SQLite memory | 326 | -4.7% | +1.3% | -2.1% |
+| SQLite file | 326 | -0.6% | +2.9% | -1.7% |
+| PostgreSQL | 357 | +0.2% | -0.3% | +1.2% |
+
+A separate check alternated execution order for ten pairs per backend.
+It covered one-shot scans of 1,000 and 100,000 rows, wide reads, prepared
+hits and inserts, and full streaming. Across 13 refql cases the median
+of the per-case median paired changes was +3.9% for in-memory SQLite
+and −1.6% for PostgreSQL. The three direct C controls moved −2.9% and
++0.1% respectively. The 100,000-row SQLite driver scan varied from
+−25% to +84% across pairs. The repeatable benefit is smaller result
+objects. The timings do not establish a general speedup.
+
+### Successful and failed reads
+
+A C++20 probe called `read_value<int>` on one already fetched row with
+two columns, integer 1 and a typed NULL. The probe checked each outcome,
+counted scalar C++ allocations and timed process CPU outside database I/O.
+The table gives median nanoseconds per call across 12 alternating pairs.
+Success and 0.1% failure runs used one million calls. All-failure runs
+used 150,000 calls.
+
+| Backend | Failures | Inline | C14c |
+|---|---:|---:|---:|
+| SQLite | 0% | 27.32 | 25.44 |
+| SQLite | 0.1% | 26.63 | 26.14 |
+| SQLite | 100% | 36.36 | 44.88 |
+| PostgreSQL | 0% | 10.87 | 12.03 |
+| PostgreSQL | 0.1% | 10.27 | 11.68 |
+| PostgreSQL | 100% | 33.80 | 43.37 |
+
+Successful integer reads allocated nothing in either build. A rejected
+NULL increased from one to two allocations on SQLite and from zero to
+two on PostgreSQL. The PostgreSQL codec constructs a second failure from
+the extracted diagnostic. Moving a complete failed result instead
+transfers its existing owner. See [diagnostic storage](ERRORS.md#diagnostic-storage).
+
 ## Baseline observations
 
 Measured on 19 December 2026 with GCC 16.2.0, libstdc++, CMake, Ninja,

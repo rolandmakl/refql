@@ -61,6 +61,11 @@ struct empty {};
 struct invoke_value {};
 struct invoke_error {};
 
+// Specializations may change the storage of a non-void expected without
+// changing the public error type or the representation of unexpected<E>.
+template<class E>
+struct error_storage { using type = E; };
+
 // Keep trivial payloads trivially destructible. The nontrivial storage
 // owns the lifetime of the active member, including during unwinding.
 template<class V, class E, bool = std::is_trivially_destructible_v<V> && std::is_trivially_destructible_v<E>>
@@ -210,7 +215,9 @@ class expected
                   && !std::same_as<std::remove_cv_t<V>, std::in_place_t>
                   && !std::same_as<std::remove_cv_t<V>, unexpect_t>);
 
-    using storage = expected_detail::storage<V, E>;
+    using stored_error = std::conditional_t<is_void, E, typename expected_detail::error_storage<E>::type>;
+    static constexpr bool indirect = !std::same_as<stored_error, E>;
+    using storage = expected_detail::storage<V, stored_error>;
     storage data_;
 
     static constexpr bool can_switch = std::is_nothrow_move_constructible_v<V> || std::is_nothrow_move_constructible_v<E>;
@@ -227,10 +234,19 @@ class expected
     }
 
     template<class Other>
+    static constexpr stored_error construct_error(Other&& other)
+    {
+        if constexpr (indirect && std::same_as<stored_error, typename std::remove_cvref_t<Other>::stored_error>)
+            return std::forward<Other>(other).data_.item.error;
+        else
+            return stored_error(std::forward<Other>(other).error());
+    }
+
+    template<class Other>
     static constexpr storage construct_from(Other&& other)
     {
         if (!other.has_value())
-            return {{.error = E(std::forward<Other>(other).error())}, false};
+            return {{.error = construct_error(std::forward<Other>(other))}, false};
         if constexpr (is_void)
             return {{.value = V()}, true};
         else
@@ -252,7 +268,9 @@ class expected
     template<class G>
     constexpr expected& assign_error(G&& e)
     {
-        if (data_.has) {
+        if constexpr (indirect && !std::same_as<std::remove_cvref_t<G>, stored_error>) {
+            return assign_error(stored_error(std::forward<G>(e)));
+        } else if (data_.has) {
             expected_detail::replace(data_.item.error, data_.item.value, std::forward<G>(e));
             data_.has = false;
         } else {
@@ -265,7 +283,7 @@ class expected
     template<class F>
     constexpr expected(expected_detail::invoke_value, F&& f) : data_{{.value = f()}, true} {}
     template<class F>
-    constexpr expected(expected_detail::invoke_error, F&& f) : data_{{.error = f()}, false} {}
+    constexpr expected(expected_detail::invoke_error, F&& f) : data_{{.error = stored_error(f())}, false} {}
 
 public:
     using value_type = T;
@@ -279,7 +297,7 @@ public:
     constexpr expected(const expected&)
         requires (std::is_trivially_copy_constructible_v<V> && std::is_trivially_copy_constructible_v<E>) = default;
     constexpr expected(const expected& other)
-        noexcept(std::is_nothrow_copy_constructible_v<V> && std::is_nothrow_copy_constructible_v<E>)
+        noexcept(std::is_nothrow_copy_constructible_v<V> && std::is_nothrow_copy_constructible_v<stored_error>)
         requires (std::is_copy_constructible_v<V> && std::is_copy_constructible_v<E>
                   && !(std::is_trivially_copy_constructible_v<V> && std::is_trivially_copy_constructible_v<E>))
         : data_(construct_from(other)) {}
@@ -317,10 +335,12 @@ public:
 
     template<class G> requires std::is_constructible_v<E, const G&>
     constexpr explicit(!std::is_convertible_v<const G&, E>) expected(const unexpected<G>& e)
-        noexcept(std::is_nothrow_constructible_v<E, const G&>) : data_{{.error = E(e.error())}, false} {}
+        noexcept(std::is_nothrow_constructible_v<stored_error, const G&>)
+        : data_{{.error = stored_error(e.error())}, false} {}
     template<class G> requires std::is_constructible_v<E, G>
     constexpr explicit(!std::is_convertible_v<G, E>) expected(unexpected<G>&& e)
-        noexcept(std::is_nothrow_constructible_v<E, G>) : data_{{.error = E(std::move(e).error())}, false} {}
+        noexcept(std::is_nothrow_constructible_v<stored_error, G>)
+        : data_{{.error = stored_error(std::move(e).error())}, false} {}
 
     template<class... Args> requires (std::is_constructible_v<V, Args...> && (!is_void || sizeof...(Args) == 0))
     constexpr explicit expected(std::in_place_t, Args&&... args)
@@ -333,12 +353,13 @@ public:
 
     template<class... Args> requires std::is_constructible_v<E, Args...>
     constexpr explicit expected(unexpect_t, Args&&... args)
-        noexcept(std::is_nothrow_constructible_v<E, Args...>) : data_{{.error = E(std::forward<Args>(args)...)}, false} {}
+        noexcept(std::is_nothrow_constructible_v<stored_error, Args...>)
+        : data_{{.error = stored_error(std::forward<Args>(args)...)}, false} {}
 
     template<class U, class... Args> requires std::is_constructible_v<E, std::initializer_list<U>&, Args...>
     constexpr explicit expected(unexpect_t, std::initializer_list<U> list, Args&&... args)
-        noexcept(std::is_nothrow_constructible_v<E, std::initializer_list<U>&, Args...>)
-        : data_{{.error = E(list, std::forward<Args>(args)...)}, false} {}
+        noexcept(std::is_nothrow_constructible_v<stored_error, std::initializer_list<U>&, Args...>)
+        : data_{{.error = stored_error(list, std::forward<Args>(args)...)}, false} {}
 
     constexpr expected& operator=(const expected& other)
         requires (can_switch && std::is_copy_constructible_v<V> && std::is_copy_assignable_v<V>
@@ -419,8 +440,8 @@ public:
 
         auto& success = data_.has ? data_ : other.data_;
         auto& failure = data_.has ? other.data_ : data_;
-        if constexpr (std::is_nothrow_move_constructible_v<E>) {
-            expected_detail::rollback<E> restore(failure.item.error);
+        if constexpr (std::is_nothrow_move_constructible_v<stored_error>) {
+            expected_detail::rollback<stored_error> restore(failure.item.error);
             std::construct_at(std::addressof(failure.item.value), std::move(success.item.value));
             std::destroy_at(std::addressof(success.item.value));
             std::construct_at(std::addressof(success.item.error), std::move(restore.saved));
@@ -453,33 +474,45 @@ public:
     constexpr const V&& operator*() const&& noexcept requires (!is_void) { return std::move(data_.item.value); }
     constexpr void operator*() const& noexcept requires is_void {}
 
-    constexpr E& error() & noexcept { return data_.item.error; }
-    constexpr const E& error() const& noexcept { return data_.item.error; }
-    constexpr E&& error() && noexcept { return std::move(data_.item.error); }
-    constexpr const E&& error() const&& noexcept { return std::move(data_.item.error); }
+    constexpr E& error() & noexcept(!indirect)
+    {
+        if constexpr (indirect)
+            return data_.item.error.get();
+        else
+            return data_.item.error;
+    }
+    constexpr const E& error() const& noexcept
+    {
+        if constexpr (indirect)
+            return data_.item.error.get();
+        else
+            return data_.item.error;
+    }
+    constexpr E&& error() && noexcept(!indirect) { return std::move(error()); }
+    constexpr const E&& error() const&& noexcept { return std::move(error()); }
 
     constexpr std::add_lvalue_reference_t<T> value() &
     {
         if (!data_.has)
-            throw bad_expected_access<E>(data_.item.error);
+            throw bad_expected_access<E>(error());
         return **this;
     }
     constexpr std::add_lvalue_reference_t<const T> value() const&
     {
         if (!data_.has)
-            throw bad_expected_access<E>(data_.item.error);
+            throw bad_expected_access<E>(error());
         return **this;
     }
     constexpr std::add_rvalue_reference_t<T> value() &&
     {
         if (!data_.has)
-            throw bad_expected_access<E>(std::move(data_.item.error));
+            throw bad_expected_access<E>(std::move(*this).error());
         return *std::move(*this);
     }
     constexpr std::add_rvalue_reference_t<const T> value() const&&
     {
         if (!data_.has)
-            throw bad_expected_access<E>(std::move(data_.item.error));
+            throw bad_expected_access<E>(std::move(*this).error());
         return *std::move(*this);
     }
 
@@ -500,13 +533,13 @@ public:
     constexpr E error_or(G&& fallback) const&
     {
         static_assert(std::is_copy_constructible_v<E> && std::is_convertible_v<G, E>);
-        return data_.has ? static_cast<E>(std::forward<G>(fallback)) : data_.item.error;
+        return data_.has ? static_cast<E>(std::forward<G>(fallback)) : error();
     }
     template<class G = E>
     constexpr E error_or(G&& fallback) &&
     {
         static_assert(std::is_move_constructible_v<E> && std::is_convertible_v<G, E>);
-        return data_.has ? static_cast<E>(std::forward<G>(fallback)) : std::move(data_.item.error);
+        return data_.has ? static_cast<E>(std::forward<G>(fallback)) : std::move(*this).error();
     }
 
 private:
@@ -519,6 +552,19 @@ private:
             return std::invoke(std::forward<F>(f), *std::forward<Self>(self));
     }
 
+    template<class R, class Self>
+    static constexpr R propagate(Self&& self)
+    {
+        // Transferring the stored diagnostic avoids allocating again when
+        // a moved failure skips a callback and changes the value type.
+        if constexpr (indirect && !R::is_void)
+            return R(expected_detail::invoke_error{}, [&] {
+                return construct_error(std::forward<Self>(self));
+            });
+        else
+            return R(unexpect, std::forward<Self>(self).error());
+    }
+
     template<class Self, class F>
     static constexpr auto and_then_impl(Self&& self, F&& f)
     {
@@ -526,7 +572,7 @@ private:
         static_assert(expected_detail::is_expected<R> && std::same_as<typename R::error_type, E>);
         if (self.data_.has)
             return invoke(std::forward<Self>(self), std::forward<F>(f));
-        return R(unexpect, std::forward<Self>(self).error());
+        return propagate<R>(std::forward<Self>(self));
     }
 
     template<class Self, class F>
@@ -551,7 +597,7 @@ private:
         using U = std::remove_cv_t<decltype(apply())>;
         using R = expected<U, E>;
         if (!self.data_.has)
-            return R(unexpect, std::forward<Self>(self).error());
+            return propagate<R>(std::forward<Self>(self));
         if constexpr (std::is_void_v<U>) {
             apply();
             return R();
@@ -666,7 +712,7 @@ public:
         if (a.data_.has != b.has_value())
             return false;
         if (!a.data_.has)
-            return a.data_.item.error == b.error();
+            return a.error() == b.error();
         if constexpr (is_void)
             return true;
         else
@@ -683,7 +729,7 @@ public:
     template<class G>
     friend constexpr bool operator==(const expected& a, const unexpected<G>& e)
     {
-        return !a.data_.has && a.data_.item.error == e.error();
+        return !a.data_.has && a.error() == e.error();
     }
 };
 

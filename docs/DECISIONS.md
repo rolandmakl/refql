@@ -1647,3 +1647,19 @@ building, testing and packaging on compilers without reflection.
 `REFQL_INSTALL_MAPPING` remains a separate packaging choice for a full
 build. The public headers, ADL requests and [result contract](ERRORS.md)
 are shared across these configurations.
+
+## D092 — Compact diagnostics for non-void results
+
+C14c retains the D090 alias in every language mode. The former inline
+diagnostic occupied 120 bytes on the pinned platform, making a checked
+integer 128 bytes. Store the failure in a unique owner and keep the
+successful value inline. Copy the diagnostic when copying a failure
+because callers and codecs can enrich its message or details independently.
+Moving a failed result transfers ownership without allocating.
+
+Keep the inline layout for `result<void>` and other error types.
+The [storage contract](ERRORS.md#diagnostic-storage) documents allocation
+failure and moved-from access. All participants must be rebuilt because
+the type name stays the same across the layout change. The
+[contract tests](../tests/cpp/portable_expected.cpp) cover ownership,
+callback propagation and rollback if copying a diagnostic throws.

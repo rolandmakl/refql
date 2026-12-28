@@ -43,6 +43,9 @@ The reflection and metadata layers stay independent of `sqlite3.h` and `libpq-fe
 implementation across driver, callback and reflection boundaries.
 `refql::result<T>` fixes the error type to `refql::error`. Its underlying
 type is independent of the language mode of the caller or library.
+For non-void results the union holds either the value or a unique
+owner of a [diagnostic](docs/ERRORS.md#diagnostic-storage). The void
+specialization keeps its inline diagnostic.
 
 ## 3. Public abstraction levels
 

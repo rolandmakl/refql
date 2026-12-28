@@ -29,7 +29,7 @@ the same definition, including when a callback returns an error.
   Return `refql::unexpected(err)` to propagate an error. Use
   `refql::unexpected(std::move(err))` to transfer ownership.
 - Use `std::in_place` or `refql::unexpect` to construct the selected
-  alternative directly. The payload lives inside the result object.
+  alternative directly.
 - Dereference and arrow access require success. Call `error()` only on
   failure. Checked `value()` throws `refql::bad_expected_access<E>` with
   the diagnostic. `value_or` and `error_or` return a value or fallback.
@@ -44,6 +44,30 @@ and consumers together. The underlying result type changed. Code returning
 explicit type checks and exception handlers too. The standard and refql
 types are distinct even when their sizes match. See the [contract
 tests](../tests/cpp/portable_expected.cpp).
+
+## Diagnostic storage
+
+**Rebuild the drivers, mapping libraries and consumers together after C14c.**
+The layout of non-void results changed. The alias and the reference types
+returned by `error()` are unchanged.
+
+For `result<T>` with non-void `T`, the value lives inside the result.
+Success allocates no diagnostic. Failure owns a `refql::error` through a
+`std::unique_ptr`. Copying a failure copies the diagnostic, including the
+value in `details` according to its own copy semantics. Moving the result
+transfers the allocation. A skipped `and_then` or `transform` on an rvalue
+also transfers it when both results are non-void. Extracting the diagnostic
+and constructing a new failure via `unexpected` allocates a new owner.
+
+A moved-from failure remains a failure with an empty diagnostic. Const
+access reads an empty diagnostic. Mutable access to that source creates
+an independent diagnostic on demand. Construction of a failure, copying
+it and mutable `error()` access on a moved-from failure can therefore
+throw `std::bad_alloc`. Avoid retaining diagnostic references across
+moves, reassignment or destruction.
+
+`result<void>`, `unexpected<error>` and `expected<T, E>` with other error
+types retain their inline storage.
 
 ## Diagnostics
 

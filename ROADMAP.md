@@ -386,6 +386,52 @@ build retains C++26 reflection, the mapped APIs and ADL dispatch. See
 | M17h | Complete. [Mixed-standard callbacks and results](tests/cpp/mixed.cpp), C++20 consumers and mapped integration tests |
 | M17i | Complete. [Runtime comparison](docs/BENCHMARKS.md#m17-driver-comparison) against the C++23 baseline |
 
+## M18 — Composite keys and relationships
+
+Planned for SQLite and PostgreSQL. Start with a membership table where
+`(team_id, user_id)` must be unique, even when each column repeats. Then
+use that pair as the primary key and reference it from another table.
+Keep existing single-column keys, generated IDs and caller-owned transactions.
+
+| Step | Proposed scope |
+|---|---|
+| M18a | Ordered column groups in reflected metadata and C++20 requests. Composite UNIQUE creation, inspection and validation on both backends. |
+| M18b | Typed and dynamic upsert targets for a complete declared unique group. Test partial targets, NULLs, skipped rows and RETURNING. |
+| M18c | Supplied composite primary keys, schema checks and typed key values. Preserve scalar `key_type_t<T>` for single-column keys. |
+| M18d | Single-row and prepared CRUD. Bind every key component in declared order and exclude the entire key from update assignments. |
+| M18e | Bulk CRUD, ordered lookups with duplicates and misses, parameter limits and deterministic keyset pagination. |
+| M18f | Multi-condition ON clauses, composite foreign keys, referential actions and relationship joins with typed and runtime field selection. |
+
+Use the existing ADL boundary throughout. Test each increment against
+hand-written SQL and keep single-key regression coverage. A unique pair
+must never imply that either column alone is unique.
+
+## C13 — Optional storage
+
+Investigate inline and heap-backed storage for large values. Start with
+ordered bulk lookups, where each missing row still consumes a result
+slot. Compare dense and sparse hits, fixed-size records and records
+owning strings or BLOBs. Measure memory, allocations, iteration and move
+costs. Check copy semantics, exception safety and nested optional states
+for nullable streamed rows before proposing a public type.
+
+## C14 — Results and exceptions
+
+Compare plain returns with exceptions, the original inline
+[result contract](docs/ERRORS.md) and a result with smaller error storage.
+Measure actual binding, decoding, CRUD and streaming on both backends,
+including successful calls, rare failures and repeated failures. Compare
+latency, allocation counts, binary size and propagation through callbacks.
+Keep misses, SQL NULL and exhaustion distinct from errors. Verify diagnostic
+ownership, C callback boundaries, transaction cleanup and late close errors.
+Any change to the public error model needs a separate compatibility decision.
+
+| Step | Status |
+|---|---|
+| C14a | Original inline result baseline recorded for both drivers |
+| C14b | Plain returns and exceptions remain an investigation |
+| C14c | Complete. [Unique ownership and deep copies](docs/ERRORS.md#diagnostic-storage) for non-void failures, unchanged inline `result<void>`, [measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
+
 ## O1–O7 — Runtime optimization pass
 
 | Increment | Delivered behavior |
@@ -732,6 +778,9 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M15 — Native SQLite expansion | Complete ([guide](docs/SQLITE_NATIVE.md), [tests](tests/sqlite/)) |
 | M16 — Native PostgreSQL expansion | Complete ([guide](docs/POSTGRES_NATIVE.md), [tests](tests/postgres/)) |
 | M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
+| M18 — Composite keys and relationships | Planned |
+| C13 — Optional storage | Investigation |
+| C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |
