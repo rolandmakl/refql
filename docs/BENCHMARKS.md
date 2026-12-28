@@ -131,6 +131,46 @@ The workload creates, populates, commits and drops public tables named
 Docker helper. The runner and report scripts assume Linux, Ninja, GNU
 time and Python 3 as supplied in the tools image.
 
+## M19 synchronous pools
+
+Run `./dev sqlite benchmark-pool` or `./dev postgres benchmark-pool`.
+The [C++20 workload](../benchmarks/pool.cpp) measures the same native
+`SELECT 1` and integer decode on a persistent connection, a fresh factory
+connection or a scoped lease. Only the fresh case includes opening and
+closing the database in each iteration. The transaction cases also begin
+and commit around the query. The lease-only case acquires and returns an
+idle connection without issuing SQL.
+
+Median wall time per operation in microseconds, GCC 16.2 Release, nine
+randomly interleaved repetitions with a 0.25 s minimum. SQLite uses
+a temporary file. PostgreSQL 17.12 uses a disposable loopback server.
+Each single-caller pool starts with one session and has a limit of one.
+
+| Operation | SQLite (µs) | PostgreSQL (µs) |
+|---|---:|---:|
+| Acquire and return a lease | 0.082 | 0.039 |
+| Open, query and close | 16.83 | 1,607.85 |
+| Query on a persistent connection | 0.777 | 47.51 |
+| Query with `with_connection` | 0.874 | 46.27 |
+| Scoped query with validation probe | 4.52 | 95.21 |
+| Scoped query with backend reset and probe | 4.69 | 176.67 |
+| Transaction on a persistent connection | 1.473 | 123.18 |
+| Query with `with_transaction` | 1.570 | 128.79 |
+
+Opening and closing for each query took about 19 times as long on
+SQLite and 35 times as long on PostgreSQL as the default scoped query. For an already open SQLite connection, the scoped query added
+about 97 ns. PostgreSQL variation exceeded the difference between the
+persistent and pooled query medians. Their coefficients of variation
+were 16% and 29%, respectively. The run cannot establish a speedup
+over a persistent PostgreSQL connection.
+
+The PostgreSQL contention case used four caller threads sharing two
+sessions. Google Benchmark reported 155.85 µs per operation for this
+case, including waits. The harness writes `pool.json` and `environment.json`
+under `build/docker/<backend>-gcc-16.2/tools/benchmark-pool/`. See
+[pool policies](CONNECTION_POOLS.md#checkout-policies) for the extra
+work performed by the reset and validation cases.
+
 ## M18 composite lookups
 
 The [workload](../benchmarks/common/changes.hpp) looks up 256 two-integer

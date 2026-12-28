@@ -43,8 +43,13 @@ struct arguments
     int count() const { return static_cast<int>(types.size()); }
 };
 
+struct opening_config;
+
 struct connection_state
 {
+    // Declared first so capacity is released after native teardown.
+    std::shared_ptr<void> pool_slot;
+    std::shared_ptr<const opening_config> config;
     sql::savepoints marks;
     bool transaction_active() const noexcept;
     bool savepoint_busy() const noexcept { return busy; }

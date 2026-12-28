@@ -205,6 +205,8 @@ result<void> load_extension(connection& db, std::string_view path)
         return detail::native_error(*raw, rc, "load_extension");
     char* message = nullptr;
     rc = sqlite3_load_extension(*raw, file.c_str(), nullptr, &message);
+    if (rc == SQLITE_OK)
+        detail::session::state(db)->persistent_callbacks = true;
     int restored = sqlite3_db_config(*raw, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, prior, nullptr);
     std::unique_ptr<char, decltype(&sqlite3_free)> cleanup(message, sqlite3_free);
     if (restored != SQLITE_OK)
@@ -234,6 +236,8 @@ result<void> register_module(connection& db, std::string_view name, const sqlite
     auto owner = new module_owner{module, std::move(context)};
     int rc = sqlite3_create_module_v2(*raw, key.c_str(), &owner->methods, owner,
         [](void* data) { delete static_cast<module_owner*>(data); });
+    if (rc == SQLITE_OK)
+        detail::session::state(db)->persistent_callbacks = true;
     return detail::check(*raw, rc, "register_module");
 #else
     (void)db;

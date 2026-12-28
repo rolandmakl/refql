@@ -1,6 +1,14 @@
 find_package(benchmark 1.9 CONFIG REQUIRED)
 
+find_package(Threads REQUIRED)
+
 function(refql_benchmarks backend)
+    add_executable(bench_${backend}_pool EXCLUDE_FROM_ALL pool.cpp)
+    refql_use_cxx20(bench_${backend}_pool)
+    target_compile_definitions(bench_${backend}_pool PRIVATE DB_${backend})
+    target_compile_options(bench_${backend}_pool PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(bench_${backend}_pool PRIVATE refql::${backend} benchmark::benchmark Threads::Threads)
+
     foreach(workload IN ITEMS analytics analytics_compare)
         set(target bench_${backend}_${workload})
         add_executable(${target} EXCLUDE_FROM_ALL ${workload}.cpp)

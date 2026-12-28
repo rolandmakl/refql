@@ -1,5 +1,6 @@
 add_library(refql_postgres
         driver.cpp
+        connection_factory.cpp
         types.cpp
         objects.cpp
         locks.cpp

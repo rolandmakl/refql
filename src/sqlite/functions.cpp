@@ -168,6 +168,8 @@ result<void> create_function(connection& db, std::string_view name, scalar_funct
     std::string key(name);
     int rc = sqlite3_create_function_v2(*raw, key.c_str(), options.arity, flags(options),
         new scalar_function(std::move(fn)), scalar, nullptr, nullptr, destroy<scalar_function>);
+    if (rc == SQLITE_OK)
+        detail::session::state(db)->persistent_callbacks = true;
     return detail::check(*raw, rc, "create_function");
 }
 
@@ -183,6 +185,8 @@ result<void> detail::register_aggregate(connection& db, std::string_view name, c
     int rc = sqlite3_create_window_function(*raw, key.c_str(), options.arity, flags(options),
         new callbacks(std::move(fn)), update<false>, output<true>, window ? output<false> : nullptr,
         window ? update<true> : nullptr, destroy<callbacks>);
+    if (rc == SQLITE_OK)
+        detail::session::state(db)->persistent_callbacks = true;
     return check(*raw, rc, "create_aggregate");
 }
 
@@ -197,8 +201,10 @@ result<void> detail::register_collation(connection& db, std::string_view name, c
     // Unlike create_function_v2, failed collation registration retains ownership here.
     int rc = sqlite3_create_collation_v2(*raw, std::string(name).c_str(), SQLITE_UTF8, owner.get(),
                                          compare, destroy<comparator>);
-    if (rc == SQLITE_OK)
+    if (rc == SQLITE_OK) {
         owner.release();
+        session::state(db)->persistent_callbacks = true;
+    }
     return check(*raw, rc, "create_collation");
 }
 

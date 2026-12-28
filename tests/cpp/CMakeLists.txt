@@ -24,11 +24,17 @@ foreach(standard IN LISTS hint_standards)
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
 
-add_executable(policy policy.cpp)
-refql_use_cxx20(policy)
-target_include_directories(policy PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_compile_options(policy PRIVATE -Wall -Wextra -Wpedantic)
-add_test(NAME policy COMMAND policy)
+foreach(probe IN ITEMS policy connection_factory connection_pool)
+    add_executable(${probe} ${probe}.cpp)
+    refql_use_cxx20(${probe})
+    target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(${probe} PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME ${probe} COMMAND ${probe})
+endforeach()
+
+find_package(Threads REQUIRED)
+target_link_libraries(connection_pool PRIVATE Threads::Threads)
+set_tests_properties(connection_pool PROPERTIES TIMEOUT 30)
 
 add_test(NAME policy.invalid COMMAND ${CMAKE_COMMAND}
     -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include

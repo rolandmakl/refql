@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <limits>
 #include <refql/sqlite/connection.hpp>
 
@@ -6,18 +7,34 @@
 
 namespace refql::sqlite {
 
+struct detail::opening_config
+{
+    std::string path;
+    open_options options;
+    bool strict;
+};
+
+connection_factory::connection_factory(std::string_view path)
+    : config_(std::make_shared<detail::opening_config>(std::string(path), open_options{}, false)) {}
+
+connection_factory::connection_factory(std::string_view path, open_options options)
+    : config_(std::make_shared<detail::opening_config>(std::string(path), options, true)) {}
+
 result<connection> connection::open(std::string_view path)
 {
-    return open(path, {}, false);
+    return connection_factory(path).open();
 }
 
 result<connection> connection::open(std::string_view path, open_options options)
 {
-    return open(path, options, true);
+    return connection_factory(path, options).open();
 }
 
-result<connection> connection::open(std::string_view path, open_options options, bool strict)
+result<connection> connection_factory::open() const
 {
+    if (!config_)
+        return detail::failure(SQLITE_MISUSE, "open", "empty connection factory");
+    const auto& [path, options, strict] = *config_;
     if (path.find('\0') != path.npos)
         return detail::failure(SQLITE_MISUSE, "open", "embedded NUL in database path");
 
@@ -32,7 +49,7 @@ result<connection> connection::open(std::string_view path, open_options options,
     const auto timeout = options.busy_timeout.count();
     if (timeout < 0 || !std::in_range<int>(timeout))
         return detail::failure(SQLITE_RANGE, "open", "timeout outside SQLite range");
-    int rc = sqlite3_open_v2(std::string(path).c_str(), &state->db, flags, nullptr);
+    int rc = sqlite3_open_v2(path.c_str(), &state->db, flags, nullptr);
     if (rc != SQLITE_OK)
         return detail::native_error(state->db, rc, "open");
 
@@ -41,6 +58,7 @@ result<connection> connection::open(std::string_view path, open_options options,
         return detail::native_error(state->db, rc, "extended_result_codes");
     if (strict && options.access != access_mode::read_only && sqlite3_db_readonly(state->db, "main") != 0)
         return detail::failure(SQLITE_READONLY, "open", "writable database required");
+    state->initial_busy_timeout = static_cast<int>(timeout);
     if (timeout) {
         rc = sqlite3_busy_timeout(state->db, static_cast<int>(timeout));
         if (rc != SQLITE_OK)
@@ -56,7 +74,46 @@ result<connection> connection::open(std::string_view path, open_options options,
     if (auto checked = detail::register_aggregate_check(state->db); !checked)
         return refql::unexpected(std::move(checked.error()));
 
+    // An in-memory image can later acquire a synthetic filename via deserialize.
+    if (const auto* filename = sqlite3_db_filename(state->db, "main"); filename && *filename)
+        state->config = config_;
     return connection(std::move(state));
+}
+
+result<connection_factory> connection::factory() const
+{
+    auto db = detail::session::get(*this, "factory");
+    if (!db)
+        return refql::unexpected(std::move(db.error()));
+    const auto* filename = sqlite3_db_filename(*db, "main");
+    if (!state_->config || !filename || !*filename)
+        return detail::failure(SQLITE_MISUSE, "factory", "a file-backed main database is required");
+    return connection_factory(state_->config);
+}
+
+result<connection> connection::reopen() const
+{
+    return factory().and_then([](const connection_factory& factory) { return factory.open(); });
+}
+
+session_status inspect_session(const connection& db) noexcept
+{
+    const auto& state = detail::session::state(db);
+    if (!state || !state->db)
+        return session_status::closed;
+    if (state->backup_target || state->rowid_busy)
+        return session_status::busy;
+    if (state->marks.pending)
+        return session_status::pending_cleanup;
+    if (state->has_guard || !state->marks.stack.empty() || !sqlite3_get_autocommit(state->db))
+        return session_status::in_transaction;
+    if (state->persistent_callbacks || std::ranges::any_of(state->hooks, [](bool active) { return active; }))
+        return session_status::callback_registered;
+    if (state.use_count() > 1 || sqlite3_next_stmt(state->db, nullptr))
+        return session_status::outstanding_resource;
+    if (sqlite3_txn_state(state->db, nullptr) != SQLITE_TXN_NONE)
+        return session_status::in_transaction;
+    return session_status::idle;
 }
 
 sqlite3* connection::handle() const noexcept
@@ -103,6 +160,43 @@ result<statement> connection::prepare(std::string_view sql)
 result<void> connection::execute(std::string_view sql)
 {
     return prepare(sql).and_then([](statement&& stmt) { return stmt.execute(); });
+}
+
+bool attach_pool_slot(connection& db, const std::shared_ptr<void>& slot) noexcept
+{
+    if (!db.state_ || db.state_->pool_slot)
+        return false;
+    db.state_->pool_slot = slot;
+    return true;
+}
+
+result<void> pool_reset(connection& db)
+{
+    if (!pool_reusable(db))
+        return detail::failure(SQLITE_BUSY, "pool_reset", "session is not idle");
+    auto* handle = db.handle();
+    int enabled = 0;
+    int rc = sqlite3_db_config(handle, SQLITE_DBCONFIG_ENABLE_FKEY, 1, &enabled);
+    if (rc != SQLITE_OK)
+        return detail::native_error(handle, rc, "pool_reset");
+    if (!enabled)
+        return detail::failure(SQLITE_ERROR, "pool_reset", "SQLite foreign keys unavailable");
+    return detail::check(handle, sqlite3_busy_timeout(handle, detail::session::state(db)->initial_busy_timeout),
+                         "pool_reset");
+}
+
+result<void> pool_validate(connection& db)
+{
+    if (!pool_reusable(db))
+        return detail::failure(SQLITE_BUSY, "pool_validate", "session is not idle");
+    // Read the main schema, including the empty-database case.
+    auto stmt = db.prepare("SELECT 1 FROM main.sqlite_schema LIMIT 1");
+    if (!stmt)
+        return refql::unexpected(std::move(stmt.error()));
+    auto row = stmt->step();
+    if (!row)
+        return refql::unexpected(std::move(row.error()));
+    return {};
 }
 
 } // namespace refql::sqlite

@@ -156,6 +156,18 @@ M1 implements [D017](docs/DECISIONS.md#d017--native-sqlite-resource-ownership-an
 in the compiled C++20 target `refql::sqlite`. The [SQLite API](docs/SQLITE.md)
 specifies the detailed ownership, threading, error and invalidation contracts.
 
+- [C++20 connection factories](docs/CONNECTION_FACTORIES.md) own immutable
+  opening arguments. Each call opens an independent session. Local reuse
+  checks dispatch to the backend through ADL without issuing SQL.
+- [Synchronous pools](docs/CONNECTION_POOLS.md) reserve capacity before
+  opening a connection. A move-only lease owns a stable connection and
+  supplies its ordinary reference to mapped and native operations.
+  [D096](docs/DECISIONS.md#d096--pool-checkout-and-retirement) keeps
+  capacity attached to dependent resources. Optional ADL reset and validation
+  run on checkout. SQLite pools bind to their creating thread.
+  [Scoped helpers](docs/CONNECTION_POOLS.md#scoped-work) reuse driver
+  transaction guards. Shutdown rejects new leases while current borrowers
+  retain their connections.
 - Connections and statements are move-only. Statements and transaction guards
   retain internal connection state. Explicit close fails while dependents remain.
 - Transaction guards are move-constructible. Commit is explicit and destruction

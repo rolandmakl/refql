@@ -10,6 +10,9 @@ CMake discovery from versions actually tested.
 | Tested engine | 3.46.1 | 17.12 with libpq 17.12 |
 | CMake dependency | SQLite3 ≥ 3.37 | PostgreSQL client ≥ 17 |
 | C++20 driver | `refql::sqlite` | `refql::postgres` |
+| [Connection factories and session inspection](CONNECTION_FACTORIES.md) | Reopen file-backed databases | Reopen sessions created by an explicit factory |
+| [Synchronous connection pools](CONNECTION_POOLS.md) | Owner-thread acquisition, foreign key and timeout reset | Shared acquisition, optional DISCARD ALL and validation |
+| [Scoped transactions, statistics and shutdown](CONNECTION_POOLS.md#scoped-work) | Yes | Yes |
 | C++26 mapping | `refql::sqlite_mapping` | `refql::postgres_mapping` |
 | Prepared CRUD | All five operations, reset and clear on reuse | All five operations, named prepared statements |
 | Direct commands | `execute` for no result columns, `prepare` and `step` for rows | `execute` returns a buffered result, named `prepare` supports reuse |
@@ -88,7 +91,7 @@ base classes. Reading requires an owning, default-constructible record
 with assignable persisted members and suitable codecs. CRUD uses one primary
 key with one or more columns. Only scalar `std::int64_t` keys support automatic generation. A
 keyless record can still describe a SELECT. Applications manage migrations,
-connection pooling and retries. All database operations are synchronous.
+session-specific cleanup and retries. All database operations are synchronous.
 
 See [schema generation](SCHEMA.md), [validation](VALIDATION.md),
 [maintenance](MAINTENANCE.md) and [PostgreSQL specifics](POSTGRES.md).

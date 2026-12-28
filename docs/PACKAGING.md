@@ -65,6 +65,11 @@ Only requested backends trigger dependency discovery. Linking a driver
 alone leaves reflection disabled. Mapping targets propagate `-freflection`
 and C++26. See the [standalone test project](../tests/package/consumer/).
 
+The [pool header](CONNECTION_POOLS.md) is included in driver and mapped
+packages. For a pool consumer add `find_package(Threads REQUIRED)` and
+link `Threads::Threads` alongside the chosen refql target. There is no
+additional refql binary for pooling.
+
 ## Standalone C++20 builds
 
 To build and test the SQLite driver with a local C++20 toolchain and the
@@ -130,7 +135,7 @@ Run `./dev test`, `./dev sqlite test` or `./dev postgres test`. The `package.rel
 installs the current build under its test directory, moves it to a new path
 containing a space, then configures, builds and runs a separate CMake project.
 The test checks that the installed license matches the repository copy.
-The consumer checks repeated includes, component discovery, C++20 drivers
-and reflected queries. PostgreSQL execution uses the same disposable server
+The consumer checks repeated includes, component discovery, C++20 drivers,
+scoped pool transactions, shutdown and reflected queries through a lease. PostgreSQL execution uses the same disposable server
 as the backend tests when `REFQL_TEST_POSTGRES` is set. Otherwise the
 PostgreSQL consumer checks client linkage and schema generation offline.

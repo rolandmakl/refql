@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M17 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M19 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -407,6 +407,31 @@ See the [shared integration suite](tests/shared/composite.hpp),
 [invalid declarations](tests/schema/invalid.cpp) and
 [ordered lookup benchmarks](docs/BENCHMARKS.md#m18-composite-lookups).
 
+## M19 — Connection factories and synchronous pooling
+
+The [C++20 factory contract](docs/CONNECTION_FACTORIES.md) lets a caller
+open independent sessions while existing synchronous code keeps its own
+connection. [D094](docs/DECISIONS.md#d094--separate-opening-configuration-from-session-ownership)
+records the ownership and credential choices.
+
+| Increment | Scope |
+|---|---|
+| M19a | Complete. [Factory concept and type deduction](include/refql/connection_factory.hpp), owning SQLite and PostgreSQL factories, custom callables and concurrent opens. |
+| M19b | Complete. Extract an owning factory or open a fresh session. Require file-backed SQLite storage and explicit PostgreSQL configuration retention. |
+| M19c | Complete. ADL session inspection and local reuse checks. Cover [SQLite](tests/sqlite/factory.cpp) and [PostgreSQL](tests/postgres/factory.cpp) reservations, transactions, callbacks and outstanding resources. |
+| M19d | Complete. [Move-only leases](docs/CONNECTION_POOLS.md#lease-ownership) provide exclusive access and return idle sessions on destruction. |
+| M19e | Complete. [Bounded synchronous pools](include/refql/connection_pool.hpp) open initial sessions and reserve capacity before growing on demand. [SQLite](tests/sqlite/pool.cpp) and [PostgreSQL](tests/postgres/pool.cpp) integration tests. |
+| M19f | Complete. [Immediate, blocking, timed and cancellable acquisition](docs/CONNECTION_POOLS.md#waiting-for-capacity). [C++20 tests](tests/cpp/connection_pool.cpp) cover concurrent opens, failure recovery and waking waiters. |
+| M19g | Complete. [Checkout policies](docs/CONNECTION_POOLS.md#checkout-policies) for backend reset, validation probes, discard and one bounded replacement. Defaults retain local checks and on-demand opening. |
+| M19h | Complete. [Retired sessions](docs/CONNECTION_POOLS.md#retirement-and-capacity) count toward capacity until their last owning dependent releases the session. |
+| M19i | Complete. [Thread ownership](docs/CONNECTION_POOLS.md#threads) with [SQLite affinity checks](tests/sqlite/pool.cpp) and [concurrent PostgreSQL acquisition](tests/postgres/pool.cpp). |
+| M19j | Complete. [Scoped helpers](docs/CONNECTION_POOLS.md#scoped-work) preserve concrete connection types, results and transaction guards. [Shared tests](tests/shared/pool.hpp) include failed commits. |
+| M19k | Complete. [Synchronized statistics and shutdown](docs/CONNECTION_POOLS.md#statistics-and-shutdown) wake blocked callers and preserve outstanding leases. |
+| M19l | Complete. [Concurrency tests](tests/cpp/connection_pool.cpp), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools), [relocated package checks](tests/package/consumer/) and documentation. |
+
+M20 can reuse factories to open worker-owned connections. Async execution
+remains separate from synchronous connection ownership.
+
 ## C13 — Optional storage
 
 Deferred. Retain `std::optional` for nullable values, lookup results and
@@ -778,6 +803,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M16 — Native PostgreSQL expansion | Complete ([guide](docs/POSTGRES_NATIVE.md), [tests](tests/postgres/)) |
 | M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
 | M18 — Composite keys and relationships | Complete ([guide](docs/COMPOSITE_KEYS.md)) |
+| M19 — Connection factories and synchronous pooling | Complete ([factories](docs/CONNECTION_FACTORIES.md), [pools](docs/CONNECTION_POOLS.md), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools)). |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |

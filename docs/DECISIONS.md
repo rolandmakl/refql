@@ -1683,3 +1683,83 @@ A join introduces one source and may have several comparisons. Flatten
 conjunctions into ordered ON terms for both builders and include every
 term in prepared shape checks. Keeping them in ON preserves unmatched
 rows of outer joins. See the [contract](COMPOSITE_KEYS.md).
+
+## D094 — Separate opening configuration from session ownership
+
+M19a–M19c add [C++20 factories](CONNECTION_FACTORIES.md) for independent
+sessions. A factory shares only immutable opening arguments with its copies
+and connections. An application can continue using an existing connection
+synchronously while another caller opens its own session. No worker, queue
+or pool enters the ordinary execution path.
+
+SQLite can repeat a file-backed open. Reject extraction from temporary and
+memory databases because the new session could silently address different
+data. PostgreSQL conninfo and structured options can contain credentials.
+Only opening through an explicit factory opts into retaining them in refql.
+Reconstructing options from a live session would lose the distinction
+between supplied options, libpq defaults and later session changes.
+
+Use ADL for local session inspection. Each driver understands its own
+reservations, transaction state and outstanding resources. An idle result
+is a prerequisite for reuse. Resetting application state and checking remote
+liveness require separate policies because they may issue commands or fail.
+
+## D095 — Reserve pool capacity before opening a session
+
+M19d–M19f add a [synchronous C++20 pool](CONNECTION_POOLS.md) around
+the D094 factory contract. A move-only lease owns the concrete connection
+at a stable address. Its weak link to the pool allows an outstanding lease
+to finish after the pool owner is gone. Existing CRUD, queries and native
+operations receive the ordinary connection reference.
+
+Reserve one slot under the mutex before calling a factory. Opening,
+inspection and disposal happen outside the mutex so slow connections
+cannot prevent returns. Reserve idle storage during growth so returning
+a lease during stack unwinding requires no vector allocation. An open
+failure releases the reservation and wakes another waiter.
+
+Use stop-aware condition variable waits and steady deadlines. A factory
+may perform blocking driver I/O, so the cancellation boundary is the
+claim on a slot. Session state that local inspection cannot verify
+remains the borrower's responsibility. Discard such sessions explicitly.
+
+## D096 — Pool checkout and retirement
+
+M19g–M19i preserve the [existing pool defaults](CONNECTION_POOLS.md).
+Optional ADL reset and validation run on checkout outside the pool mutex.
+This lets the caller observe errors and keeps additional SQL out of lease
+destructors. Replacement is opt-in and limited to one new connection
+before the application sees a lease. SQLite restores the foreign key and
+busy timeout settings it controls. Full isolation requires discarding the
+session. PostgreSQL can discard session state and restore UTF-8.
+
+A capacity reservation shares ownership between the pool entry and the
+backend session state. The last owner releases it after native teardown.
+This bounds the number of sessions even when a statement or transaction
+outlives its lease. The reservation references the pool weakly, so escaped
+resources cannot keep the pool or its factory alive.
+
+A SQLite factory can open independent sessions on separate threads.
+Each SQLite pool binds to its creator to prevent an idle connection
+from migrating between threads. Foreign lease returns queue disposal on
+the owner. PostgreSQL pools allow concurrent checkout of distinct sessions
+and retain the existing exclusive-access rule for each connection.
+
+## D097 — Scoped pool work and shutdown
+
+M19j–M19l use synchronous callbacks returning `result<T>` so acquisition,
+begin and commit errors flow through the same interface as application
+errors. Pass the original connection by reference. Existing transaction
+guards roll back unfinished work before the lease returns, including during
+exception unwinding. Return the callback value only after commit succeeds.
+
+Serialize lease delivery and shutdown with the capacity mutex. A caller
+that has reserved a slot but is still opening or validating it cannot
+receive a new lease after shutdown. Wake blocked callers and let outstanding
+leases finish. This avoids blocking shutdown on a lease held by its own
+caller. Destroy idle sessions outside the lock because teardown can
+release a slot and reacquire that mutex.
+
+[Statistics](CONNECTION_POOLS.md#statistics-and-shutdown) are snapshots
+taken under the same mutex. They report capacity and wait activity without
+issuing queries or adding an external metrics dependency.

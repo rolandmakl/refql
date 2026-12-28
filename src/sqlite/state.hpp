@@ -17,8 +17,13 @@ namespace refql::sqlite::detail {
 
 enum class hook { progress, commit, rollback, update, trace, count };
 
+struct opening_config;
+
 struct connection_state
 {
+    // Declared first so capacity is released after native teardown.
+    std::shared_ptr<void> pool_slot;
+    std::shared_ptr<const opening_config> config;
     sql::savepoints marks;
     bool transaction_active() const noexcept;
     bool savepoint_busy() const noexcept { return rowid_busy; }
@@ -35,9 +40,11 @@ struct connection_state
     }
 
     sqlite3* db = nullptr;
+    int initial_busy_timeout = 0;
     bool has_guard = false;
     bool rowid_busy = false;
     bool backup_target = false;
+    bool persistent_callbacks = false;
     std::array<bool, static_cast<std::size_t>(hook::count)> hooks{};
 };
 

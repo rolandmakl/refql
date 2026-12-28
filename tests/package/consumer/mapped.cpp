@@ -1,3 +1,4 @@
+#include <refql/connection_pool.hpp>
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
 #ifdef USE_SQLITE
@@ -32,19 +33,28 @@ bool check(auto& db)
     return rows && rows->size() == 1 && rows->front().id == 42 && tx->rollback();
 }
 
+bool check_mapped_pool(auto factory)
+{
+    auto pool = refql::make_pool(std::move(factory));
+    if (!pool)
+        return false;
+    auto checked = refql::with_connection(*pool, [](auto& db) -> refql::result<bool> {
+        return check(db);
+    });
+    return checked.value_or(false) && pool->stats().idle == 1;
+}
+
 int main()
 {
 #ifdef USE_SQLITE
-    auto local = refql::sqlite::connection::open(":memory:");
-    if (!local || !check(*local))
+    if (!check_mapped_pool(refql::sqlite::connection_factory{":memory:"}))
         return 1;
 #endif
 #ifdef USE_POSTGRES
     if (refql::postgres::schema_sql<installed_item>().empty())
         return 2;
     if (auto info = std::getenv("REFQL_TEST_POSTGRES"); info && *info) {
-        auto server = refql::postgres::connection::open(info);
-        if (!server || !check(*server))
+        if (!check_mapped_pool(refql::postgres::connection_factory{info}))
             return 3;
     }
 #endif
