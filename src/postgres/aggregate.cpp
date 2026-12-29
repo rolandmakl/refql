@@ -59,12 +59,14 @@ void append_domain(sql::builder& out, aggregate_input input, auto field)
 
 } // namespace
 
-std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
+std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term,
+                                  std::string_view input, std::string_view filter)
 {
     using enum aggregate_kind;
     auto field = [&] { sql::append_column(out, sources, term.column); };
     bool real = term.input == aggregate_input::real32 || term.input == aggregate_input::real64;
     switch (term.aggregate) {
+    case count_rows: out.append("COUNT(*"); break;
     case count_distinct: out.append("COUNT(DISTINCT "); break;
     case count:   out.append("COUNT("); break;
     case minimum: out.append("MIN("); break;
@@ -73,22 +75,29 @@ std::string_view append_aggregate(sql::builder& out, std::span<const source_desc
     case sum:     out.append(real ? "SUM(" : "(SUM("); break;
     default: std::terminate();
     }
-    field();
+    if (!input.empty()) out.append(input);
+    else if (term.aggregate != count_rows) field();
     if (term.aggregate == sum && real)
         out.append("::double precision");
     out.append(")");
-    if (term.aggregate == count || term.aggregate == count_distinct)
-        return {};
+    if (!input.empty() || term.aggregate == count_rows || term.aggregate == count || term.aggregate == count_distinct) {
+        if (!filter.empty()) out.append(" FILTER (WHERE ").append(filter).append(")");
+    } else {
 
-    // A row-dependent invalid boolean cast signals 22P02 even when
-    // MIN/MAX would otherwise hide an invalid input.
-    out.append(" FILTER (WHERE CASE WHEN pg_typeof(");
-    field();
-    out.append(") = '").append(type_name(storage(term.input))).append("'::regtype");
-    append_domain(out, term.input, field);
-    out.append(" THEN TRUE ELSE ('refql invalid aggregate input of type ' || pg_typeof(");
-    field();
-    out.append(")::text)::boolean END)");
+        // A row-dependent invalid boolean cast signals 22P02 even when
+        // MIN/MAX would otherwise hide an invalid input.
+        out.append(" FILTER (WHERE ");
+        if (!filter.empty()) out.append("CASE WHEN ").append(filter).append(" THEN ");
+        out.append("CASE WHEN pg_typeof(");
+        field();
+        out.append(") = '").append(type_name(storage(term.input))).append("'::regtype");
+        append_domain(out, term.input, field);
+        out.append(" THEN TRUE ELSE ('refql invalid aggregate input of type ' || pg_typeof(");
+        field();
+        out.append(")::text)::boolean END");
+        if (!filter.empty()) out.append(" ELSE FALSE END");
+        out.append(")");
+    }
     // Finish the cast after any OVER clause.
     if (term.aggregate == average)
         return ")::double precision";

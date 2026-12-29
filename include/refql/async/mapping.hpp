@@ -200,6 +200,14 @@ template<class C, class Query>
     }, options);
 }
 
+template<class C, refql::detail::insert_statement Query>
+[[nodiscard]] auto prepare_insert(const pool<C>& workers, Query query, submission_options options = {})
+{
+    return async::prepare(workers, [query = std::move(query)](C& db) {
+        return refql::prepare_insert(db, query);
+    }, options);
+}
+
 template<class C, class Query>
     requires requires(C& db, const Query& query) { refql::prepare_update(db, query); }
 [[nodiscard]] auto prepare_update(const pool<C>& workers, Query query, submission_options options = {})

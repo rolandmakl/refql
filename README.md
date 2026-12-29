@@ -45,6 +45,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark [asynchronous execution](docs/ASYNC.md) | — | `./dev sqlite benchmark-async` | `./dev postgres benchmark-async` |
 | Benchmark [allocator-aware materialization](docs/PMR.md) | — | `./dev sqlite benchmark-pmr` | `./dev postgres benchmark-pmr` |
 | Benchmark [relationship loading](docs/BENCHMARKS.md#m23-relationship-loading) | — | `./dev sqlite benchmark-relationships` | `./dev postgres benchmark-relationships` |
+| Benchmark [computed expressions](docs/BENCHMARKS.md#m25-composable-expressions) | `./dev sqlite benchmark-expressions` | `./dev postgres benchmark-expressions` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
 Each backend includes the common code. Omit the backend to work without
@@ -75,6 +76,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Bulk lookups](docs/CRUD.md#bulk-lookups) and [typed and dynamic updates and erases](docs/MUTATIONS.md)
 - [CTEs, recursive queries and window functions](docs/ANALYTICS.md)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)
+- [Running computed queries](docs/RELATIONAL_QUERIES.md#running-computed-queries) and a [catalog search example](examples/expressions/main.cpp)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
 - [Filtering and counting related records](docs/RELATIONSHIP_PREDICATES.md) with direct and junction paths

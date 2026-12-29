@@ -61,9 +61,33 @@ The program prints `2 measured out of 3` and `Mean 4.5`. For a station
 with no rows, both counts are zero and `mean` is empty. For a station
 with three NULLs, the counts are three and zero, and `mean` is still empty.
 
+## Computed inputs and filters
+
+Pass a [scalar expression](RELATIONAL_QUERIES.md#scalar-expressions) to
+`count`, `count_distinct`, `min`, `max`, `sum` or `avg` on either builder.
+Attach `.filter(predicate)` to restrict the rows for one aggregate.
+For example, the following query returns the size of the full input,
+the number of positive measurements and their total after adjustment.
+
+```cpp
+auto positive = value > 0;
+auto adjusted = refql::sum(value + 1).filter(positive);
+auto q = refql::select<reading>()
+    .project(refql::count(), refql::count().filter(positive), adjusted);
+```
+
+Only true predicates contribute. False and NULL exclude the row from
+that aggregate. If nothing qualifies the filtered count is zero and
+the sum is empty. A query-level WHERE still affects every aggregate.
+Use `&&`, `||` and `!` to combine filter conditions. Filter inputs
+refer to rows before grouping and cannot contain aggregates.
+For runtime input names use a checked `resolve_as<T>` result.
+See [computed grouping](GROUPING.md#computed-keys-and-having) and
+[computed windows](ANALYTICS.md#computed-window-inputs).
+
 ## Result types
 
-Here `T` is the member type with any optional wrapper removed.
+Here `T` is the input type with any optional wrapper removed.
 
 | Expression | Input | Result |
 |---|---|---|
@@ -82,15 +106,16 @@ empty inputs. A sum of zero is a present value.
 
 ## Query rules
 
-- Select statically identified fields, including [qualified sources](SOURCES.md).
+- Use compatible scalar inputs or fields, including [qualified sources](SOURCES.md).
   The compiler checks the source, operation, input type and output mapping.
   Different aggregates on one field are allowed. Repeating an identical
-  expression or nesting aggregates fails at compile time. To mix a bare
+  plain aggregate or nesting aggregates fails at compile time.
+  Computed inputs and filters can differ at runtime. To mix a bare
   field and an aggregate, use [typed grouping](GROUPING.md) and include
   the field in the keys.
 - Use [dynamic filters](DYNAMIC.md) and variable-length lists as usual.
-  Runtime values remain bound in predicate order. Aggregate expressions
-  consume no parameter slots. The aggregate operand stays typed so the
+  A computed argument binds its values before the local filter.
+  Plain aggregates without a filter consume no slots. The aggregate operand stays typed so the
   result type is known before execution.
 - On a [left join](JOINS.md), `count()` includes the unmatched row.
   Count a required key from the right source to count matching children.

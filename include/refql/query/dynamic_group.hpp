@@ -21,7 +21,7 @@ class dynamic_group_projection : public projection_operands<Aggregates...>
 public:
     using entity_type = T;
     using row_type = std::conditional_t<sizeof...(Aggregates) == 0, key_row,
-        std::tuple<key_row, typename Aggregates::value_type...>>;
+        std::tuple<key_row, output_type<Scope, Aggregates>...>>;
 
     explicit dynamic_group_projection(std::span<const column_ref> grouping, Aggregates... terms)
         : projection_operands<Aggregates...>{{std::move(terms)...}}

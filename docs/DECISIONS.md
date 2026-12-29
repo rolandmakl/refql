@@ -1909,3 +1909,106 @@ counts. Values can change independently. SELECT binds projection operands,
 WHERE leaves, HAVING, ordering and paging in that order. A count comparison
 binds its filters before its threshold. An UPDATE binds assignments first.
 No extra connection, transaction or child execution is needed.
+
+## D104 — Composable numeric projections
+
+Keep the compact M13 representation for single field-led operations.
+Use a postfix program for [nested numeric projections](RELATIONAL_QUERIES.md#nested-arithmetic).
+A field or parameter pushes a value and each operator consumes its inputs.
+This keeps C++26 reflected types out of the C++20 drivers. Typed trees
+supply static node arrays, while runtime-selected fields use dispatch-local
+storage. Prepared reads snapshot runtime programs independently of values.
+Selecting the expected output type before decoding keeps the ordinary
+and PMR decoders identical to those used by typed projections.
+
+Apply domain checks at every intermediate step. SQLite can promote integer
+overflow to REAL or turn a zero divisor into NULL. Check the divisor
+and the value of each node with the existing direct-only function.
+PostgreSQL checks its native signed widths. For narrower domains and
+finite floating-point values, give each guarded result a local alias in
+a scalar subquery. The guard can then refer to that value several times
+without repeating a subtree in the generated SQL. This adds query levels
+and may affect the plan. The [renderer test](../tests/query/sql_builder.cpp)
+checks SQL size as depth grows. Database parser limits still apply.
+
+## D105 — Scalar expressions in SELECT queries
+
+Use the [same scalar functions](RELATIONAL_QUERIES.md#scalar-expressions)
+for reflected fields and fields checked by `resolve_as<T>`. The result
+type is known before execution. Infer nullability from the reachable
+value positions in CASE and the presence of a required fallback in
+COALESCE. Preserve NULL for explicit numeric casts. Restrict conversions
+to numeric types because the engines disagree on parsing arbitrary text.
+Truncate floating-point values toward zero for integer targets and check
+the range before accepting the result.
+
+Keep the postfix representation. Variadic nodes record arity and predicate
+leaves refer to the existing predicate descriptions in traversal order.
+This keeps relationship scopes and variable-length inputs available in
+CASE. Extend the existing storage for bound filters and sort expressions
+so a query can mix ordinary columns, scalar expressions and correlated
+counts without a new ADL entry point. The additional storage is needed
+only when the builder captures a computed clause or runtime shape.
+Prepared execution compares the full structure, including nested conditions,
+before rebinding. Reusing an expression in several clauses produces a
+separate SQL expression and parameter sequence at each occurrence.
+
+## D106 — Computed keys and aggregate inputs
+
+Bind a computed grouping key once and reuse its numbered parameters in
+SELECT, HAVING and ORDER BY. PostgreSQL can treat two parameter numbers
+as different expressions even when they receive equal values. Compare
+resolved programs, including nested conditions and operands, before
+substituting key references. This also keeps differently bound keys
+distinct on SQLite. Prepared queries snapshot the references and program
+structure so consistent changes to operand values remain possible.
+
+Keep computed aggregate arguments and FILTER predicates in the original
+row scope. A grouped expression sees only keys and aggregate results.
+For direct columns retain the backend input checks and collation. A
+conditional check prevents an excluded row from triggering a conversion
+error. Compute window arguments before applying the frame and finish
+PostgreSQL aggregate result casts after OVER. Both dynamic and typed
+windows expose the same ordered description through existing ADL calls.
+See the [cross-backend tests](../tests/query/reductions.cpp).
+
+## D107 — Expressions in writes and correlations
+
+Use the SELECT expression validator and renderer for computed assignments,
+RETURNING and correlated comparisons. Keep the compact field and single
+arithmetic assignment paths. Programs travel separately from operands,
+so the existing ADL operations and codecs still own execution and binding.
+A nested relationship count keeps its parent source index even after a
+dynamic filter moves into a joined query.
+
+Keep RETURNING local to the affected row on both engines. SQLite hides
+the target alias in this clause. Render unqualified target columns and
+reject correlated subqueries to prevent an inner column from capturing
+the reference. Compute related values in SET or read them in a SELECT.
+
+Number correlation parameters after both complete input queries. The SQL
+can reference those slots earlier, so adding a correlation leaves both
+branches' binding order intact. Prepared statements compare the programs
+and nested choices as well as result columns. Reuse the same check for
+the source of INSERT SELECT. A different resolved field or conflict action
+can change the SQL while leaving the C++ command type unchanged.
+See the [shared tests](../tests/query/expression_writes.cpp).
+
+## D108 — Running computed queries
+
+Keep expression evaluation in the backend across execution modes. An
+async job snapshots the query and uses the same synchronous operations
+on its worker. Add `async::prepare_insert(workers, command)` alongside
+the record overload so INSERT SELECT, upserts and computed RETURNING
+retain the synchronous shape checks and the worker's session affinity.
+
+The output layout determines the decoder. Fixed projections support
+borrowed callbacks even when inputs were chosen at runtime. Batches
+retain their runtime column layout and can use computed filters and
+ordering. Only owning rows cross the async stream boundary. The caller
+remains responsible for any supplied PMR resource.
+
+The [shared tests](../tests/query/expression_modes.cpp) compare a combined
+calculation and filtered window against a handwritten SQL view and
+known rows. The [C++20 test backend](../tests/query/range.cpp) checks
+program structure and binding order independently of SQL execution.

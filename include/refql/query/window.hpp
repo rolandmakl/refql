@@ -1,7 +1,7 @@
 #ifndef REFQL_WINDOW_H
 #define REFQL_WINDOW_H
 
-#include <refql/query/aggregate.hpp>
+#include <refql/query/reduction.hpp>
 #include <refql/query/dynamic_field.hpp>
 
 namespace refql {
@@ -51,6 +51,12 @@ struct frame
     }
 };
 
+struct window_storage
+{
+    std::vector<relationship_condition> expressions;
+    std::vector<sort_term> ordering;
+};
+
 template<class Keys, class Orders>
 struct window_spec;
 
@@ -58,44 +64,95 @@ template<class... Keys, class... Orders>
 struct window_spec<std::tuple<Keys...>, std::tuple<Orders...>> : window_specification
 {
     frame rows{};
+    std::tuple<Keys...> partition;
+    std::tuple<Orders...> ordering;
 
-    template<typed_field... F> requires (sizeof...(F) > 0)
-    [[nodiscard]] constexpr auto partition_by(F...) const
+    template<class... F> requires (sizeof...(F) > 0) && ((typed_field<F> || row_value<F>) && ...)
+    [[nodiscard]] constexpr auto partition_by(this auto self, F... fields)
     {
-        return window_spec<std::tuple<Keys..., F...>, std::tuple<Orders...>>{{}, rows};
+        return window_spec<std::tuple<Keys..., F...>, std::tuple<Orders...>>{{}, self.rows,
+            std::tuple_cat(std::move(self.partition), std::tuple{std::move(fields)...}), std::move(self.ordering)};
     }
 
     template<class... O> requires (sizeof...(O) > 0)
-    [[nodiscard]] constexpr auto order_by(O...) const
+    [[nodiscard]] constexpr auto order_by(this auto self, O... orders)
     {
-        return window_spec<std::tuple<Keys...>, std::tuple<Orders..., O...>>{{}, rows};
+        return window_spec<std::tuple<Keys...>, std::tuple<Orders..., O...>>{{}, self.rows,
+            std::move(self.partition), std::tuple_cat(std::move(self.ordering), std::tuple{std::move(orders)...})};
     }
 
-    [[nodiscard]] constexpr auto rows_between(boundary first, boundary last) const
+    [[nodiscard]] constexpr auto rows_between(this auto self, boundary first, boundary last)
     {
-        return window_spec{{}, {first, last}};
+        self.rows = {first, last};
+        return self;
+    }
+
+    template<class Scope>
+    static consteval auto terms()
+    {
+        std::size_t index = 0;
+        [[maybe_unused]] auto key = [&]<class K>() -> column_ref {
+            if constexpr (computed<K>) return {std::dynamic_extent, index++};
+            else return projected_column<Scope, K>();
+        };
+        return std::array<column_ref, sizeof...(Keys)>{key.template operator()<Keys>()...};
     }
 
     template<class Scope>
     static consteval bool accepts()
     {
-        if constexpr ((in_scope<Keys, Scope> && ...)
-                      && (requires { Orders::template term<Scope>(); } && ...)) {
-            constexpr std::array<column_ref, sizeof...(Keys)> keys{projected_column<Scope, Keys>()...};
+        if constexpr ((value_allowed<Scope, Keys>() && ...)) {
+            constexpr auto keys = terms<Scope>();
             for (auto key : keys)
-                if (!allowed_column<Scope>(key) || std::ranges::count(keys, key) != 1)
-                    return false;
-            return ((Orders::template term<Scope>().aggregate == aggregate_kind::none) && ...);
+                if (std::ranges::count(keys, key) != 1) return false;
+            [[maybe_unused]] auto valid = []<class O>() {
+                if constexpr (requires { O::template term<Scope>(); })
+                    return O::template term<Scope>().aggregate == aggregate_kind::none;
+                else if constexpr (expression_order<O, Scope>)
+                    return row_value<decltype(std::declval<O>().value)>;
+                else return false;
+            };
+            return (valid.template operator()<Orders>() && ...);
         }
         return false;
     }
 
-    template<class Scope>
-    window_description describe() const
+    void visit(auto& bind) const
     {
-        static constexpr std::array<column_ref, sizeof...(Keys)> keys{projected_column<Scope, Keys>()...};
-        static constexpr std::array<sort_term, sizeof...(Orders)> order{Orders::template term<Scope>()...};
-        return {keys, order, rows.first.edge, rows.last.edge};
+        std::apply([&](const auto&... k) { (visit_value(k, bind), ...); }, partition);
+        auto add = [&](const auto& o) {
+            if constexpr (requires { o.value; }) visit_value(o.value, bind);
+        };
+        std::apply([&](const auto&... o) { (add(o), ...); }, ordering);
+        rows.visit(bind);
+    }
+
+    template<class Scope>
+    window_description describe(window_storage& storage) const
+    {
+        static constexpr auto keys = terms<Scope>();
+        auto add = [&]<class K>(const K& key) {
+            if constexpr (computed<K>) storage.expressions.push_back(bind_scalar<Scope>(key).shape);
+        };
+        std::apply([&](const auto&... k) { (add(k), ...); }, partition);
+        [[maybe_unused]] auto make = [&]<class O>(const O& order) {
+            if constexpr (expression_order<O, Scope>) {
+                auto index = storage.expressions.size();
+                add(order.value);
+                return sort_term{{std::dynamic_extent, index}, order.direction};
+            } else return O::template term<Scope>();
+        };
+        // Computed directions are runtime values. Keep the terms alive
+        // alongside the window's other dispatch-local descriptions.
+        if constexpr ((expression_order<Orders, Scope> || ...)) {
+            auto& sorts = storage.ordering;
+            sorts.reserve(sizeof...(Orders));
+            std::apply([&](const auto&... o) { (sorts.push_back(make(o)), ...); }, ordering);
+            return {keys, sorts, rows.first.edge, rows.last.edge, storage.expressions};
+        } else {
+            static constexpr std::array<sort_term, sizeof...(Orders)> sorts{Orders::template term<Scope>()...};
+            return {keys, sorts, rows.first.edge, rows.last.edge, storage.expressions};
+        }
     }
 };
 
@@ -104,6 +161,7 @@ class runtime_window : public window_specification
 {
     std::vector<column_ref> keys_;
     std::vector<sort_term> order_;
+    relationship_bindings partitions_, sorts_;
 
     static column_ref key(Field f) { return f.column(); }
     template<typed_field F> requires in_scope<F, Scope>
@@ -124,17 +182,29 @@ class runtime_window : public window_specification
 public:
     frame rows{};
 
-    template<class... F> requires (sizeof...(F) > 0) && (requires(F f) { key(f); } && ...)
+    template<class... F> requires (sizeof...(F) > 0) && ((requires(F f) { key(f); } || (row_value<F> && value_allowed<Scope, F>())) && ...)
     decltype(auto) partition_by(this auto&& self, F... fields)
     {
-        (self.keys_.push_back(key(fields)), ...);
+        auto add = [&]<class K>(const K& k) {
+            if constexpr (computed<K>) {
+                self.keys_.push_back({std::dynamic_extent, self.partitions_.shapes.size()});
+                self.partitions_.append(bind_scalar<Scope>(k));
+            } else self.keys_.push_back(key(k));
+        };
+        (add(fields), ...);
         return finish(std::forward<decltype(self)>(self));
     }
 
-    template<class... O> requires (sizeof...(O) > 0) && (requires(O o) { order(o); } && ...)
+    template<class... O> requires (sizeof...(O) > 0) && ((requires(O o) { order(o); } || expression_order<O, Scope>) && ...)
     decltype(auto) order_by(this auto&& self, O... orders)
     {
-        (self.order_.push_back(order(orders)), ...);
+        auto add = [&]<class V>(const V& v) {
+            if constexpr (expression_order<V, Scope>) {
+                self.order_.push_back({{std::dynamic_extent, self.sorts_.shapes.size()}, v.direction});
+                self.sorts_.append(bind_scalar<Scope>(v.value));
+            } else self.order_.push_back(order(v));
+        };
+        (add(orders), ...);
         return finish(std::forward<decltype(self)>(self));
     }
 
@@ -147,24 +217,54 @@ public:
     template<class S>
     static consteval bool accepts() { return std::derived_from<S, Scope>; }
 
+    void visit(auto& bind) const
+    {
+        for (const auto& v : partitions_.values) bind(v);
+        for (const auto& v : sorts_.values) bind(v);
+        rows.visit(bind);
+    }
+
     template<class S>
-    window_description describe() const { return {keys_, order_, rows.first.edge, rows.last.edge}; }
+    window_description describe(window_storage& storage) const
+    {
+        if (partitions_.shapes.empty())
+            return {keys_, order_, rows.first.edge, rows.last.edge, sorts_.shapes};
+        if (sorts_.shapes.empty())
+            return {keys_, order_, rows.first.edge, rows.last.edge, partitions_.shapes};
+        storage.expressions = partitions_.shapes;
+        storage.expressions.append_range(sorts_.shapes);
+        storage.ordering = order_;
+        for (auto& order : storage.ordering)
+            if (order.column.source_index == std::dynamic_extent)
+                order.column.field_index += partitions_.shapes.size();
+        return {keys_, storage.ordering, rows.first.edge, rows.last.edge, storage.expressions};
+    }
 };
 
 struct window_tag {};
 
-template<window_kind Kind, class Input, class Value, class Window>
+template<window_kind Kind, class Input, class Value, class Window, class Payload = no_operand>
 struct window_expression : window_tag
 {
     using value_type = Value;
     std::int64_t argument;
     Window spec;
+    [[no_unique_address]] Payload payload{};
+    static constexpr bool runtime_shape = !std::same_as<Payload, no_operand>;
+    static constexpr bool compact = !runtime_shape;
+
+    template<class S>
+    void emit(value_storage& storage) const { payload.template emit<S>(storage); }
 
     template<class Scope>
     static consteval bool accepts()
     {
         if constexpr (!Window::template accepts<Scope>())
             return false;
+        else if constexpr (programmed_aggregate<Payload>)
+            return !grouped_scope<Scope> && Payload::template accepted<Scope>;
+        else if constexpr (computed<Payload>)
+            return Payload::template accepts<Scope>();
         else if constexpr (std::is_void_v<Input>)
             return true;
         else if constexpr (Kind == window_kind::aggregate && Input::kind == aggregate_kind::count_rows)
@@ -180,6 +280,8 @@ struct window_expression : window_tag
         projection_term t{};
         if constexpr (Kind == window_kind::aggregate)
             t = Input::template term<Scope>();
+        else if constexpr (computed<Payload>)
+            t.arithmetic = {.operation = arithmetic_op::expression, .domain = scalar_domain<typename Payload::value_type>()};
         else if constexpr (!std::is_void_v<Input>)
             t.column = projected_column<Scope, typename Input::field>();
         t.window = Kind;
@@ -194,9 +296,33 @@ struct window_expression : window_tag
 
     void visit(auto& bind) const
     {
+        if constexpr (runtime_shape) payload.visit(bind);
         if constexpr (has_argument(Kind))
             bind(argument);
-        spec.rows.visit(bind);
+        spec.visit(bind);
+    }
+};
+
+template<aggregate_kind Kind, class Input, class Filter>
+template<std::derived_from<window_specification> W> requires (Kind != aggregate_kind::count_distinct)
+auto reduction<Kind, Input, Filter>::over(this auto self, W window)
+{
+    return window_expression<window_kind::aggregate, reduction, output, W, reduction>{
+        {}, 0, std::move(window), std::move(self)};
+}
+
+template<window_kind Kind, row_value T>
+struct computed_navigation
+{
+    T value;
+    std::int64_t argument = 0;
+
+    template<std::derived_from<window_specification> W>
+    [[nodiscard]] auto over(this auto self, W window)
+    {
+        using output = std::optional<typename T::value_type>;
+        return window_expression<Kind, T, output, W, T>{
+            {}, self.argument, std::move(window), std::move(self.value)};
     }
 };
 
@@ -293,6 +419,36 @@ template<detail::typed_field F>
 [[nodiscard]] constexpr auto nth_value(F, detail::offset_integer auto n)
 {
     return detail::navigation<window_kind::nth_value, F>{detail::window_offset(n)};
+}
+
+template<detail::row_value T, detail::offset_integer I = int>
+[[nodiscard]] auto lag(T value, I n = 1)
+{
+    return detail::computed_navigation<window_kind::lag, T>{std::move(value), detail::window_offset(n)};
+}
+
+template<detail::row_value T, detail::offset_integer I = int>
+[[nodiscard]] auto lead(T value, I n = 1)
+{
+    return detail::computed_navigation<window_kind::lead, T>{std::move(value), detail::window_offset(n)};
+}
+
+template<detail::row_value T>
+[[nodiscard]] auto first_value(T value)
+{
+    return detail::computed_navigation<window_kind::first_value, T>{std::move(value)};
+}
+
+template<detail::row_value T>
+[[nodiscard]] auto last_value(T value)
+{
+    return detail::computed_navigation<window_kind::last_value, T>{std::move(value)};
+}
+
+template<detail::row_value T>
+[[nodiscard]] auto nth_value(T value, detail::offset_integer auto n)
+{
+    return detail::computed_navigation<window_kind::nth_value, T>{std::move(value), detail::window_offset(n)};
 }
 
 } // namespace refql

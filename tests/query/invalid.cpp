@@ -367,3 +367,147 @@ void invalid_relationship_threshold()
 {
     (void)(refql::related_count(reports) > 2.5);
 }
+
+void wrong_nested_source()
+{
+    (void)refql::select<item>().project(2 * (refql::field<^^item::id> + refql::field<^^owner::id>));
+}
+
+void wrong_nested_domain()
+{
+    (void)((refql::field<^^item::id> + 1) * 2.5);
+}
+
+struct numeric_sample { double real; unsigned count; };
+void fractional_remainder()
+{
+    (void)((refql::field<^^numeric_sample::real> * 2.0) % 1.0);
+}
+void unsigned_negation()
+{
+    (void)(-refql::field<^^numeric_sample::count>);
+}
+
+void foreign_runtime_number()
+{
+    auto x = refql::select<owner>().resolve_as<int>("id");
+    (void)refql::dynamic_select<item>().project(*x + 1);
+}
+
+void incompatible_coalesce()
+{
+    (void)refql::coalesce(refql::field<^^item::id>, "bad");
+}
+
+void incompatible_case()
+{
+    auto id = refql::field<^^item::id>;
+    (void)refql::case_when(id > 0, id).otherwise("bad");
+}
+
+void invalid_text_function()
+{
+    (void)refql::lower(refql::field<^^item::id>);
+}
+
+void invalid_numeric_cast()
+{
+    (void)refql::cast<bool>(refql::field<^^item::id>);
+}
+
+void foreign_scalar_filter()
+{
+    (void)refql::select<item>().where(refql::abs(refql::field<^^owner::id>) > 0);
+}
+
+void foreign_scalar_order()
+{
+    refql::dynamic_select<item>().order_by((refql::field<^^owner::id> + 1).ascending());
+}
+
+void foreign_computed_key()
+{
+    (void)refql::select<item>().group_by(refql::field<^^owner::id> + 1);
+}
+
+void computed_group_bare_field()
+{
+    auto id = refql::field<^^item::id>;
+    (void)refql::select<item>().group_by(id % 2).project(id);
+}
+
+void computed_where_aggregate()
+{
+    (void)refql::dynamic_select<item>().where(refql::sum(refql::field<^^item::id> + 1) > 2);
+}
+
+void filtered_wrong_source()
+{
+    (void)refql::select<item>().project(refql::count().filter(refql::field<^^owner::id> > 0));
+}
+
+void nested_computed_aggregate()
+{
+    (void)refql::sum(refql::sum(refql::field<^^item::id> + 1));
+}
+
+void filtered_distinct_window()
+{
+    auto id = refql::field<^^item::id>;
+    (void)refql::count_distinct(id).filter(id > 0).over(refql::window());
+}
+
+void computed_window_wrong_source()
+{
+    auto w = refql::window().partition_by(refql::field<^^owner::id> % 2);
+    (void)refql::select<item>().project(refql::rank().over(w));
+}
+
+struct stock
+{
+    [[=refql::primary_key{}]] int id;
+    int units;
+    std::optional<int> adjustment;
+};
+
+void foreign_assignment_expression()
+{
+    (void)refql::update<stock>().set(refql::field<^^stock::units>, refql::field<^^item::id> + 1);
+}
+
+void nullable_assignment_expression()
+{
+    (void)refql::update<stock>().set(refql::field<^^stock::units>, refql::field<^^stock::adjustment> + 1);
+}
+
+void wrong_assignment_domain()
+{
+    (void)refql::dynamic_update<stock>().set(refql::field<^^stock::units>, refql::cast<double>(refql::field<^^stock::units>));
+}
+
+void aggregate_returning()
+{
+    (void)refql::erase<stock>().all_rows().returning(refql::sum(refql::field<^^stock::units> + 1));
+}
+
+void window_returning()
+{
+    (void)refql::insert(stock{}).returning(refql::rank().over(refql::window()));
+}
+
+void foreign_returning_expression()
+{
+    (void)refql::insert(stock{}).returning(refql::field<^^item::id> + 1);
+}
+
+void wrong_correlation_domain()
+{
+    (void)refql::where_exists(refql::select<stock>(), refql::select<item>(),
+        refql::cast<double>(refql::field<^^stock::id>), refql::field<^^item::id> + 1);
+}
+
+void foreign_in_expression()
+{
+    (void)refql::where_in(refql::select<stock>(), refql::field<^^item::id> + 1,
+        refql::select<item>().project(refql::field<^^item::id>));
+}

@@ -268,9 +268,14 @@ routing handle. Use `handle.schedule(fn)` for native work on the plan,
 including SQLite stepping and resetting. A callable may also take a stop
 token. The handle can outlive the pool. The pool rejects new work after shutdown.
 
-With the mapping header, use `prepare_select`, `prepare_update` or
-`prepare_erase` with a query. Typed and dynamic queries retain their
-existing shape checks. For CRUD use `prepare_insert<T>`, `prepare_find<T>`,
+With the mapping header, use `prepare_select`, `prepare_insert`, `prepare_update`
+or `prepare_erase` with a query. Typed and dynamic queries retain their
+existing shape checks. For insert, upsert or INSERT SELECT commands use
+`ra::prepare_insert(workers, command)`. This includes commands with
+[computed RETURNING](RELATIONAL_QUERIES.md#computed-writes). The handle
+accepts a complete command on each execution.
+
+For record CRUD use `prepare_insert<T>`, `prepare_find<T>`,
 `prepare_list<T>`, `prepare_update<T>` or `prepare_erase<T>`. The four
 `prepare_*_many<T>` helpers take the same fixed input count and optional
 policy as synchronous preparation. Pass owning input vectors to `execute`.

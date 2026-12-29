@@ -65,8 +65,9 @@ result<statement> prepare_insert_handle(connection& db, insert_description descr
 {
     if (!db.handle())
         return detail::failure(SQLITE_MISUSE, "insert", "connection is closed");
-    auto text = sql::insert_sql(description, "main.", '?', [&](select_description source) {
-        return select_statement(db.handle(), source, sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1));
+    auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
+    auto text = sql::insert_sql(description, "main.", '?', maximum, [&](select_description source) {
+        return select_statement(db.handle(), source, maximum);
     });
     if (!text)
         return refql::unexpected(std::move(text.error()));

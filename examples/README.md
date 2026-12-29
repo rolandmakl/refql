@@ -12,6 +12,7 @@ build tree under the selected prefix, for example
 | [Mapping](mapping/main.cpp) | Bind a record, read columns in a different order, skip a transient field |
 | [CRUD](crud/main.cpp) | Validate a table, insert, find, update, list and erase |
 | [Dynamic filters](dynamic_queries/main.cpp) | Optional filters and a validated runtime sort field |
+| [Computed expressions](expressions/main.cpp) | Prepare a typed or runtime-selected catalog search and return a calculated label after an edit |
 | [Projections](projections/main.cpp) | Typed records and runtime-selected output |
 | [Streaming](streaming/main.cpp) | Explicit stepping, early close and checked range iteration |
 | [Relationships](relationships/main.cpp) | A left join preserving books without a shelf |

@@ -96,6 +96,15 @@ int main()
     if (db.projected || result.size() != 2 || result[0].value != 4 || result[1].value != 3)
         return 1;
 
+    auto runtime_value = dynamic.resolve_as<std::int64_t>("number").value();
+    auto calculation = query.project((value + 1) * 4);
+    auto runtime_calculation = dynamic.project((runtime_value + 1) * 4);
+    auto expression_plan = refql::prepare_select(db, runtime_calculation).value();
+    if (auto result = refql::execute(db, calculation); result || result.error().code != 4)
+        return 1;
+    if (auto result = expression_plan.execute(runtime_calculation); result || result.error().code != 4)
+        return 1;
+
     // LIMIT applies to the single output row, not to the aggregate input.
     if (refql::execute(db, query.project(refql::count())).value() != std::vector<std::int64_t>{3}
         || refql::execute(db, dynamic.project(refql::count(value))).value() != std::vector<std::int64_t>{3})

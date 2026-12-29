@@ -120,8 +120,8 @@ public:
     }
 
     template<class... Next>
-        requires (detail::relationship_order<Next, scope_type> || ...)
-              && ((detail::order_for<Next, scope_type> || detail::relationship_order<Next, scope_type>) && ...)
+        requires (detail::stored_order<Next, scope_type> || ...)
+              && ((detail::order_for<Next, scope_type> || detail::stored_order<Next, scope_type>) && ...)
     [[nodiscard]] auto order_by(this auto self, Next... order)
     {
         return std::move(self).dynamic().order_by(std::move(order)...);

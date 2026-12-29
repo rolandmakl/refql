@@ -104,6 +104,25 @@ The last line returns `refql::result<std::vector<UserSummary>>`. SQLite
 selects only `username` and `age`. Reflection verifies the persisted names
 and exact types of the output members, including optionality.
 
+### Calculated output
+
+Both builders can calculate a display name and a nullable age in the
+database. A checked runtime name can replace a reflected field in a calculation.
+
+```cpp
+auto q = refql::dynamic_select<User>();
+auto column = q.resolve_as<std::string>("name");
+if (!column)
+    return refql::unexpected(column.error());
+auto display = refql::upper(refql::trim(*column));
+auto rows = refql::execute(database, q.order_by(display.ascending())
+    .project(display, refql::field<^^User::age> + 1));
+```
+
+The result contains a string and an optional integer per row. An absent
+age stays absent. See the [executable example](../examples/expressions/main.cpp)
+and [execution modes](RELATIONAL_QUERIES.md#running-computed-queries).
+
 ### Runtime-selected projections
 
 When the caller chooses columns, resolve each persisted name first. Either

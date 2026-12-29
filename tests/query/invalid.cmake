@@ -35,7 +35,15 @@ foreach(example IN ITEMS transient_member wrong_operand foreign_predicate foreig
         foreign_group_key different_group_scope mismatched_group_order mismatched_group_predicate
         runtime_group_wrong_type runtime_group_foreign_field runtime_group_foreign_aggregate
         runtime_group_duplicate_aggregate runtime_group_bare_suffix runtime_group_implicit_record
-        static_group_dynamic_keys foreign_related_count invalid_relationship_threshold)
+        static_group_dynamic_keys foreign_related_count invalid_relationship_threshold
+        wrong_nested_source wrong_nested_domain fractional_remainder unsigned_negation foreign_runtime_number
+        incompatible_coalesce incompatible_case invalid_text_function invalid_numeric_cast
+        foreign_scalar_filter foreign_scalar_order
+        foreign_computed_key computed_group_bare_field computed_where_aggregate filtered_wrong_source
+        nested_computed_aggregate filtered_distinct_window computed_window_wrong_source
+        foreign_assignment_expression nullable_assignment_expression wrong_assignment_domain
+        aggregate_returning window_returning foreign_returning_expression
+        wrong_correlation_domain foreign_in_expression)
     if(NOT diagnostics MATCHES "${example}\\(\\)")
         message(FATAL_ERROR "Missing diagnostic for '${example}'\n${diagnostics}")
     endif()

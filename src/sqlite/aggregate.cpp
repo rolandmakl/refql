@@ -35,6 +35,7 @@ bool matches(sqlite3_value* value, aggregate_input input) noexcept
         return false;
     const auto number = sqlite3_value_int64(value);
     switch (input) {
+    case boolean: return number == 0 || number == 1;
     case i8:  return std::in_range<std::int8_t>(number);
     case u8:  return std::in_range<std::uint8_t>(number);
     case i16: return std::in_range<std::int16_t>(number);
@@ -62,6 +63,37 @@ void checked_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
     }
 }
 
+// SQLite CAST saturates overflowing integers. Check before conversion,
+// then let the outer refql_checked enforce the target C++ domain.
+void convert_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
+{
+    const auto target = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
+    if (sqlite3_value_type(args[0]) == SQLITE_NULL)
+        return sqlite3_result_null(context);
+    const auto value = sqlite3_value_double(args[0]);
+    if (target == aggregate_input::real64)
+        return sqlite3_result_double(context, value);
+    if (target == aggregate_input::real32) {
+        if (std::abs(value) > std::numeric_limits<float>::max())
+            return sqlite3_result_error(context, "cast outside float range", -1);
+        return sqlite3_result_double(context, static_cast<float>(value));
+    }
+    if (sqlite3_value_type(args[0]) == SQLITE_INTEGER)
+        return sqlite3_result_value(context, args[0]);
+    if (!(value >= -0x1p63 && value < 0x1p63))
+        return sqlite3_result_error(context, "cast outside integer range", -1);
+    sqlite3_result_int64(context, static_cast<sqlite3_int64>(value));
+}
+
+template<bool Up>
+void whole_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
+{
+    if (sqlite3_value_type(args[0]) == SQLITE_NULL)
+        return sqlite3_result_null(context);
+    auto value = sqlite3_value_double(args[0]);
+    sqlite3_result_double(context, Up ? std::ceil(value) : std::floor(value));
+}
+
 void check_input(sqlite3_context* context, int, sqlite3_value** args) noexcept
 {
     const auto domain = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
@@ -83,13 +115,21 @@ result<void> register_aggregate_check(sqlite3* db)
     if (rc != SQLITE_OK)
         return check(db, rc, "register aggregate input check");
     rc = sqlite3_create_function_v2(db, "refql_checked", 3, flags, nullptr, checked_value, nullptr, nullptr, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_function_v2(db, "refql_convert", 2, flags, nullptr, convert_value, nullptr, nullptr, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_function_v2(db, "refql_floor", 1, flags, nullptr, whole_value<false>, nullptr, nullptr, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_function_v2(db, "refql_ceil", 1, flags, nullptr, whole_value<true>, nullptr, nullptr, nullptr);
     return check(db, rc, "register arithmetic check");
 }
 
-std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term)
+std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term,
+                                  std::string_view input, std::string_view filter)
 {
     using enum aggregate_kind;
     switch (term.aggregate) {
+    case count_rows: out.append("COUNT(*"); break;
     case count_distinct: out.append("COUNT(DISTINCT "); break;
     case count:   out.append("COUNT("); break;
     case minimum: out.append("MIN("); break;
@@ -98,14 +138,21 @@ std::string_view append_aggregate(sql::builder& out, std::span<const source_desc
     case average: out.append("AVG("); break;
     default: std::terminate();
     }
-    sql::append_column(out, sources, term.column);
+    if (!input.empty()) out.append(input);
+    else if (term.aggregate != count_rows) sql::append_column(out, sources, term.column);
     out.append(")");
-    if (term.aggregate == count || term.aggregate == count_distinct)
+    if (!input.empty() || term.aggregate == count_rows || term.aggregate == count || term.aggregate == count_distinct) {
+        if (!filter.empty()) out.append(" FILTER (WHERE ").append(filter).append(")");
         return {};
+    }
     // FILTER preserves the original operand and its collation.
-    out.append(" FILTER (WHERE refql_aggregate_input(");
+    out.append(" FILTER (WHERE ");
+    if (!filter.empty()) out.append("CASE WHEN ").append(filter).append(" THEN ");
+    out.append("refql_aggregate_input(");
     sql::append_column(out, sources, term.column);
-    out.append(", ").number(static_cast<std::size_t>(term.input)).append("))");
+    out.append(", ").number(static_cast<std::size_t>(term.input)).append(")");
+    if (!filter.empty()) out.append(" ELSE FALSE END");
+    out.append(")");
     return {};
 }
 

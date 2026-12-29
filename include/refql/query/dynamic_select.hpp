@@ -234,14 +234,17 @@ public:
 
     template<class... Order>
         requires (sizeof...(Order) > 0) && ((detail::order_for<Order, scope_type>
-            || detail::relationship_order<Order, scope_type>
+            || detail::stored_order<Order, scope_type>
             || std::same_as<Order, typename field_type::ordering>) && ...)
     decltype(auto) order_by(this auto&& self, Order... order)
     {
         if constexpr (sizeof...(Order) > 1)
             self.ordering_.reserve(self.ordering_.size() + sizeof...(Order));
         auto add = [&]<class O>(O& value) {
-            if constexpr (detail::relationship_order<O, scope_type>) {
+            if constexpr (detail::expression_order<O, scope_type>) {
+                self.ordering_.push_back({.column = {}, .direction = value.direction, .related_count = true});
+                self.counts_.append(detail::bind_scalar<scope_type>(value.value));
+            } else if constexpr (detail::relationship_order<O, scope_type>) {
                 constexpr auto source = scope_type::template source_index<typename O::parent_type, detail::unqualified>();
                 self.ordering_.push_back({.column = {source, 0}, .direction = value.direction, .related_count = true});
                 self.counts_.append(std::move(value.relation));

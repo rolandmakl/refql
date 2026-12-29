@@ -125,18 +125,96 @@ concept insert_command = requires(const Q& q) {
     q.columns;
 } && std::derived_from<Q, returnable<typename Q::entity_type>>;
 
-template<class DB, insert_command Q>
-auto run_insert(DB& db, const Q& query, std::span<const projection_term> fields, auto run)
+template<class Q>
+decltype(auto) insert_input(const Q& q)
+{
+    if constexpr (insert_command<Q>) return (q);
+    else return (q.command);
+}
+
+template<class Q>
+concept insert_statement = insert_command<Q> || requires(const Q& q) {
+    requires insert_command<decltype(q.command)>;
+    q.projection;
+};
+
+template<insert_statement Q>
+auto describe_insert(auto& db, const Q& q, table_metadata table, auto run)
+{
+    return insert_input(q).describe(db, table, [&](insert_description d) {
+        if constexpr (!insert_command<Q>) {
+            d.returning = q.fields();
+            d.returning_expressions = q.expressions;
+            if (d.returning.empty())
+                return decltype(run(d))(refql::unexpected(error{-1, -1, "empty RETURNING projection", "insert"}));
+        }
+        return run(d);
+    });
+}
+
+template<class DB, insert_statement Q>
+auto run_insert(DB& db, const Q& query, auto run)
 {
     auto table = describe_table(db, std::type_identity<typename Q::entity_type>{});
-    return query.describe(db, table, [&](insert_description description) {
-        description.returning = fields;
-        return prepare_insert_handle(db, description).and_then([&](auto&& handle) {
+    return describe_insert(db, query, table, [&](insert_description d) {
+        return prepare_insert_handle(db, d).and_then([&](auto&& handle) {
             auto write = query_writer(query, "insert");
             return run(handle, write);
         });
     });
 }
+
+template<class Q, class Handle>
+class prepared_insert_query
+{
+    Handle handle_;
+    table_metadata table_;
+    std::vector<std::size_t> columns_, group_;
+    std::size_t conflict_;
+    bool ignore_;
+    std::optional<compound_shape> source_;
+    std::vector<projection_term> returning_;
+    std::vector<relationship_condition> expressions_;
+
+    auto invoke(const Q& query, auto run)
+    {
+        shape_only db;
+        return describe_insert(db, query, table_, [&](insert_description d) {
+            auto write = query_writer(query, "insert");
+            if (ignore_ != d.ignore || conflict_ != d.conflict || !std::ranges::equal(group_, d.conflict_columns)
+                || !std::ranges::equal(columns_, d.columns) || !std::ranges::equal(returning_, d.returning)
+                || !std::ranges::equal(expressions_, d.returning_expressions)
+                || source_.has_value() != bool(d.source) || (d.source && !source_->matches(*d.source)))
+                return decltype(run(write))(refql::unexpected(error{-1, -1, "query shape differs from prepared INSERT", "insert"}));
+            return run(write);
+        });
+    }
+
+public:
+    prepared_insert_query(Handle handle, insert_description d)
+        : handle_(std::move(handle)), table_(d.table), columns_(std::from_range, d.columns),
+          group_(std::from_range, d.conflict_columns), conflict_(d.conflict), ignore_(d.ignore),
+          returning_(std::from_range, d.returning), expressions_(std::from_range, d.returning_expressions)
+    {
+        if (d.source) source_.emplace(*d.source);
+    }
+
+    auto execute(const Q& query)
+    {
+        return invoke(query, [&](auto& write) {
+            if constexpr (insert_command<Q>) return execute_mutation(handle_, {{}, write});
+            else return collect_rows(handle_, query.projection, {}, write);
+        });
+    }
+
+    template<std::same_as<memory_resource> Memory> requires (!insert_command<Q>)
+    auto execute(const Q& query, Memory memory)
+    {
+        return invoke(query, [&](auto& write) {
+            return dispatch_pmr<retrieval::pmr_eager>(handle_, query.projection, select_description{}, write, memory);
+        });
+    }
+};
 
 } // namespace detail
 
@@ -252,10 +330,21 @@ template<table_entity T, detail::read_query Q, std::ranges::input_range Range>
     return detail::insert_from<T, Q, std::vector<std::size_t>>{{}, std::move(query), std::move(targets)};
 }
 
+template<class DB, detail::insert_statement Q>
+[[nodiscard]] auto prepare_insert(DB& db, const Q& query)
+{
+    auto table = describe_table(db, std::type_identity<typename Q::entity_type>{});
+    return detail::describe_insert(db, query, table, [&](insert_description d) {
+        return prepare_insert_handle(db, d).transform([&](auto&& handle) {
+            return detail::prepared_insert_query<Q, std::remove_cvref_t<decltype(handle)>>(std::move(handle), d);
+        });
+    });
+}
+
 template<class DB, detail::insert_command Q>
 [[nodiscard]] result<std::int64_t> execute(DB& db, const Q& query)
 {
-    return detail::run_insert(db, query, {}, [](auto& handle, auto& write) {
+    return detail::run_insert(db, query, [](auto& handle, auto& write) {
         return execute_mutation(handle, {{}, write});
     });
 }
@@ -263,10 +352,7 @@ template<class DB, detail::insert_command Q>
 template<class DB, detail::insert_command Q, class P>
 [[nodiscard]] auto execute(DB& db, const detail::returning_write<Q, P>& query)
 {
-    if (query.fields().empty())
-        return result<typename detail::returning_write<Q, P>::output>{
-            refql::unexpected(error{-1, -1, "empty RETURNING projection", "insert"})};
-    return detail::run_insert(db, query.command, query.fields(), [&](auto& handle, auto& write) {
+    return detail::run_insert(db, query, [&](auto& handle, auto& write) {
         return detail::collect_rows(handle, query.projection, {}, write);
     });
 }

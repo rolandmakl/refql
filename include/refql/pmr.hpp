@@ -237,7 +237,7 @@ struct pmr_decoder<dynamic_group_projection<T, Scope, Items...>>
     using keys = selection_scope_t<T, Scope>;
     using key_row = dynamic_row<T, keys, cell_storage<keys>>;
     using row_type = std::conditional_t<sizeof...(Items) == 0, key_row,
-        std::tuple<key_row, pmr_field_t<typename Items::value_type>...>>;
+        std::tuple<key_row, pmr_field_t<output_type<Scope, Items>>...>>;
     std::pmr::memory_resource* resource;
     std::vector<projection_term> fields;
 
@@ -383,7 +383,7 @@ template<detail::insert_command Q, class P>
     if (query.fields().empty())
         return result<std::pmr::vector<typename detail::pmr_decoder<P>::row_type>>{
             refql::unexpected(error{-1, -1, "empty RETURNING projection", "insert"})};
-    return detail::run_insert(db, query.command, query.fields(), [&](auto& handle, auto& write) {
+    return detail::run_insert(db, query, [&](auto& handle, auto& write) {
         return detail::dispatch_pmr<detail::retrieval::pmr_eager>(handle, query.projection, {}, write, memory);
     });
 }

@@ -335,8 +335,11 @@ the same ordered projection span and writer as before. Check the
 | `count` | Count non-NULL occurrences at `column`. No value conversion is needed. |
 | `minimum`, `maximum`, `sum`, `average` | Validate non-NULL values against the `input` domain and aggregate the referenced column |
 
-An ungrouped projection consists entirely of aggregates or entirely of
-plain fields. Aggregate terms consume no binding slots. Apply filters
+An ungrouped summary consists entirely of aggregates. A plain aggregate
+consumes no binding slots. For a program with a `reduction` leaf, read
+the corresponding condition's aggregate term and nested programs. An
+expression argument comes first when present, followed by the optional
+filter. Both use the input row scope. Apply filters
 before aggregation and output paging afterward. Return one row even
 for empty inputs unless paging suppresses it. Report unsupported operations
 explicitly. The common decoder uses `read_value<V>` by output position for
@@ -359,14 +362,31 @@ unsupported grouping before executing a request.
   term exposes `expression()` with the same aggregate and input domain
   as a projection term. Aggregates in predicates or ordering require
   grouping and are forbidden in WHERE.
-- Number parameters continuously from one. Visit WHERE operands, HAVING
-  operands, limit and offset in that order. Keys and sort terms consume
-  no slots. Apply paging after filtering and ordering groups.
+- A key with source `std::dynamic_extent` indexes `key_expressions`.
+  Render every `group_key` reference with the same numbered parameters.
+  Window partition and sort expressions use the same source marker in
+  the local window's separate expression list.
+- Number parameters continuously from one. Visit the projection, WHERE,
+  computed keys, HAVING, ordering, limit and offset in that order.
+  A stored expression in HAVING indexes `having_expressions`.
+  Rebuild compiled backends for these M25 description changes.
 
 The [C++20 range backend](../tests/query/range.cpp) checks the description
-and bound values before reporting unsupported grouping. The
-[SQLite implementation](../src/sqlite/query.cpp) validates key references
+and bound values before reporting unsupported grouping or calculations.
+The [ADL test](../tests/query/dispatch.cpp) passes the same nested arithmetic
+through a typed query on a connection and a runtime-selected query on a
+prepared handle. Both send the same postfix instructions and bind the
+projection parameters before the range and limit.
+
+The [SQLite implementation](../src/sqlite/query.cpp) validates key references
 and reuses the aggregate renderer for all three expression positions.
+
+For writes, `mutation_description::assignment_expressions` supplies the
+programs for extended SET calculations in assignment order. Both insert
+and mutation descriptions carry `returning_expressions` for calculated
+outputs. Bind the input or SET values first, then any WHERE operands and
+finally RETURNING. Async command preparation uses the same ADL operation
+on a worker connection.
 
 [Runtime grouping](DYNAMIC_GROUPING.md) in M8b.3 keeps the M8b.2 request
 layout. A selection starting with `refql::group_keys` sends the resolved

@@ -77,11 +77,104 @@ int main()
         return 14; // Only part of the index was reversed.
     cols[1].nullable = false;
 
+    using op = value_operation;
+    constexpr auto domain = aggregate_input::u8;
+    value_program nodes{{op::field, domain, {0, 1}}};
+    const projection_term projection{.arithmetic = {.operation = arithmetic_op::expression, .domain = domain}};
+    select_description numbers{};
+    numbers.sources = {&source, 1};
+    numbers.projection = {&projection, 1};
+    value_description program;
+    numbers.expressions = {&program, 1};
+    auto size = [&](char prefix, std::size_t count) {
+        while (nodes.size() < 2 * count + 1) {
+            nodes.push_back({op::parameter, domain});
+            nodes.push_back({op::add, domain});
+        }
+        sql::builder output(64);
+        std::size_t slots = 0;
+        sql::append_program(output, nodes, prefix, slots, [&](auto col) {
+            sql::append_column(output, numbers.sources, col);
+        }, [](const auto&) {});
+        return slots == count ? std::move(output).finish().size() : 0;
+    };
+    for (char prefix : {'?', '$'}) {
+        nodes.resize(1);
+        auto small = size(prefix, 16);
+        auto large = size(prefix, 128);
+        if (!small || !large || large > small * 9)
+            return 15;
+    }
+    program = nodes;
+    if (!sql::validate(numbers, 128, -1, -2) || sql::validate(numbers, 127, -1, -2))
+        return 16;
+    nodes.push_back({op::add, domain});
+    program = nodes;
+    if (sql::validate(numbers, 128, -1, -2)) return 17;
+    nodes.pop_back();
+    program = nodes;
+    nodes.front().column.field_index = 2;
+    if (sql::validate(numbers, 128, -1, -2)) return 18;
+    nodes.front().column.field_index = 1;
+    nodes.front().domain = aggregate_input::real64;
+    if (sql::validate(numbers, 128, -1, -2)) return 19;
+
+    nodes = {{op::field, domain}, {op::parameter, domain}, {op::coalesce, domain, {}, 2}};
+    program = nodes;
+    if (!sql::validate(numbers, 1, -1, -2)) return 20;
+    nodes.back().arguments = 3;
+    if (sql::validate(numbers, 1, -1, -2)) return 21;
+    nodes.back() = {op::conditional, domain, {}, 2};
+    if (sql::validate(numbers, 1, -1, -2)) return 22;
+    nodes.front() = {op::predicate, aggregate_input::boolean};
+    if (sql::validate(numbers, 1, -1, -2)) return 23;
+    relationship_condition test;
+    test.predicate = {{expression_op::equal, {0, 0}, 1, 1}};
+    program = {nodes, {&test, 1}};
+    if (!sql::validate(numbers, 2, -1, -2) || sql::validate(numbers, 1, -1, -2)) return 24;
+    nodes.front() = {op::field, aggregate_input::boolean};
+    if (sql::validate(numbers, 2, -1, -2)) return 25;
+
+    // Reusing a computed key must count its parameters exactly once.
+    column_ref key{std::dynamic_extent, 0};
+    relationship_condition bucket;
+    bucket.test = relationship_test::scalar;
+    bucket.scalar = {{op::field, domain}, {op::parameter, domain}, {op::modulo, domain}};
+    numbers.grouping = {&key, 1};
+    numbers.key_expressions = {&bucket, 1};
+    nodes = {{op::group_key, domain, key}};
+    program = nodes;
+    if (!sql::validate(numbers, 1, -1, -2) || sql::validate(numbers, 0, -1, -2)) return 26;
+    nodes.front().column.field_index = 1;
+    if (sql::validate(numbers, 1, -1, -2)) return 27;
+    nodes.front().column = key;
+    numbers.key_expressions = {};
+    if (sql::validate(numbers, 1, -1, -2)) return 28;
+    numbers.grouping = {};
+    if (sql::validate(numbers, 1, -1, -2)) return 29;
+
     const std::size_t assignments[]{1};
     const expression_node predicate[] = {{expression_op::in, {0, 0}, 1, 3}};
     mutation_description edit{table, crud_operation::update, assignments, predicate, false};
     auto update = refql::sql::mutation_sql(edit, "main.", '?', 4, -1, -2);
     if (!update || *update != R"(UPDATE main."items" AS t SET "x""y" = ?1 WHERE t."id" IN (?2, ?3, ?4))")
         return 3;
-    return refql::sql::mutation_sql(edit, "main.", '?', 3, -1, -2).has_value();
+    if (sql::mutation_sql(edit, "main.", '?', 3, -1, -2)) return 30;
+
+    // One SET parameter, three WHERE parameters and one RETURNING parameter.
+    edit.calculations = {&projection.arithmetic, 1};
+    edit.assignment_expressions = {&bucket, 1};
+    edit.returning = {&projection, 1};
+    edit.returning_expressions = {&bucket, 1};
+    for (char prefix : {'?', '$'}) {
+        if (!sql::mutation_sql(edit, "", prefix, 5, -1, -2)) return 31;
+        auto limited = sql::mutation_sql(edit, "", prefix, 4, -1, -2);
+        if (limited || limited.error().code != -2) return 32;
+    }
+    edit.returning_expressions = {};
+    if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 33;
+    edit.returning_expressions = {&bucket, 1};
+    edit.assignment_expressions = {};
+    if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 34;
+    return 0;
 }

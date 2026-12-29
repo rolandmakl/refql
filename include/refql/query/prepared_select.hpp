@@ -23,6 +23,7 @@ struct runtime_clauses
     std::vector<sort_term> ordering;
     std::vector<column_ref> grouping;
     std::vector<expression_node> having;
+    std::vector<relationship_condition> keys, tests;
     bool limit;
     bool offset;
     bool distinct;
@@ -32,6 +33,7 @@ struct runtime_clauses
           relationships(std::from_range, d.relationships), ordered_counts(std::from_range, d.ordered_counts),
           ordering(std::from_range, d.ordering),
           grouping(std::from_range, d.grouping), having(std::from_range, d.having),
+          keys(std::from_range, d.key_expressions), tests(std::from_range, d.having_expressions),
           limit(d.has_limit), offset(d.has_offset), distinct(d.distinct) {}
 
     bool matches(select_description d) const
@@ -39,6 +41,7 @@ struct runtime_clauses
         return std::ranges::equal(joins, d.joins) && distinct == d.distinct && limit == d.has_limit && offset == d.has_offset
             && std::ranges::equal(relationships, d.relationships) && std::ranges::equal(ordered_counts, d.ordered_counts)
             && std::ranges::equal(predicate, d.predicate) && std::ranges::equal(ordering, d.ordering)
+            && std::ranges::equal(keys, d.key_expressions) && std::ranges::equal(tests, d.having_expressions)
             && std::ranges::equal(grouping, d.grouping) && std::ranges::equal(having, d.having);
     }
 };
@@ -49,15 +52,16 @@ struct window_shape
     std::vector<sort_term> ordering;
     frame_edge first;
     frame_edge last;
+    std::vector<relationship_condition> expressions;
 
     explicit window_shape(window_description w)
         : partition(std::from_range, w.partition), ordering(std::from_range, w.ordering),
-          first(w.first), last(w.last) {}
+          first(w.first), last(w.last), expressions(std::from_range, w.expressions) {}
 
     bool matches(window_description w) const
     {
         return first == w.first && last == w.last && std::ranges::equal(partition, w.partition)
-            && std::ranges::equal(ordering, w.ordering);
+            && std::ranges::equal(ordering, w.ordering) && std::ranges::equal(expressions, w.expressions);
     }
 };
 
@@ -66,9 +70,14 @@ struct runtime_selection
     std::vector<projection_term> fields;
     std::vector<window_shape> windows;
     std::vector<relationship_condition> counts;
+    std::vector<value_storage> expressions;
 
-    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection), counts(std::from_range, d.projected_counts)
+    explicit runtime_selection(select_description d)
+        : fields(std::from_range, d.projection), counts(std::from_range, d.projected_counts)
     {
+        expressions.reserve(d.expressions.size());
+        for (auto program : d.expressions)
+            expressions.push_back({{std::from_range, program.nodes}, {std::from_range, program.conditions}});
         windows.reserve(d.windows.size());
         for (auto spec : d.windows)
             windows.emplace_back(spec);
@@ -76,8 +85,10 @@ struct runtime_selection
 
     bool matches(select_description d) const
     {
-        return std::ranges::equal(counts, d.projected_counts) && std::ranges::equal(fields, d.projection) && std::ranges::equal(windows, d.windows,
-            [](const window_shape& shape, window_description w) { return shape.matches(w); });
+        return std::ranges::equal(expressions, d.expressions, &value_storage::matches)
+            && std::ranges::equal(counts, d.projected_counts) && std::ranges::equal(fields, d.projection)
+            && std::ranges::equal(windows, d.windows,
+                [](const window_shape& shape, window_description w) { return shape.matches(w); });
     }
 };
 
@@ -98,13 +109,18 @@ inline constexpr bool batch_projection<dynamic_projection<T, Scope>> = true;
 struct compound_shape
 {
     std::vector<std::pair<runtime_clauses, runtime_selection>> leaves;
-    std::vector<std::pair<column_ref, column_ref>> links;
+    struct link_shape
+    {
+        column_ref outer, inner;
+        std::vector<relationship_condition> operands;
+    };
+    std::vector<link_shape> links;
 
     explicit compound_shape(select_description d)
     {
         auto save = [&](this auto& self, select_description branch) -> void {
             if (auto node = branch.combination) {
-                links.emplace_back(node->outer, node->inner);
+                links.push_back({node->outer, node->inner, {std::from_range, node->operands}});
                 self(node->left);
                 self(node->right);
             } else {
@@ -120,8 +136,10 @@ struct compound_shape
         auto link = links.begin();
         auto check = [&](this auto& self, select_description branch) -> bool {
             if (auto node = branch.combination) {
-                if (link == links.end() || *link++ != std::pair{node->outer, node->inner})
+                if (link == links.end() || link->outer != node->outer || link->inner != node->inner
+                    || !std::ranges::equal(link->operands, node->operands))
                     return false;
+                ++link;
                 return self(node->left) && self(node->right);
             }
             if (leaf == leaves.end())
@@ -140,6 +158,8 @@ class prepared_select
     using clauses = std::conditional_t<compound, compound_shape,
         std::conditional_t<requires { Base::description.has_limit; }, static_clauses, runtime_clauses>>;
     static constexpr bool fixed_output = [] {
+        if constexpr (requires { requires Projection::runtime_values != 0; })
+            return false;
         if constexpr (requires { Projection::fields(); })
             return std::ranges::none_of(Projection::fields(), [](auto term) { return term.related_count || term.window != window_kind::none; });
         return false;

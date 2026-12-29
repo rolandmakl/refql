@@ -517,6 +517,52 @@ Filtering and counting reuse M23 paths without scheduling child reads.
 | M24n | Compile-time rejection, runtime validation and SQL reference checks on both backends. |
 | M24o | [Benchmarks](docs/BENCHMARKS.md#m24-relationship-predicates) for selectivity, junctions, grouping and pre-aggregation. |
 
+## M25 — Composable SQL expressions
+
+M25a–M25v implement [nested arithmetic](docs/RELATIONAL_QUERIES.md#nested-arithmetic)
+and [scalar expressions](docs/RELATIONAL_QUERIES.md#scalar-expressions) on both backends.
+[Computed grouping](docs/GROUPING.md#computed-keys-and-having),
+[filtered aggregates](docs/AGGREGATES.md#computed-inputs-and-filters)
+and [window inputs](docs/ANALYTICS.md#computed-window-inputs) share the same
+expressions. See [D106](docs/DECISIONS.md#d106--computed-keys-and-aggregate-inputs)
+and the [shared tests](tests/query/reductions.cpp).
+See [D104](docs/DECISIONS.md#d104--composable-numeric-projections) and
+[D105](docs/DECISIONS.md#d105--scalar-expressions-in-select-queries) for the design.
+The [arithmetic](tests/query/arithmetic.cpp) and [scalar](tests/query/scalar.cpp)
+tests exercise both engines alongside the [C++20 renderer tests](tests/query/sql_builder.cpp).
+[Computed writes](docs/RELATIONAL_QUERIES.md#computed-writes), relationship counts
+and subquery correlations use the same expression descriptions. See
+[D107](docs/DECISIONS.md#d107--expressions-in-writes-and-correlations)
+and the [shared integration tests](tests/query/expression_writes.cpp).
+The [execution guide](docs/RELATIONAL_QUERIES.md#running-computed-queries)
+covers result ownership and plan reuse. [D108](docs/DECISIONS.md#d108--running-computed-queries)
+records how the same queries run on a worker.
+
+| Step | Scope | Status |
+|---|---|---|
+| M25a | Common postfix value descriptions and numeric domains | Complete |
+| M25b | Typed trees with owned operands, source checks and propagated nullability | Complete |
+| M25c | Nested arithmetic, symmetric operands, unary minus and integral remainder | Complete |
+| M25d | Dynamic expressions, typed `resolve_as<T>` and checked runtime result selection | Complete |
+| M25e | SQLite rendering with checked intermediate values and divisors | Complete |
+| M25f | PostgreSQL type handling and linear SQL growth | Complete |
+| M25g | `coalesce` and `nullif` with inferred result nullability | Complete |
+| M25h | Searched CASE with multiple branches and optional fallback | Complete |
+| M25i | Explicit numeric casts with checked ranges | Complete |
+| M25j | Text case, trimming, length, concatenation, substring and replacement | Complete |
+| M25k | Absolute value, rounding, floor and ceiling | Complete |
+| M25l | Computed WHERE predicates, projections and ordering on both SELECT builders | Complete |
+| M25m | Computed GROUP BY keys, HAVING predicates and ordering with shared key bindings | Complete |
+| M25n | Computed aggregate inputs and per-aggregate FILTER predicates | Complete |
+| M25o | Computed navigation and aggregate window inputs, partition and ordering expressions | Complete |
+| M25p | Computed UPDATE assignments and row-local RETURNING projections for writes | Complete |
+| M25q | Composable relationship counts, computed child clauses and subquery correlations | Complete |
+| M25r | Prepared expression shapes across clauses, including INSERT, upsert and INSERT SELECT commands | Complete |
+| M25s | [Eager, prepared, streamed, borrowed, PMR, batch and async execution](tests/query/expression_modes.cpp), including async command preparation | Complete |
+| M25t | SQL reference results and arithmetic error recovery on both engines, plus [C++20 ADL checks](tests/query/range.cpp) | Complete |
+| M25u | [Benchmarks](docs/BENCHMARKS.md#m25-composable-expressions) for 32 and 100,000 inputs, handwritten SQL and C++ controls | Complete |
+| M25v | [Executable example](examples/expressions/main.cpp) and [execution guide](docs/RELATIONAL_QUERIES.md#running-computed-queries) | Complete |
+
 ## C13 — Optional storage
 
 Deferred. Retain `std::optional` for nullable values, lookup results and
@@ -932,6 +978,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M22 — Observability, tracing and runtime statistics | Deferred |
 | M23 — Relationship loading | M23a–M23s complete ([guide](docs/RELATIONSHIP_LOADING.md), [measurements](docs/BENCHMARKS.md#m23-relationship-loading)). |
 | M24 — Relationship predicates | M24a–M24o complete ([guide](docs/RELATIONSHIP_PREDICATES.md), [measurements](docs/BENCHMARKS.md#m24-relationship-predicates)). |
+| M25 — Composable SQL expressions | M25a–M25v complete ([grouping](docs/GROUPING.md#computed-keys-and-having), [aggregates](docs/AGGREGATES.md#computed-inputs-and-filters), [windows](docs/ANALYTICS.md#computed-window-inputs), [writes and correlations](docs/RELATIONAL_QUERIES.md#computed-writes), [execution](docs/RELATIONAL_QUERIES.md#running-computed-queries) and [benchmarks](docs/BENCHMARKS.md#m25-composable-expressions)). |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |

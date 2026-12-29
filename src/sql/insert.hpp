@@ -3,25 +3,53 @@
 
 #include <refql/operations.hpp>
 #include "contains.hpp"
-#include "builder.hpp"
+#include "combination.hpp"
 
 namespace refql::sql {
 
-inline bool append_returning(builder& sql, table_metadata table, std::span<const projection_term> fields)
+inline bool row_local(const relationship_condition& program)
 {
-    for (std::size_t i = 0; i < fields.size(); ++i) {
-        auto term = fields[i];
-        if (term.window != window_kind::none || term.aggregate != aggregate_kind::none
-            || term.arithmetic.operation != arithmetic_op::none
-            || term.column.source_index || term.column.field_index >= table.columns.size())
-            return false;
-        sql.append(i ? ", " : " RETURNING ").identifier(table.columns[term.column.field_index].name);
-    }
+    if (!program.correlation.empty()) return false;
+    for (const auto& child : program.nested)
+        if (!row_local(child)) return false;
     return true;
 }
 
+inline result<void> append_returning(builder& sql, const auto& query, std::string_view schema,
+                                     char prefix, std::size_t slot, std::size_t maximum, int invalid, int too_big)
+{
+    auto fail = [&](const char* reason) { return refql::unexpected(error{invalid, invalid, reason, "returning"}); };
+    if (slot > maximum)
+        return refql::unexpected(error{too_big, too_big, "parameter limit exceeded", "returning"});
+    const source_description root{query.table};
+    std::size_t index = 0;
+    bool first = true;
+    for (auto term : query.returning) {
+        if (term.window != window_kind::none || term.aggregate != aggregate_kind::none || term.related_count)
+            return fail("expected a row-local RETURNING expression");
+        sql.append(first ? " RETURNING " : ", ");
+        first = false;
+        if (term.arithmetic.operation == arithmetic_op::none) {
+            if (term.column.source_index || term.column.field_index >= query.table.columns.size())
+                return fail("invalid RETURNING column");
+            sql.identifier(query.table.columns[term.column.field_index].name);
+            continue;
+        }
+        if (index >= query.returning_expressions.size()) return fail("missing RETURNING expression");
+        const auto& shape = query.returning_expressions[index++];
+        // SQLite does not expose the target alias here. Keep subqueries
+        // out of RETURNING so an inner column can never shadow the target.
+        if (!row_local(shape)) return fail("subqueries are unsupported in RETURNING");
+        if (auto ok = validate_scalar(shape, {&root, 1}, term.arithmetic.domain, maximum - slot, invalid, too_big); !ok)
+            return ok;
+        append_scalar(sql, shape.expression(), {&root, 1}, schema, prefix, slot, true);
+    }
+    if (index != query.returning_expressions.size()) return fail("unused RETURNING expression");
+    return {};
+}
+
 inline result<std::string> insert_sql(insert_description query, std::string_view schema, char prefix,
-                                      auto render_select)
+                                      std::size_t maximum, auto render_select)
 {
     auto fail = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "insert"}); };
     const auto columns = query.table.columns;
@@ -80,8 +108,9 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
         if (!update)
             sql.append("NOTHING");
     }
-    if (!append_returning(sql, query.table, query.returning))
-        return fail("invalid RETURNING column");
+    auto slots = query.source ? parameter_count(*query.source) : targets.size();
+    if (auto ok = append_returning(sql, query, schema, prefix, slots, maximum, -1, -1); !ok)
+        return refql::unexpected(std::move(ok.error()));
     return std::move(sql).finish();
 }
 

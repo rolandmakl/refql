@@ -78,9 +78,13 @@ occurrences of the same target.
 ## Filtering, paging and nesting
 
 Complete root filters, ordering and paging before the first include.
-Each edge has independent predicates and ordering. The following loads
-up to ten books. Each has up to two author names and a separate list of
-credits paired with their optional authors.
+Each edge has independent predicates and ordering. Use
+`edge.resolve_as<int>(name)` to check a runtime field before calculating
+a child filter, order or projected result. The child query owns its
+operands. See the [computed child example](../tests/query/expression_writes.cpp).
+
+The following loads up to ten books. Each has up to two author names
+and a separate list of credits paired with their optional authors.
 
 ```cpp
 auto credits = refql::select<credit>().order_by(position.ascending())

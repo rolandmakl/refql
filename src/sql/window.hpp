@@ -31,23 +31,31 @@ inline std::string_view function_name(window_kind kind)
 inline bool valid_window(projection_term t, window_description w, auto valid)
 {
     using enum window_kind;
-    if (t.arithmetic.operation != arithmetic_op::none)
+    if (t.arithmetic.operation == arithmetic_op::expression) {
+        if (t.window != aggregate && (t.window < lag || function_name(t.window).empty()))
+            return false;
+    } else if (t.arithmetic.operation != arithmetic_op::none)
         return false;
-    if (t.window == aggregate) {
+    else if (t.window == aggregate) {
         if (t.aggregate == aggregate_kind::none || t.aggregate == aggregate_kind::count_distinct
             || (t.aggregate != aggregate_kind::count_rows && !valid(t.column)))
             return false;
     } else if (function_name(t.window).empty() || t.aggregate != aggregate_kind::none
                || (t.window >= lag && !valid(t.column)))
         return false;
+    std::size_t next = 0;
+    auto allowed = [&](column_ref c) {
+        return c.source_index == std::dynamic_extent ? c.field_index == next++ : valid(c);
+    };
     for (auto key : w.partition)
-        if (!valid(key) || std::ranges::count(w.partition, key) != 1) REFQL_UNLIKELY
+        if (!allowed(key) || std::ranges::count(w.partition, key) != 1) REFQL_UNLIKELY
             return false;
     for (auto order : w.ordering)
-        if (order.aggregate != aggregate_kind::none || !valid(order.column)
+        if (order.aggregate != aggregate_kind::none || !allowed(order.column)
             || (order.direction != sort_direction::ascending && order.direction != sort_direction::descending)) REFQL_UNLIKELY
             return false;
 
+    if (next != w.expressions.size()) return false;
     if (w.first == frame_edge::unspecified)
         return w.last == frame_edge::unspecified;
     return (t.window == aggregate || t.window >= first_value)
@@ -55,15 +63,24 @@ inline bool valid_window(projection_term t, window_description w, auto valid)
         && w.last >= frame_edge::preceding && w.last <= frame_edge::unbounded_following && w.first <= w.last;
 }
 
+inline std::size_t value_parameters(value_description nodes)
+{
+    return nodes.parameters();
+}
+
 inline std::size_t projection_slots(select_description query)
 {
     std::size_t count = 0;
     for (auto term : query.projection)
         count += term.arithmetic.parameter + has_argument(term.window);
+    for (const auto& nodes : query.expressions)
+        count += value_parameters(nodes);
     for (const auto& test : query.projected_counts)
         count += test.parameters();
-    for (auto w : query.windows)
+    for (auto w : query.windows) {
         count += has_offset(w.first) + has_offset(w.last);
+        for (const auto& expr : w.expressions) count += expr.parameters();
+    }
     return count;
 }
 

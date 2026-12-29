@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <refql/query/dynamic_group.hpp>
+#include <refql/query/group_value.hpp>
 
 namespace refql {
 
@@ -43,10 +44,28 @@ constexpr std::int64_t page_count(I n)
     return static_cast<std::int64_t>(n);
 }
 
-template<class Scope, class... Keys>
-struct group_scope : Scope
+template<class Scope>
+struct group_clauses : Scope
 {
-    static constexpr std::array grouping{projected_column<Scope, Keys>()...};
+    using input_scope = Scope;
+    std::vector<relationship_condition> tests;
+    relationship_bindings orders;
+};
+
+template<class Scope, class... Keys>
+struct group_scope : group_clauses<Scope>
+{
+    static constexpr bool expressions = (computed<Keys> || ...);
+    template<class Item> static constexpr bool key_type = (std::same_as<Keys, Item> || ...);
+    [[no_unique_address]] std::conditional_t<expressions, computed_keys, no_operand> keys;
+    static constexpr auto grouping = [] {
+        std::size_t next = 0;
+        auto get = [&]<class K>() -> column_ref {
+            if constexpr (computed<K>) return {std::dynamic_extent, next++};
+            else return projected_column<Scope, K>();
+        };
+        return std::array{get.template operator()<Keys>()...};
+    }();
 
     static consteval bool is_key(column_ref column)
     {
@@ -56,9 +75,36 @@ struct group_scope : Scope
 
 // A group with runtime keys still carries the original source scope.
 template<class Scope>
-struct group_scope<Scope> : Scope
+struct group_scope<Scope> : group_clauses<Scope>
 {
+    static constexpr bool expressions = false;
     std::vector<column_ref> grouping;
+};
+
+struct scalar_having
+{
+    std::vector<relationship_parameter> values;
+    void visit(auto& visitor) const
+    {
+        for (const auto& value : values) visitor(std::type_identity<void>{}, value);
+    }
+};
+
+template<class Group, class Filter>
+struct group_parameters
+{
+    const Group& group;
+    const Filter& filter;
+    void visit(auto& visitor) const
+    {
+        auto emit = [&](const auto& bindings) {
+            for (const auto& v : bindings.values) visitor(std::type_identity<void>{}, v);
+        };
+        if constexpr (Group::expressions) emit(group.keys.bindings);
+        if constexpr (requires { filter.visit_bound(visitor); }) filter.visit_bound(visitor);
+        else filter.visit(visitor);
+        emit(group.orders);
+    }
 };
 
 template<class Left, class Right>
@@ -70,8 +116,12 @@ struct having_filters
     template<class Visitor>
     void visit(Visitor& visitor) const
     {
-        left.visit(visitor);
-        right.visit(visitor);
+        auto emit = [&](const auto& test) {
+            if constexpr (requires { test.visit_bound(visitor); }) test.visit_bound(visitor);
+            else test.visit(visitor);
+        };
+        emit(left);
+        emit(right);
     }
 };
 
@@ -126,13 +176,22 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
         if constexpr (std::same_as<Having, detail::unfiltered>)
             for (const auto& node : detail::query_shape(base_).predicate)
                 slot += node.operand_count;
-        if constexpr (std::same_as<Next, runtime_predicate>) {
-            // Keep the operands in the predicate and transfer its description.
-            auto nodes = std::move(next.nodes_);
-            for (auto& node : nodes)
+        if constexpr (std::same_as<Next, detail::scalar_having>) {
+            auto n = next.values.size();
+            having_nodes_.push_back({expression_op::relationship, {0, group_.tests.size() - 1}, n ? slot + 1 : 0, n});
+            slot += n;
+        } else if constexpr (std::same_as<Next, runtime_predicate>) {
+            // Mixed scalar/field operands need their original traversal order
+            // when binding. Ordinary filters can transfer the node buffer.
+            auto nodes = next.related_.values.empty() ? std::move(next.nodes_) : next.nodes_;
+            for (auto& node : nodes) {
                 if (node.operand_index)
                     node.operand_index += slot;
-            slot += next.operands_.size();
+                if (node.operation == expression_op::relationship)
+                    node.column.field_index += group_.tests.size();
+            }
+            group_.tests.append_range(std::move(next.related_.shapes) | std::views::as_rvalue);
+            slot += next.operands_.size() + next.related_.values.size();
             if (having_nodes_.empty())
                 having_nodes_ = std::move(nodes);
             else
@@ -166,7 +225,22 @@ public:
     [[nodiscard]] auto paging() const { return base_.paging(); }
 
     template<class Visitor>
-    void visit(Visitor& bind) const { base_.visit(bind, filter_); }
+    void visit(Visitor& bind) const { base_.visit(bind, detail::group_parameters{group_, filter_}); }
+
+    auto bind_group(const auto& item) const
+    {
+        auto value = detail::bind_scalar<Group>(item);
+        if constexpr (Group::expressions) group_.keys.reference(value);
+        return value;
+    }
+
+    template<detail::scalar_bool Next> requires (Next::template accepts<Group>())
+    [[nodiscard]] auto having(this auto self, Next next)
+    {
+        auto bound = self.bind_group(next);
+        self.group_.tests.push_back(std::move(bound.shape));
+        return std::move(self).append_filter(detail::scalar_having{std::move(bound.values)});
+    }
 
     template<detail::predicate_for<Group> Next>
     [[nodiscard]] auto having(this auto self, Next next)
@@ -181,10 +255,18 @@ public:
 
     template<class... Orders>
         requires (sizeof...(Orders) > 0) && ((detail::order_for<Orders, Group>
+            || detail::expression_order<Orders, Group>
             || (runtime_keys && std::same_as<Orders, runtime_order>)) && ...)
     [[nodiscard]] auto order_by(this auto self, Orders... orders)
     {
-        self.ordering_.append_range(std::array{sort(orders)...});
+        auto append = [&]<class O>(const O& order) {
+            if constexpr (detail::expression_order<O, Group>) {
+                self.group_.orders.append(self.bind_group(order.value));
+                self.ordering_.push_back({.column = {}, .direction = order.direction, .related_count = true});
+            } else
+                self.ordering_.push_back(sort(order));
+        };
+        (append(orders), ...);
         return self;
     }
 
@@ -224,6 +306,12 @@ public:
         auto shape = detail::query_shape(base_);
         shape.grouping = group_.grouping;
         shape.having = having_nodes_;
+        shape.having_expressions = group_.tests;
+        if constexpr (Group::expressions) {
+            shape.key_expressions = group_.keys.bindings.shapes;
+            shape.duplicate_key = group_.keys.duplicate;
+        }
+        shape.ordered_counts = group_.orders.shapes;
         shape.ordering = ordering_;
         return shape;
     }
@@ -248,7 +336,7 @@ struct selectable : projectable<T, Role, Scope>, relationship_filters<T>
     // As with group_keys, keep the variable-width prefix in one dynamic_row
     // and retain a fixed, typed result for each following expression.
     template<std::ranges::input_range Range, class... Items>
-        requires ((window_item<Items> || count_item<Items>) && ...) && std::same_as<std::ranges::range_value_t<Range>, field_type>
+        requires ((window_item<Items> || count_item<Items> || computed<Items>) && ...) && std::same_as<std::ranges::range_value_t<Range>, field_type>
               && valid_selection<Scope, Items...>
     [[nodiscard]] auto project(this auto self, Range&& fields, Items... items)
         -> result<projected_query<decltype(self), dynamic_group_projection<T, Scope, Items...>>>
@@ -262,8 +350,8 @@ struct selectable : projectable<T, Role, Scope>, relationship_filters<T>
     }
 
 private:
-    template<class Query>
-    static auto take_ordering(Query& self)
+    template<class Query, class Group>
+    static auto take_ordering(Query& self, Group& group)
     {
         std::vector<sort_term> sorts;
         if constexpr (requires { self.ordering; }) {
@@ -271,18 +359,38 @@ private:
                 sorts.assign(self.ordering.begin(), self.ordering.end());
         } else {
             sorts = std::move(self.ordering_);
+            if constexpr (Group::expressions) {
+                auto first = self.counts_.values.begin();
+                for (auto& shape : self.counts_.shapes) {
+                    auto end = std::ranges::next(first, shape.parameters(), self.counts_.values.end());
+                    bound_relationship order{std::move(shape), {std::make_move_iterator(first), std::make_move_iterator(end)}};
+                    group.keys.reference(order);
+                    group.orders.append(std::move(order));
+                    first = end;
+                }
+                self.counts_ = {};
+            } else {
+                group.orders = std::exchange(self.counts_, {});
+            }
         }
         return sorts;
     }
 
 public:
-    template<typed_field... Keys> requires valid_selection<Scope, Keys...>
-    [[nodiscard]] auto group_by(this auto self, Keys...)
+    template<class... Keys> requires ((typed_field<Keys> || row_value<Keys>) && ...) && valid_selection<Scope, Keys...>
+    [[nodiscard]] auto group_by(this auto self, Keys... keys)
         requires (grouped_ordering<decltype(self), group_scope<Scope, Keys...>>())
     {
-        auto sorts = take_ordering(self);
-        return grouped_query<decltype(self), group_scope<Scope, Keys...>>{
-            std::move(self), {}, {}, std::move(sorts), {}};
+        group_scope<Scope, Keys...> group;
+        if constexpr (decltype(group)::expressions) {
+            auto add = [&]<class K>(const K& key) {
+                if constexpr (computed<K>) group.keys.add(bind_scalar<Scope>(key));
+            };
+            (add(keys), ...);
+        }
+        auto sorts = take_ordering(self, group);
+        return grouped_query<decltype(self), decltype(group)>{
+            std::move(self), std::move(group), {}, std::move(sorts), {}};
     }
 
     template<std::ranges::input_range R>
@@ -303,7 +411,7 @@ public:
         }
         if (group.grouping.empty())
             return refql::unexpected(error{-1, -1, "empty grouping", "group_by"});
-        auto sorts = take_ordering(self);
+        auto sorts = take_ordering(self, group);
         return grouped_query<decltype(self), group_scope<Scope>>{
             std::move(self), std::move(group), {}, std::move(sorts), {}};
     }

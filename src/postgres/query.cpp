@@ -17,7 +17,7 @@ namespace {
 // can introduce NULLs even for a required field on the newly added source.
 bool non_null_column(const select_description& query, const sort_term& sort)
 {
-    if (sort.related_count || sort.aggregate != aggregate_kind::none)
+    if (sort.related_count || sort.column.source_index == std::dynamic_extent || sort.aggregate != aggregate_kind::none)
         return false;
     const auto [source, field] = sort.column;
     if (query.sources[source].table.columns[field].nullable)
@@ -101,7 +101,7 @@ result<prepared_statement> prepare_relationship(connection& db, table_definition
 
 result<prepared_statement> prepare_insert_handle(connection& db, insert_description description)
 {
-    auto text = sql::insert_sql(description, db.schema_prefix(), '$', [&](select_description source) {
+    auto text = sql::insert_sql(description, db.schema_prefix(), '$', 65535, [&](select_description source) {
         parameter_list params;
         return detail::select_statement(source, params, db.schema_prefix());
     });

@@ -70,6 +70,13 @@ including zero for an empty path. Duplicate matching credits each count
 once, even if they point to the same author. All six integer comparisons
 are available. Thresholds must fit a signed 64-bit integer.
 
+A count can also participate in a calculation. For example,
+`books.where((n + 1) > 3).project(title, n + 1)` includes one additional
+contributor in each total. To store a total in a mapped `std::int64_t`
+column, pass the count to [SET](RELATIONAL_QUERIES.md#computed-writes).
+The database evaluates the count for the current parent. RETURNING can
+read the stored column. It cannot run the correlated count itself.
+
 Counts preserve input rows. Keep them out of grouped projections and
 ungrouped aggregate lists. Count ordering supports limit and offset.
 Use an ordinary field order for keyset paging or `DISTINCT`. Add a unique

@@ -130,6 +130,8 @@ struct inclusion
     }
 
     static auto resolve(auto... args) { return Query::resolve(args...); }
+    template<class V>
+    static auto resolve_as(auto... args) { return Query::template resolve_as<V>(args...); }
 
     template<class R = void, class... Items>
     auto project(this auto self, Items... items)

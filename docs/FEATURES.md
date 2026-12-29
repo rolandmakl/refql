@@ -50,11 +50,15 @@ CMake discovery from versions actually tested.
 | [Typed and dynamic relationship loading](RELATIONSHIP_LOADING.md) | Batched includes and junctions | Batched includes and junctions |
 | [Relationship predicates and counts](RELATIONSHIP_PREDICATES.md) | Correlated filters, projections and ordering | Correlated filters, projections and ordering |
 | [Field comparisons, arithmetic, text filters and distinct results](RELATIONAL_QUERIES.md#expressions) | Yes | Yes |
+| [Scalar expressions](RELATIONAL_QUERIES.md#scalar-expressions) | Typed and dynamic WHERE, projection and ordering | Typed and dynamic WHERE, projection and ordering |
+| [Nested arithmetic projections](RELATIONAL_QUERIES.md#nested-arithmetic) | Typed and runtime, checked intermediates | Typed and runtime, checked intermediates |
 | [Cardinality, subqueries and set operations](RELATIONAL_QUERIES.md#cardinality-and-composition) | Yes | Yes |
 | [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |
+| [Computed assignments and RETURNING](RELATIONAL_QUERIES.md#computed-writes) | Row-local RETURNING, prepared writes | Row-local RETURNING, prepared writes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [CTEs and recursive queries](ANALYTICS.md#recursive-queries) | Typed, runtime and prepared | Typed, runtime and prepared |
-| [Window functions](ANALYTICS.md#window-results) | Ranking, navigation, aggregates and ROWS frames | Same |
+| [Computed grouping](GROUPING.md#computed-keys-and-having) and [filtered aggregates](AGGREGATES.md#computed-inputs-and-filters) | Typed and dynamic | Same |
+| [Window functions](ANALYTICS.md#window-results) | Ranking, navigation, computed inputs, filtered aggregates and ROWS frames | Same |
 | [Keyset pagination](KEYSET.md) | Typed and dynamic single-source orders with a primary key | Same |
 | Ordered NULLs | First ascending, last descending | Same, with explicit placement on nullable expressions |
 | [Prepared SELECTs](PREPARED_SELECT.md) | Reuse a statement for eager, batch or streamed results | Named prepared statement with buffered, single-row or chunked execution |

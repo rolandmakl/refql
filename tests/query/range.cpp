@@ -1,5 +1,7 @@
 #include "range.hpp"
 
+#include <algorithm>
+
 namespace numbers {
 
 refql::result<void> bind_value(writer& out, int index, std::int64_t value)
@@ -80,6 +82,20 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
     writer out;
     if (auto result = request.write(out); !result)
         return result;
+    // A driver can inspect a computed projection without reflection or a
+    // dependency on the SQL renderer. Check program and binding order here.
+    if (!query.expressions.empty()) {
+        using op = refql::value_operation;
+        constexpr auto domain = refql::aggregate_input::i64;
+        constexpr refql::value_node expected[] = {
+            {op::field, domain, {0, 0}}, {op::parameter, domain}, {op::add, domain},
+            {op::parameter, domain}, {op::multiply, domain}};
+        if (db.projected && query.projection[0].arithmetic.operation == refql::arithmetic_op::expression
+            && query.expressions.size() == 1 && std::ranges::equal(query.expressions.front().nodes, expected)
+            && out.values == std::vector<std::int64_t>{1, 4, 3, 7, 2})
+            return refql::unexpected(refql::error{4, 4, "expressions unsupported", "select"});
+        return refql::unexpected(refql::error{1, 1, "unexpected expression description", "select"});
+    }
     auto remaining = out.values.at(2);
     const auto kind = db.projected ? query.projection[0].aggregate : refql::aggregate_kind::none;
     if (kind == refql::aggregate_kind::count_rows || kind == refql::aggregate_kind::count) {

@@ -73,6 +73,20 @@ public:
         return out;
     }
 
+    void describe_condition(relationship_condition& condition) const
+    {
+        condition.predicate = nodes_;
+        condition.nested = related_.shapes;
+    }
+
+    template<class P> requires requires {
+        typename P::scalar_expression;
+        requires std::same_as<typename P::value_type, bool>;
+        requires P::template accepts<Scope>();
+    }
+    dynamic_predicate(const P& predicate)
+        : dynamic_predicate(related(detail::bind_scalar<Scope>(predicate))) {}
+
     // A runtime predicate already owns the field variants. The visitor
     // used for binding needs only the value, in stored operand order.
     template<class Visitor>
@@ -119,6 +133,25 @@ public:
             operands_ = std::move(predicate.operands_);
         } else {
             constexpr auto source = Scope::template source_index<U, Other>();
+            auto rebase = [&](this auto&& self, auto& test) -> void {
+                for (auto& node : test.scalar)
+                    if (node.operation == value_operation::field)
+                        node.column.source_index = source;
+                for (auto& condition : test.nested) {
+                    if (condition.test == relationship_test::count) {
+                        condition.outer_source = source;
+                        continue;
+                    }
+                    for (auto& node : condition.predicate) {
+                        node.column.source_index = source;
+                        if (node.compares_fields()) node.other.source_index = source;
+                    }
+                    for (auto& inner : condition.nested)
+                        if (inner.test == relationship_test::scalar) self(inner);
+                }
+            };
+            for (auto& test : related_.shapes)
+                if (test.test == relationship_test::scalar) rebase(test);
             for (auto& node : nodes_)
                 if (node.operation != expression_op::logical_and && node.operation != expression_op::logical_or
                     && node.operation != expression_op::logical_not)

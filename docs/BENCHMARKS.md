@@ -112,6 +112,7 @@ Find the results under `build/docker/sqlite-gcc-16.2/tools/` or
 | `benchmark/environment.json` | Compiler, build flags, CPU and operating system |
 | `benchmark/{sqlite-memory,sqlite-file,postgres-server}.json` | Google Benchmark samples, aggregates and driver context for the selected backend |
 | `benchmark/*-memory.json` accompanying each run | Per-process peak RSS and elapsed time for fixture, eager, streaming and first-row runs |
+| `benchmark-expressions/expressions.json` | Computed projections and totals, handwritten SQL and host aggregation |
 | `benchmark-relationships/relationships.json` | Relationship timings and catalog row and text counters |
 | `benchmark-compile/compilation.json` | Time, memory and sizes for 19 separate consumer probes |
 | `benchmark-compile/environment.json` | Compiler and representative commands for the probes |
@@ -141,6 +142,53 @@ The [end-to-end runs](PMR.md#end-to-end-results) compare ordinary SELECT
 with a reserved arena, an arena without a caller hint and a reserved pool.
 It records retained buffers, PMR allocation requests, upstream calls
 and peak upstream bytes with and without vector reservation.
+
+## M25 composable expressions
+
+Run `./dev sqlite benchmark-expressions` and
+`./dev postgres benchmark-expressions`. The [benchmark](../benchmarks/expressions.cpp)
+computes `(units + 2) * COALESCE(price, 3)` over 32 or 100,000 sales.
+Every seventh price is NULL. One query returns every calculated amount
+in ID order. Another returns just the sum. Each case checks all outputs
+against independently calculated C++ results before timing.
+
+These are median elapsed times from seven randomly interleaved repetitions
+per case, with GCC 16.2 in Release mode, SQLite 3.46.1 in memory and
+PostgreSQL 17.12 on isolated loopback. Lower is better.
+
+**100,000 inputs, prepared statements, milliseconds**
+
+| Backend | Output | Handwritten SQL | Typed refql | Dynamic refql | C++ sum |
+|---|---|---:|---:|---:|---:|
+| SQLite | All amounts | 12.69 | 22.18 | 22.07 | — |
+| SQLite | Sum | 8.89 | 17.52 | 18.73 | 16.05 |
+| PostgreSQL | All amounts | 21.95 | 21.10 | 22.01 | — |
+| PostgreSQL | Sum | 9.26 | 9.33 | 9.75 | 22.65 |
+
+**32 inputs, microseconds**
+
+| Backend | Output | SQL prepared | Typed prepared | Dynamic prepared | Typed one-shot | Dynamic one-shot | C++ sum |
+|---|---|---:|---:|---:|---:|---:|---:|
+| SQLite | All amounts | 4.59 | 7.86 | 8.37 | 15.48 | 15.26 | — |
+| SQLite | Sum | 3.32 | 7.01 | 7.04 | 13.54 | 13.82 | 5.23 |
+| PostgreSQL | All amounts | 74.37 | 75.03 | 75.66 | 92.93 | 89.26 | — |
+| PostgreSQL | Sum | 70.34 | 72.97 | 75.98 | 96.33 | 85.80 | 77.92 |
+
+All paths include binding, execution, decoding and destruction of owning
+results. Query construction and runtime field resolution happen before
+timing. One-shot calls also render and submit the query on every iteration.
+The handwritten SQL uses the same driver, parameter values and result
+codecs. The C++ sum fetches both input columns with a prepared refql
+projection, materializes all rows and applies `std::accumulate`.
+
+SQLite evaluates extra checks on intermediate values in the generated
+SQL. The handwritten expression and C++ loop use the fixture's known
+safe ranges. Their timings do not isolate the cost of the builder.
+For SQLite the host sum was slightly quicker than the checked expression
+in this run. For PostgreSQL the typed sum took about 59% less elapsed
+time than fetching all inputs and summing in C++. Only one result crossed
+the connection. Small differences between typed and dynamic queries are
+inconclusive given run-to-run variation, particularly on PostgreSQL.
 
 ## M24 relationship predicates
 

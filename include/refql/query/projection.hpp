@@ -12,7 +12,7 @@
 
 #include <refql/detail/mapping.hpp>
 #include <refql/error.hpp>
-#include <refql/query/arithmetic.hpp>
+#include <refql/query/group_value.hpp>
 #include <refql/query/dynamic_projection.hpp>
 #include <refql/query/source.hpp>
 #include <refql/query/window.hpp>
@@ -153,10 +153,10 @@ struct selection<Scope, Item>
     static auto read(const auto& row, int position) { return read_value<std::int64_t>(row, position); }
 };
 
-template<class Scope, class Item> requires computed<Item>
+template<class Scope, class Item> requires row_value<Item> && (!count_item<Item>)
 struct selection<Scope, Item>
 {
-    static constexpr bool accepted = Item::template accepts<Scope>();
+    static constexpr bool accepted = value_allowed<Scope, Item>();
     static consteval projection_term term()
     {
         constexpr auto calc = Item::template describe<Scope>();
@@ -178,16 +178,22 @@ struct selection<Scope, Item>
     }();
     static consteval projection_term term() { return Item::template term<Scope>(); }
 
+    static consteval auto result_type()
+    {
+        if constexpr (programmed_aggregate<Item>) return std::type_identity<typename Item::output>{};
+        else return std::type_identity<typename Item::value_type>{};
+    }
+    using output = typename decltype(result_type())::type;
     static auto read(const auto& row, int position)
     {
-        return read_value<typename Item::value_type>(row, position);
+        return read_value<output>(row, position);
     }
 };
 
 template<class Scope, class Item>
 consteval auto selection_type()
 {
-    if constexpr (computed<Item>)
+    if constexpr (computed<Item> && !count_item<Item>)
         return std::type_identity<typename selection<Scope, Item>::output>{};
     else if constexpr (count_item<Item> || aggregate<Item> || window_item<Item>)
         return std::type_identity<typename Item::value_type>{};
@@ -204,7 +210,7 @@ consteval bool unique_terms()
     constexpr std::array terms{selection<Scope, Items>::term()...};
     for (auto term : terms) {
         // Window specifications and offsets can differ at runtime.
-        if (term.related_count || term.window != window_kind::none)
+        if (term.arithmetic.operation != arithmetic_op::none || term.related_count || term.window != window_kind::none)
             continue;
         if (std::ranges::count(terms, term) != 1)
             return false;
@@ -220,7 +226,7 @@ consteval bool unique_terms()
 
 template<class Scope, class... Items>
 concept valid_selection = (sizeof...(Items) > 0) && (projection_item<Items> && ...)
-    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items> || window_item<Items> || count_item<Items>) && ...) || (aggregate<Items> && ...))
+    && (grouped_scope<Scope> || ((typed_field<Items> || row_value<Items> || window_item<Items> || count_item<Items>) && ...) || (aggregate<Items> && ...))
     && (selection<Scope, Items>::accepted && ...) && (unique_terms<Scope, Items...>());
 
 // Dynamic builders check runtime ordering before dispatch.
@@ -250,15 +256,55 @@ struct projection_operands
 {
     std::tuple<Items...> items;
 
+    template<class I>
+    static constexpr bool uses_program = !count_item<I> && (computed<I> || window_item<I>) && requires { requires !I::compact; };
+
+    static constexpr std::size_t runtime_values = (std::size_t{0} + ... + runtime_scalar<Items>);
+    using expression_storage = std::array<value_storage, runtime_values>;
+
+    // Typed topology is constant even when every literal changes. Only
+    // runtime-selected trees need temporary storage during ADL dispatch.
+    template<class Scope, class I>
+    static consteval value_description static_values()
+    {
+        value_storage storage;
+        I{}.template emit<Scope>(storage);
+        return std::define_static_array(storage.nodes);
+    }
+
     template<class Scope>
-    auto describe_windows() const requires (window_item<Items> || ...)
+    auto describe_values(expression_storage& storage) const requires (uses_program<Items> || ...)
+    {
+        std::array<value_description, (std::size_t{0} + ... + uses_program<Items>)> programs;
+        std::size_t index = 0, runtime = 0;
+        auto add = [&]<class I>(const I& item) {
+            if constexpr (uses_program<I>) {
+                if constexpr (runtime_scalar<I>) {
+                    auto& nodes = storage[runtime++];
+                    item.template emit<Scope>(nodes);
+                    programs[index++] = nodes;
+                } else {
+                    programs[index++] = static_values<Scope, I>();
+                }
+            }
+        };
+        std::apply([&](const auto&... item) { (add(item), ...); }, items);
+        return programs;
+    }
+
+    using window_storage = std::array<detail::window_storage, (std::size_t{0} + ... + window_item<Items>)>;
+
+    template<class Scope>
+    auto describe_windows(window_storage& storage) const requires (window_item<Items> || ...)
     {
         constexpr std::size_t count = (std::size_t{0} + ... + window_item<Items>);
         std::array<window_description, count> specs{};
         std::size_t n = 0;
         auto add = [&]<class I>(const I& item) {
-            if constexpr (window_item<I>)
-                specs[n++] = item.spec.template describe<Scope>();
+            if constexpr (window_item<I>) {
+                specs[n] = item.spec.template describe<Scope>(storage[n]);
+                ++n;
+            }
         };
         std::apply([&](const auto&... item) { (add(item), ...); }, items);
         return specs;
@@ -407,12 +453,30 @@ struct runtime_distinct_count
 template<class T, class Scope>
 struct typed_projectable
 {
+private:
+    static constexpr bool computed_keys = requires { requires Scope::expressions; };
+    template<class Item>
+    using stored_item = std::conditional_t<computed_keys && row_value<Item>,
+                                           grouped_value<Item>, Item>;
+
+    template<class Item>
+    static decltype(auto) store(const auto& query, Item& item)
+    {
+        if constexpr (std::same_as<stored_item<Item>, Item>) return std::move(item);
+        else return grouped_value<Item>{{}, query.bind_group(item)};
+    }
+
+public:
     template<class... Items> requires valid_selection<Scope, Items...>
     [[nodiscard]] auto project(this auto self, Items... items)
         requires order_compatible<decltype(self), Items...>
     {
-        using projection = positional_projection<T, Scope, Items...>;
-        return projected_query<decltype(self), projection>{std::move(self), {{{std::move(items)...}}}};
+        using projection = positional_projection<T, Scope, stored_item<Items>...>;
+        if constexpr (computed_keys) {
+            projection output{{{store(self, items)...}}};
+            return projected_query<decltype(self), projection>{std::move(self), std::move(output)};
+        } else
+            return projected_query<decltype(self), projection>{std::move(self), {{{std::move(items)...}}}};
     }
 
     template<reflected_record R, std::meta::info... Members, class... Items>
@@ -422,8 +486,12 @@ struct typed_projectable
     [[nodiscard]] auto project(this auto self, assignment<Members, Items>... mappings)
         requires order_compatible<decltype(self), Items...>
     {
-        using projection = mapped_projection<T, Scope, R, assignment<Members, Items>...>;
-        return projected_query<decltype(self), projection>{std::move(self), {{{std::move(mappings.value)...}}}};
+        using projection = mapped_projection<T, Scope, R, assignment<Members, stored_item<Items>>...>;
+        if constexpr (computed_keys) {
+            projection output{{{store(self, mappings.value)...}}};
+            return projected_query<decltype(self), projection>{std::move(self), std::move(output)};
+        } else
+            return projected_query<decltype(self), projection>{std::move(self), {{{std::move(mappings.value)...}}}};
     }
 };
 
@@ -461,6 +529,14 @@ struct projectable : typed_projectable<T, Scope>
     [[nodiscard]] static auto resolve(Source, std::string_view name)
     {
         return field_type::resolve(Scope::template index_of<Source>(), name);
+    }
+
+    template<class V, class... Args> requires scalar_type_supported<number_type<V>>
+    [[nodiscard]] static auto resolve_as(Args&&... args) -> result<resolved_scalar<selection_scope, V>>
+    {
+        auto field = resolve(std::forward<Args>(args)...);
+        if (!field) return refql::unexpected(std::move(field.error()));
+        return field->template as<V>();
     }
 
     template<std::meta::info Member> requires member_of<T, Member>

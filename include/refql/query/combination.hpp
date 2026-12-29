@@ -57,10 +57,12 @@ struct combined_query
     R right;
     column_ref outer{std::dynamic_extent, 0};
     column_ref inner{};
+    relationship_bindings operands{};
     void visit(auto& bind) const
     {
         visit_read(left, bind);
         visit_read(right, bind);
+        for (const auto& value : operands.values) bind(value);
     }
 };
 
@@ -101,6 +103,7 @@ auto describe_read(DB& db, const Q& q, Run run)
                 } else {
                     tree.outer = q.outer;
                     tree.inner = q.inner;
+                    tree.operands = q.operands.shapes;
                 }
                 left.combination = &tree;
                 return run(left);
@@ -119,7 +122,29 @@ template<class L, class R>
 concept set_operands = read_query<L> && read_query<R> && (same_layout<L, R>());
 
 template<class F, class Q>
-concept source_field = typed_field<F> && in_scope<F, typename Q::scope_type>;
+concept source_field = (typed_field<F> && in_scope<F, typename Q::scope_type>)
+    || (row_value<F> && value_allowed<row_scope_t<typename Q::scope_type>, F>());
+
+template<class Query, class F>
+column_ref link_operand(relationship_bindings& operands, const F& field)
+{
+    using scope = row_scope_t<typename Query::scope_type>;
+    if constexpr (typed_field<F>) return projected_column<scope, F>();
+    else {
+        auto index = operands.shapes.size();
+        operands.append(bind_scalar<scope>(field));
+        return {std::dynamic_extent, index};
+    }
+}
+
+template<combination_kind Kind, class L, class R, class A, class B>
+auto correlated(L left, R right, const A& outer, const B& inner)
+{
+    combined_query<Kind, L, R> query{std::move(left), std::move(right)};
+    query.outer = link_operand<L>(query.operands, outer);
+    query.inner = link_operand<R>(query.operands, inner);
+    return query;
+}
 
 template<class L, class R, class A, class B>
 concept correlation = source_field<A, L> && source_field<B, R>
@@ -196,10 +221,9 @@ template<detail::read_query L, detail::read_query R>
 
 template<detail::read_query L, detail::read_query R, class A, class B>
     requires detail::correlation<L, R, A, B>
-[[nodiscard]] auto where_exists(L left, R right, A, B)
+[[nodiscard]] auto where_exists(L left, R right, A outer, B inner)
 {
-    return detail::combined_query<combination_kind::exists, L, R>{std::move(left), std::move(right),
-        detail::projected_column<typename L::scope_type, A>(), detail::projected_column<typename R::scope_type, B>()};
+    return detail::correlated<combination_kind::exists>(std::move(left), std::move(right), outer, inner);
 }
 
 template<detail::read_query L, detail::read_query R>
@@ -210,19 +234,19 @@ template<detail::read_query L, detail::read_query R>
 
 template<detail::read_query L, detail::read_query R, class A, class B>
     requires detail::correlation<L, R, A, B>
-[[nodiscard]] auto where_not_exists(L left, R right, A, B)
+[[nodiscard]] auto where_not_exists(L left, R right, A outer, B inner)
 {
-    return detail::combined_query<combination_kind::not_exists, L, R>{std::move(left), std::move(right),
-        detail::projected_column<typename L::scope_type, A>(), detail::projected_column<typename R::scope_type, B>()};
+    return detail::correlated<combination_kind::not_exists>(std::move(left), std::move(right), outer, inner);
 }
 
 template<detail::read_query L, detail::read_query R, class F>
     requires detail::source_field<F, L>
           && std::same_as<typename F::value_type, typename detail::unwrap_optional<typename R::row_type>::type>
-[[nodiscard]] auto where_in(L left, F, R right)
+[[nodiscard]] auto where_in(L left, F field, R right)
 {
-    return detail::combined_query<combination_kind::in, L, R>{std::move(left), std::move(right),
-        detail::projected_column<typename L::scope_type, F>()};
+    detail::combined_query<combination_kind::in, L, R> query{std::move(left), std::move(right)};
+    query.outer = detail::link_operand<L>(query.operands, field);
+    return query;
 }
 
 template<detail::read_query L, detail::read_query R>

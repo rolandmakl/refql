@@ -32,10 +32,45 @@ enum class aggregate_kind { none, count_rows, count, count_distinct, minimum, ma
 // presence and need no conversion. These describe C++ types, not SQL types.
 enum class aggregate_input
 {
-    none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp
+    none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean
 };
 
-enum class arithmetic_op { none, add, subtract, multiply, divide };
+enum class arithmetic_op { none, add, subtract, multiply, divide, expression };
+
+// Postfix value programs are independent of SQL and bound parameter values.
+// Field and parameter leaves push one value. Operators consume their children
+// in left-to-right order. Parameter leaves follow the query's binding order.
+enum class value_operation {
+    field, parameter, add, subtract, multiply, divide, modulo, negate,
+    coalesce, nullif, conditional, predicate, convert,
+    lower, upper, length, trim, concat, substring, replace,
+    absolute, round, floor, ceil,
+    equal, not_equal, less, less_equal, greater, greater_equal, is_null, is_not_null,
+    logical_not, logical_and, logical_or, reduction, group_key, related_count
+};
+
+struct value_node
+{
+    value_operation operation;
+    aggregate_input domain;
+    column_ref column{};
+    std::size_t arguments = 0; // Variadic functions and CASE.
+    constexpr bool operator==(const value_node&) const = default;
+};
+
+using value_program = std::vector<value_node>;
+struct relationship_condition;
+
+struct value_description
+{
+    std::span<const value_node> nodes;
+    std::span<const relationship_condition> conditions;
+    constexpr value_description(std::span<const value_node> program = {},
+                                std::span<const relationship_condition> tests = {})
+        : nodes(program), conditions(tests) {}
+    constexpr value_description(const value_program& program) : nodes(program) {}
+    std::size_t parameters() const;
+};
 
 struct calculation
 {
@@ -136,6 +171,7 @@ struct sort_term
     sort_direction direction;
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    // Refers to the next ordered_counts entry, a correlated count or scalar program.
     bool related_count = false;
     constexpr bool operator==(const sort_term&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
@@ -217,6 +253,7 @@ struct window_description
     std::span<const sort_term> ordering;
     frame_edge first = frame_edge::unspecified;
     frame_edge last = frame_edge::unspecified;
+    std::span<const relationship_condition> expressions{};
 };
 
 // A relationship subquery owns its shape. Source descriptions point to
@@ -228,7 +265,7 @@ struct correlation_term
     bool operator==(const correlation_term&) const = default;
 };
 
-enum class relationship_test { exists, missing, count };
+enum class relationship_test { exists, missing, count, scalar, reduction };
 enum class relationship_issue { none, modifiers, unsupported_operand, count_overflow };
 
 struct relationship_condition
@@ -241,10 +278,20 @@ struct relationship_condition
     std::vector<correlation_term> correlation;
     std::vector<expression_node> predicate;
     std::vector<relationship_condition> nested;
+    value_program scalar;
+    // A reduction owns an optional computed input followed by an optional filter.
+    projection_term reduction{};
+    std::size_t outer_source = 0; // Parent of an embedded related_count.
+
+    value_description expression() const { return {scalar, nested}; }
 
     std::size_t parameters() const
     {
+        if (test == relationship_test::scalar)
+            return expression().parameters();
         std::size_t count = 0;
+        if (test == relationship_test::reduction)
+            for (const auto& item : nested) count += item.parameters();
         for (auto& node : predicate)
             count += node.operand_count;
         return count;
@@ -255,9 +302,20 @@ struct relationship_condition
         return test == other.test && issue == other.issue && comparison == other.comparison
             && sources.data() == other.sources.data() && sources.size() == other.sources.size()
             && joins == other.joins && correlation == other.correlation
-            && predicate == other.predicate && nested == other.nested;
+            && predicate == other.predicate && nested == other.nested && scalar == other.scalar
+            && reduction == other.reduction && outer_source == other.outer_source;
     }
 };
+
+inline std::size_t value_description::parameters() const
+{
+    std::size_t count = 0;
+    for (auto& node : nodes)
+        count += node.operation == value_operation::parameter;
+    for (auto& condition : conditions)
+        count += condition.parameters();
+    return count;
+}
 
 struct query_combination;
 
@@ -282,6 +340,11 @@ struct select_description
     std::span<const relationship_condition> relationships{};
     std::span<const relationship_condition> projected_counts{};
     std::span<const relationship_condition> ordered_counts{};
+    std::span<const value_description> expressions{};
+    // A grouping entry with source_index == dynamic_extent indexes these programs.
+    std::span<const relationship_condition> key_expressions{};
+    std::span<const relationship_condition> having_expressions{};
+    bool duplicate_key = false;
 };
 
 enum class combination_kind { union_all, union_distinct, intersect, except, exists, not_exists, in, probe, with };
@@ -298,6 +361,7 @@ struct query_combination
     const void* cte = nullptr;
     std::span<const std::string_view> names{};
     bool recursive = false;
+    std::span<const relationship_condition> operands{};
 };
 
 } // namespace refql

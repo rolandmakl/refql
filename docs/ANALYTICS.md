@@ -124,6 +124,29 @@ for lag and lead, positive bucket counts and one-based positions for
 `nth_value`. These arguments must fit signed 32 bits. Distinct window
 aggregates are outside the portable set.
 
+## Computed window inputs
+
+Window arguments, partition keys and sort expressions accept
+[scalar expressions](RELATIONAL_QUERIES.md#scalar-expressions). Apply
+`.filter(...)` before `.over(...)` to select which rows contribute to an
+aggregate while keeping every output row.
+
+```cpp
+auto by_region = refql::window().partition_by(shop % 10)
+    .order_by(id.ascending());
+auto previous = refql::lag(amount + 1).over(by_region);
+auto running = refql::sum(amount + 1).filter(amount > 0).over(
+    by_region.rows_between(refql::unbounded_preceding, refql::current_row));
+auto q = refql::select<sale>().order_by(id.ascending())
+    .project(id, previous, running);
+```
+
+Use the same expressions with `dynamic_window(q)`, including runtime
+fields checked by `resolve_as<T>`. Window argument values bind before
+partition and ordering operands, then frame offsets. Prepared execution
+checks these programs and the sort directions. To window the results
+of a computed grouping, project the keys and aggregates into a CTE first.
+
 ## Frames
 
 ```cpp

@@ -15,17 +15,56 @@ struct returning_write
     Write command;
     Projection projection;
 
+    // Keep the program separate from its typed operands. This also expands
+    // compact arithmetic into the same row-local form as other expressions.
+    std::vector<relationship_condition> expressions = [this] {
+        std::vector<relationship_condition> programs;
+        if constexpr (requires { projection.items; }) {
+            auto add = [&]<class I>(const I& item) {
+                if constexpr (row_value<I>)
+                    programs.push_back(scalar_shape<single_scope<entity_type, void>>(item));
+            };
+            std::apply([&](const auto&... items) { (add(items), ...); }, projection.items);
+        }
+        return programs;
+    }();
+
     auto fields() const { return projection.fields(); }
+
+    void visit(auto& bind) const
+    {
+        command.visit(bind);
+        if constexpr (requires { projection.visit(bind); }) projection.visit(bind);
+    }
 };
+
+template<class I>
+concept returning_value = row_value<I> && !count_item<I>;
 
 template<class T>
 struct returnable
 {
-    template<typed_field... Fields>
-        requires valid_selection<single_scope<T, void>, Fields...>
+    template<class V>
+    [[nodiscard]] static auto resolve_as(std::string_view name)
+    {
+        return select<T>().template resolve_as<V>(name);
+    }
+
+    template<class... Fields>
+        requires ((typed_field<Fields> || returning_value<Fields>) && ...)
+              && valid_selection<single_scope<T, void>, Fields...>
     auto returning(this auto self, Fields... fields) requires (decltype(self)::ready)
     {
-        auto query = select<T>().project(fields...);
+        auto query = select<T>().project(std::move(fields)...);
+        return returning_write{std::move(self), std::move(query.projection)};
+    }
+
+    template<reflected_record R, std::meta::info... Members, class... Items>
+        requires (sizeof...(Items) > 0) && ((typed_field<Items> || returning_value<Items>) && ...)
+              && requires(assignment<Members, Items>... mappings) { select<T>().template project<R>(mappings...); }
+    auto returning(this auto self, assignment<Members, Items>... mappings) requires (decltype(self)::ready)
+    {
+        auto query = select<T>().template project<R>(std::move(mappings)...);
         return returning_write{std::move(self), std::move(query.projection)};
     }
 
@@ -35,11 +74,12 @@ struct returnable
         return returning_write{std::move(self), named_projection<T, R>{}};
     }
 
-    template<std::ranges::input_range Range>
+    template<std::ranges::input_range Range, returning_value... Items>
         requires std::same_as<std::ranges::range_value_t<Range>, dynamic_field<T>>
-    auto returning(this auto self, Range&& fields) requires (decltype(self)::ready)
+              && (sizeof...(Items) == 0 || valid_selection<single_scope<T, void>, Items...>)
+    auto returning(this auto self, Range&& fields, Items... items) requires (decltype(self)::ready)
     {
-        return select<T>().project(std::forward<Range>(fields)).transform([&](auto&& query) {
+        return select<T>().project(std::forward<Range>(fields), std::move(items)...).transform([&](auto&& query) {
             return returning_write{std::move(self), std::move(query.projection)};
         });
     }

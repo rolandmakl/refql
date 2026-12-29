@@ -293,6 +293,50 @@ The writer visits comparison operands left to right, then limit and offset.
 Full rows are decoded through the M3 mapper. The [range test](tests/query/range.cpp)
 consumes the same request contract in C++20 without SQLite.
 
+**Numeric projections (M25a–M25f).** [Nested expressions](docs/RELATIONAL_QUERIES.md#nested-arithmetic)
+use postfix value nodes alongside the predicate sequence. The compiler
+builds static descriptions of typed trees with `std::define_static_array`.
+Runtime expressions carry checked source positions and owned parameters.
+A projection lends its descriptions to the usual ADL dispatch. Both
+drivers validate each program before rendering. Parameters appear in
+left-to-right leaf order within each projection, ahead of the filters.
+[D104](docs/DECISIONS.md#d104--composable-numeric-projections) records
+the range checks and PostgreSQL query size constraint.
+
+**Scalar expressions (M25g–M25l).** Both SELECT builders use the same
+typed functions after checking the field domain. A value program can
+include ordinary predicates as leaves, so CASE can reuse the existing
+comparison, IN and relationship logic. Computed filters and ordering
+store their programs and operands alongside correlated predicates and
+counts. Prepared statements snapshot the programs and nested predicates.
+The C++20 drivers receive non-owning descriptions through existing ADL
+calls. The result type selects the same decoder for a computed column
+as for a stored field, including caller-owned PMR allocation.
+See [D105](docs/DECISIONS.md#d105--scalar-expressions-in-select-queries).
+
+**Computed grouping, aggregates and windows (M25m–M25o).** A grouped
+builder owns computed keys and their bindings. Matching subexpressions
+become references to those keys. Each aggregate program separates
+row-level inputs and filters from group-level comparisons. A window
+owns its partition and order expressions, with frame offsets bound last.
+The drivers consume these descriptions through the existing SELECT
+operations. See [D106](docs/DECISIONS.md#d106--computed-keys-and-aggregate-inputs).
+
+**Writes and correlations (M25p–M25r).** The C++20 descriptions carry
+ordered expression programs for computed assignments, returned columns
+and subquery operands. A relationship count inside a program records
+the parent source separately from the child scope. The existing ADL
+operations consume these descriptions synchronously. Prepared handles
+copy the structure before dispatch returns and check it before rebinding.
+See [D107](docs/DECISIONS.md#d107--expressions-in-writes-and-correlations).
+
+**Execution of computed queries (M25s–M25v).** Projection types select
+the existing decoders for owning, borrowed and PMR results. Async
+preparation snapshots the command and runs the same preparation on
+the selected worker. Both paths use the existing connection and handle
+ADL overloads. See [D108](docs/DECISIONS.md#d108--running-computed-queries)
+and the [execution guide](docs/RELATIONAL_QUERIES.md#running-computed-queries).
+
 **Dynamic query path (M6b).** `dynamic_select<T>()` creates a stable,
 mutable builder. `.dynamic()` on a typed query transfers its clauses and
 values into the same representation. A dynamic predicate owns a vector of

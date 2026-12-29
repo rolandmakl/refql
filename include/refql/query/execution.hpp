@@ -48,6 +48,8 @@ result<void> validate_select(const Projection& projection, const select_descript
             return refql::unexpected(error{-1, -1, "ungrouped aggregate cannot order by a source field", "select"});
     }
     if constexpr (grouped_scope<Scope>) {
+        if (description.duplicate_key)
+            return refql::unexpected(error{-1, -1, "duplicate computed grouping key", "select"});
         if (description.grouping.empty())
             return refql::unexpected(error{-1, -1, "empty grouping", "select"});
         auto allowed = [&](projection_term term) {
@@ -55,18 +57,18 @@ result<void> validate_select(const Projection& projection, const select_descript
                 || std::ranges::contains(description.grouping, term.column);
         };
         for (auto order : description.ordering)
-            if (!allowed(order.expression()))
+            if (!order.related_count && !allowed(order.expression()))
                 return refql::unexpected(error{-1, -1, "ordering field is not a grouping key", "select"});
 
         if constexpr (!static_grouped_scope<Scope>) {
             for (auto field : projection.fields())
-                if (field.window == window_kind::none && (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
+                if (field.arithmetic.operation != arithmetic_op::expression && field.window == window_kind::none && (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
                     && !field.arithmetic.parameter && !allowed({field.arithmetic.right}))))
                     return refql::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
             for (auto node : description.having) {
                 using enum expression_op;
                 if (node.operation != logical_and && node.operation != logical_or
-                    && node.operation != logical_not
+                    && node.operation != logical_not && node.operation != relationship
                     && (!allowed(node.expression()) || (node.compares_fields() && !allowed({node.other}))))
                     return refql::unexpected(error{-1, -1, "HAVING field is not a grouping key", "select"});
             }
@@ -178,20 +180,35 @@ auto with_description(const Query& query, const Projection& projection, const So
         description.sources = sources;
         description.projection = projection.fields();
         auto dispatch = [&] {
-            if constexpr (requires { projection.template describe_windows<typename Query::scope_type>(); }) {
-                auto specs = projection.template describe_windows<typename Query::scope_type>();
+            if constexpr (requires(typename Projection::window_storage& storage) {
+                              projection.template describe_windows<typename Query::scope_type>(storage);
+                          }) {
+                typename Projection::window_storage storage;
+                auto specs = projection.template describe_windows<typename Query::scope_type>(storage);
                 description.windows = specs;
                 return run(description);
             } else {
                 return run(description);
             }
         };
-        if constexpr (requires { projection.describe_counts(); }) {
-            auto counts = projection.describe_counts();
-            description.projected_counts = counts;
-            return dispatch();
+        auto with_counts = [&] {
+            if constexpr (requires { projection.describe_counts(); }) {
+                auto counts = projection.describe_counts();
+                description.projected_counts = counts;
+                return dispatch();
+            } else {
+                return dispatch();
+            }
+        };
+        if constexpr (requires(typename Projection::expression_storage& storage) {
+                          projection.template describe_values<typename Query::scope_type>(storage);
+                      }) {
+            typename Projection::expression_storage storage;
+            auto programs = projection.template describe_values<typename Query::scope_type>(storage);
+            description.expressions = programs;
+            return with_counts();
         } else {
-            return dispatch();
+            return with_counts();
         }
     });
 }

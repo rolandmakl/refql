@@ -17,6 +17,7 @@ namespace refql {
 namespace detail {
 
 struct window_specification {};
+struct programmed_aggregate_tag {};
 
 template<class T>
 concept typed_field = std::same_as<T, field_expression<T::member, typename T::role_type>>;
@@ -119,6 +120,9 @@ struct aggregate_expression
     template<std::derived_from<window_specification> Window> requires (Kind != aggregate_kind::count_distinct)
     [[nodiscard]] auto over(Window window) const;
 
+    template<class Predicate>
+    [[nodiscard]] auto filter(Predicate predicate) const;
+
     template<class Scope>
     static constexpr bool accepted = Kind == aggregate_kind::count_rows || in_scope<Field, Scope>;
 
@@ -184,7 +188,10 @@ private:
 };
 
 template<class T>
-concept aggregate = std::same_as<T, aggregate_expression<T::kind, typename T::field>>;
+concept programmed_aggregate = std::derived_from<T, programmed_aggregate_tag>;
+
+template<class T>
+concept aggregate = programmed_aggregate<T> || std::same_as<T, aggregate_expression<T::kind, typename T::field>>;
 
 } // namespace detail
 

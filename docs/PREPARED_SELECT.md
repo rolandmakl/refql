@@ -46,7 +46,8 @@ This example assumes positive IDs. Preparation validates the structure
 and prepares a native statement immediately. It does not execute the query
 or retain the initial operands. Every execution takes a complete query.
 The normal expression operators check value types and the query owns
-its operands. Binding visits WHERE, HAVING, LIMIT and OFFSET in that order.
+its operands. In this example binding visits WHERE before LIMIT. Projection
+operands precede the filter. Computed correlations bind after both branches.
 A value codec can still fail at execution.
 
 ## What must match
@@ -63,6 +64,7 @@ before binding. No query or span into its storage needs to survive preparation.
 | Different [window](ANALYTICS.md) offset, bucket count or ROWS distance | Bind the new checked value |
 | Different window partition, ordering or frame edge kind | Prepare a separate statement |
 | Changes inside a CTE, recursive branch, subquery or set operation | Apply the same rules in each branch |
+| Different runtime expression field, operation or nested relationship filter structure | Prepare a separate statement |
 | Different comparison operand or text length | Bind the new value |
 | Different nonnegative LIMIT or OFFSET value | Bind it when that clause was prepared |
 | Different IN elements with the same count | Bind new elements, preserving order |

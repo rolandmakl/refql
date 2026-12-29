@@ -87,16 +87,19 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Update or erase matching rows | `update<T>()`, `erase<T>()`, `dynamic_update<T>()`, `dynamic_erase<T>()`, `set`, `where`, `all_rows`, `execute` | [Mutations](MUTATIONS.md) |
 | Reuse an UPDATE or DELETE | `prepare_update(db, query)`, `prepare_erase(db, query)`, then `execute(query)` on the handle | [Prepared mutations](MUTATIONS.md#reusing-a-statement) |
 | Compare fields, calculate values and filter strings | Field operators, `between`, `like`, `contains`, `starts_with`, `ends_with` | [Expressions](RELATIONAL_QUERIES.md#expressions) |
+| Filter, project and order by computed values | `coalesce`, `nullif`, `case_when`, numeric `cast<T>`, text and math functions | [Scalar expressions](RELATIONAL_QUERIES.md#scalar-expressions) |
+| Project nested arithmetic | Numeric operators, `resolve_as<T>`, checked runtime arithmetic and `as<T>` | [Numeric projections](RELATIONAL_QUERIES.md#nested-arithmetic) |
 | Remove duplicates | `distinct`, `count_distinct` | [Distinct values](RELATIONAL_QUERIES.md#expressions) |
 | Check cardinality | `exists`, `first`, `one` | [Cardinality](RELATIONAL_QUERIES.md#cardinality-and-composition) |
 | Compose queries | `where_in`, `where_exists`, `where_not_exists`, `union_all`, `union_distinct`, `intersect`, `except` | [Composition](RELATIONAL_QUERIES.md#cardinality-and-composition) |
+| Prepare an insert command or calculate returned values | `prepare_insert(db, command)`, `returning(expression, ...)`, `returning<R>(into<...>(...), ...)` | [Computed writes](RELATIONAL_QUERIES.md#computed-writes) |
 | Write and project changes | `insert(record)`, `insert_select`, `dynamic_insert_select`, `upsert`, `dynamic_upsert`, `do_nothing`, `returning` | [Writing rows](RELATIONAL_QUERIES.md#writing-rows) |
 | Select output | `project`, `project<R>`, `into` | [Typed](PROJECTIONS.md) and [runtime](DYNAMIC_PROJECTIONS.md) projections |
 | Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |
 | Combine tables | `inner_join`, `left_join`, `relationship` | [Joins](JOINS.md) and [joined output](JOINED_QUERIES.md) |
 | Load related records | `<refql/relationships.hpp>`, `include`, `to_one`, `to_many`, `through`, `through_keys`, `resolve_relationship` | [Relationship loading](RELATIONSHIP_LOADING.md) |
 | Filter or count related records | `<refql/relationships.hpp>`, `where_has`, `where_missing`, `has`, `missing`, `related_count` | [Relationship predicates](RELATIONSHIP_PREDICATES.md) |
-| Compute totals | `count`, `sum`, `avg`, `min`, `max` | [Aggregates](AGGREGATES.md) |
+| Compute totals | `count`, `count_distinct`, `sum`, `avg`, `min`, `max`, `.filter(predicate)` | [Aggregates](AGGREGATES.md) |
 | Group and filter results | `group_by`, `having`, `group_keys` | [Typed](GROUPING.md) and [runtime](DYNAMIC_GROUPING.md) groups |
 | Reuse a SELECT | `prepare_select(db, query)`, then `execute(query)`, `execute_batch(query)` or `stream(query)` on the handle | [Prepared SELECTs](PREPARED_SELECT.md) |
 | Read results | `execute(db, query)`, `stream(db, query)` | [Streaming](STREAMING.md) and [lifetimes](LIFETIMES.md) |

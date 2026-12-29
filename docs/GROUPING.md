@@ -63,9 +63,45 @@ The example prints
 2 had 2 readings
 ```
 
+## Computed keys and HAVING
+
+For a distribution of measurements, group by a bucket and count the
+readings in each bucket. The example uses the nullable integer `value`
+from the example above. Each bucket covers ten nonnegative values.
+The filter on the count affects only that aggregate.
+
+```cpp
+auto bucket = value / 10;
+auto high = refql::count().filter(value >= 50);
+auto query = refql::select<reading>()
+    .where(value >= 0)
+    .group_by(bucket)
+    .having((bucket >= 2) && (high > 0))
+    .order_by(bucket.ascending())
+    .project(bucket, refql::count(), high);
+```
+
+The output type is `std::tuple<std::optional<int>, std::int64_t, std::int64_t>`.
+The WHERE clause does not narrow the reflected nullability. You can
+mix fields and computed keys, reuse a key inside a larger expression
+and order by a filtered aggregate. Each key binds its operands once.
+
+Reuse the same expression for the group and its references. The compiler
+checks static fields and expression types. The builder also checks the
+resolved columns, operators and values. For example, grouping by
+`value / 10` does not permit projecting `value / 20` unless `value`
+itself is a key. Execution rejects mismatched references and duplicate
+computed keys. A prepared query can change the divisor consistently
+wherever the key appears.
+
+For a runtime choice use `q.resolve_as<std::optional<int>>("value")`,
+check the result and pass `*resolved / 10` to `group_by` on either builder.
+These expressions have typed outputs. A variable-length list of raw
+fields keeps the [dynamic row contract](DYNAMIC_GROUPING.md).
+
 ## Group and result types
 
-- Pass one or more distinct persisted fields to `group_by`. Use qualified
+- Pass one or more distinct fields or scalar expressions to `group_by`. Use qualified
   fields to distinguish source roles. The compiler resolves each key to a
   source and field index. Two ways of naming the same field identify one key.
 - Every bare field in `project`, `having` or `order_by` must be a key.
@@ -104,7 +140,8 @@ The grouped builder owns its input, HAVING values, predicate nodes and
 ordering. Chaining returns a new value. The description borrows storage
 from the builder, so keep it alive and unmoved while inspecting a
 description. Building the query performs no I/O. Both execution modes
-bind WHERE operands first, then HAVING operands, limit and offset.
+bind the projection, WHERE, computed keys, HAVING, ordering and paging
+in that order.
 A stream owns its cursor after opening and can outlive the query.
 
 See the [SQLite comparisons](../tests/query/grouping.cpp),

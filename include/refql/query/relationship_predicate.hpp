@@ -46,11 +46,33 @@ auto relationship_filter(Path path, relationship_test test)
 }
 
 template<class Parent>
-struct count_expression : related_count_tag
+struct count_expression : related_count_tag, scalar_tag
 {
     using value_type = std::int64_t;
     using parent_type = Parent;
     bound_relationship relation;
+    static constexpr bool runtime_shape = true;
+    static constexpr bool compact = false;
+
+    template<class S>
+    static consteval bool accepts() { return !grouped_scope<S> && S::template accepts<Parent, unqualified>(); }
+
+    template<class S>
+    static consteval bool nullable() { return false; }
+
+    template<class S>
+    static consteval calculation describe()
+    {
+        return {.operation = arithmetic_op::expression, .domain = aggregate_input::i64};
+    }
+
+    template<class S>
+    void emit(value_storage& storage) const
+    {
+        storage.conditions.push_back(relation.shape);
+        storage.conditions.back().outer_source = S::template source_index<Parent, unqualified>();
+        storage.nodes.push_back({value_operation::related_count, aggregate_input::i64});
+    }
 
     void visit(auto& bind) const { relation.visit(bind); }
 
@@ -93,7 +115,7 @@ template<class Edge>
 template<class Edge>
 [[nodiscard]] auto related_count(const Edge& edge)
 {
-    return detail::count_expression<typename Edge::parent>{{}, detail::describe_test(edge, relationship_test::count)};
+    return detail::count_expression<typename Edge::parent>{{}, {}, detail::describe_test(edge, relationship_test::count)};
 }
 
 } // namespace refql

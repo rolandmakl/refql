@@ -10,10 +10,14 @@ namespace refql::sql {
 // correlated condition to precede an outer HAVING, LIMIT or OFFSET in SQL.
 inline std::size_t parameter_count(select_description d)
 {
-    if (d.combination)
-        return parameter_count(d.combination->left) + parameter_count(d.combination->right);
+    if (d.combination) {
+        auto total = parameter_count(d.combination->left) + parameter_count(d.combination->right);
+        for (const auto& expr : d.combination->operands) total += expr.parameters();
+        return total;
+    }
     std::size_t n = d.has_limit + d.has_offset;
     n += projection_slots(d);
+    for (const auto& key : d.key_expressions) n += key.parameters();
     for (const auto& test : d.ordered_counts) n += test.parameters();
     for (auto node : d.predicate)
         n += node.operand_count;
@@ -27,6 +31,21 @@ inline result<std::string> combination_sql(select_description root, std::string_
 {
     auto invalid = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "select"}); };
     std::vector<const void*> bindings;
+    auto resolve = [&](select_description& query, std::vector<source_description>& resolved) {
+        if (!bindings.empty() && std::ranges::any_of(query.sources, &source_description::cte)) {
+            resolved.assign(query.sources.begin(), query.sources.end());
+            for (auto& source : resolved) {
+                if (!source.cte)
+                    continue;
+                auto it = std::ranges::find(bindings, source.cte);
+                if (it == bindings.end())
+                    return false;
+                source.binding = it - bindings.begin();
+            }
+            query.sources = resolved;
+        }
+        return true;
+    };
     auto render = [&](auto& self, select_description query, std::size_t start, std::size_t depth,
                       std::string condition) -> result<std::string> {
         using enum combination_kind;
@@ -34,18 +53,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
             return invalid("too many parameters");
         if (!query.combination) {
             std::vector<source_description> resolved;
-            if (!bindings.empty() && std::ranges::any_of(query.sources, &source_description::cte)) {
-                resolved.assign(query.sources.begin(), query.sources.end());
-                for (auto& source : resolved) {
-                    if (!source.cte)
-                        continue;
-                    auto it = std::ranges::find(bindings, source.cte);
-                    if (it == bindings.end())
-                        return invalid("unbound CTE source");
-                    source.binding = it - bindings.begin();
-                }
-                query.sources = resolved;
-            }
+            if (!resolve(query, resolved)) return invalid("unbound CTE source");
             if (auto status = validate(query, maximum - start, -1, -1); !status)
                 return refql::unexpected(std::move(status.error()));
             // Nested pages use a single disjunction so a correlation applies
@@ -157,29 +165,49 @@ inline result<std::string> combination_sql(select_description root, std::string_
         }
         const auto next = start + parameter_count(left);
         if (kind == exists || kind == not_exists || kind == in) {
-            auto field = [](select_description d, column_ref col, std::size_t scope) {
+            // Visit both branches before the correlation operands, even
+            // though SQL places the outer expression before the subquery.
+            auto slot = next + parameter_count(right);
+            if (slot > maximum) return invalid("too many parameters");
+            std::size_t operand = 0;
+            auto field = [&](select_description d, column_ref col, std::size_t scope) -> result<std::string> {
                 builder name(32);
                 name.scope = scope;
-                append_column(name, d.sources, col);
+                if (col.source_index == std::dynamic_extent) {
+                    if (col.field_index != operand || operand >= node.operands.size())
+                        return invalid("missing correlation expression");
+                    const auto& expr = node.operands[operand++];
+                    if (expr.scalar.empty()) return invalid("empty correlation expression");
+                    std::vector<source_description> resolved;
+                    if (!resolve(d, resolved)) return invalid("unbound CTE source");
+                    if (auto status = validate_scalar(expr, d.sources, expr.scalar.back().domain,
+                                                      maximum - slot, -1, -1, d.joins); !status)
+                        return refql::unexpected(std::move(status.error()));
+                    append_scalar(name, expr.expression(), d.sources, schema, prefix, slot);
+                } else {
+                    if (col.source_index >= d.sources.size()
+                        || col.field_index >= d.sources[col.source_index].table.columns.size())
+                        return invalid("unknown correlation field");
+                    append_column(name, d.sources, col);
+                }
                 return std::move(name).finish();
-            };
-            auto valid = [](select_description d, column_ref col) {
-                return col.source_index < d.sources.size()
-                    && col.field_index < d.sources[col.source_index].table.columns.size();
             };
             std::string link, predicate;
             if (kind == in) {
-                if (!valid(left, outer))
-                    return invalid("unknown IN field");
-                predicate = field(left, outer, depth) + " IN (";
+                auto lhs = field(left, outer, depth);
+                if (!lhs) return lhs;
+                predicate = *lhs + " IN (";
             } else {
-                if (outer.source_index != std::dynamic_extent) {
-                    if (!valid(left, outer) || !valid(right, inner))
-                        return invalid("unknown correlation field");
-                    link = field(right, inner, depth + 1) + " = " + field(left, outer, depth);
+                if (outer.source_index != std::dynamic_extent || !node.operands.empty()) {
+                    auto lhs = field(left, outer, depth);
+                    if (!lhs) return lhs;
+                    auto rhs = field(right, inner, depth + 1);
+                    if (!rhs) return rhs;
+                    link = *rhs + " = " + *lhs;
                 }
                 predicate = kind == exists ? "EXISTS (" : "NOT EXISTS (";
             }
+            if (operand != node.operands.size()) return invalid("unused correlation expression");
             auto sub = self(self, right, next, depth + 1, std::move(link));
             if (!sub)
                 return sub;

@@ -165,6 +165,7 @@ struct insert_description
     const select_description* source = nullptr;
     std::span<const projection_term> returning{};
     std::span<const std::size_t> conflict_columns{};
+    std::span<const relationship_condition> returning_expressions{};
 };
 
 // Assignments bind first, in builder order. Predicate slots are local to WHERE.
@@ -178,6 +179,8 @@ struct mutation_description
     std::span<const calculation> calculations{};
     std::span<const projection_term> returning{};
     std::span<const relationship_condition> relationships{};
+    std::span<const relationship_condition> assignment_expressions{};
+    std::span<const relationship_condition> returning_expressions{};
 };
 
 template<class Writer>

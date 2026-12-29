@@ -130,11 +130,13 @@ Source and operand types are checked where known at compile time. Before
 either execution mode dispatches, every bare field in projection, ordering
 and HAVING must match a selected key, including inherited ordering and
 nested predicates. Aggregate arguments may reference other in-scope
-fields. A non-key returns a query error. WHERE operands bind first,
-followed by HAVING operands, limit and offset. Each list consumes one
+fields. A non-key returns a query error. Projection operands bind first,
+followed by WHERE, computed keys, HAVING, ordering, limit and offset. Each list consumes one
 slot per value. An empty list evaluates to false and consumes no slots.
 
 A [stream](STREAMING.md) owns a copy of the decoder and can outlive
-the query. The [backend description](BACKENDS.md#grouping-and-having)
-is unchanged from M8b.2. See the [SQL comparisons](../tests/query/dynamic_grouping.cpp)
+the query. For a computed key chosen by persisted name use
+[`resolve_as<T>` and typed grouping](GROUPING.md#computed-keys-and-having).
+See the [backend description](BACKENDS.md#grouping-and-having),
+[SQL comparisons](../tests/query/dynamic_grouping.cpp)
 and [compile-time rejections](../tests/query/invalid.cpp).

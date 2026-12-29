@@ -7,12 +7,12 @@
 #include <string_view>
 
 #include <refql/error.hpp>
-#include <refql/query/field.hpp>
+#include <refql/query/dynamic_arithmetic.hpp>
 
 namespace refql {
 
 template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
-class dynamic_field
+class dynamic_field : public detail::numeric_operations<Scope>
 {
     using predicate_type = dynamic_predicate<T, typename Scope::template source_at<0>::role_type, Scope>;
     std::size_t index_;
@@ -111,6 +111,25 @@ public:
             }
         }
         std::unreachable();
+    }
+
+    [[nodiscard]] result<dynamic_number<Scope>> numeric() const
+    {
+        return visit<dynamic_number<Scope>>([]<detail::numeric_field F>(F f) { return dynamic_number<Scope>(f); });
+    }
+
+    template<class V> requires detail::scalar_type_supported<detail::number_type<V>>
+    [[nodiscard]] auto as() const -> result<detail::resolved_scalar<Scope, V>>
+    {
+        using value = detail::resolved_scalar<Scope, V>;
+        return visit<value>([]<class F>(F f) requires std::constructible_from<value, F> { return value(f); });
+    }
+
+    [[nodiscard]] result<dynamic_number<Scope>> combine(value_operation op, auto rhs) const
+    {
+        auto expr = numeric();
+        if (!expr) return refql::unexpected(std::move(expr.error()));
+        return std::move(*expr).combine(op, std::move(rhs));
     }
 
     class ordering

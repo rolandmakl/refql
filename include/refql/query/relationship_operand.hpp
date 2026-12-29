@@ -19,6 +19,7 @@ struct relationship_parameter
         long, unsigned long, long long, unsigned long long, float, double, std::string,
         std::vector<std::byte>, std::chrono::sys_seconds>;
     scalar value;
+    bool operator==(const relationship_parameter&) const = default;
 
     template<class Writer>
     friend result<void> bind_value(Writer& writer, int slot, const relationship_parameter& parameter)
@@ -29,6 +30,20 @@ struct relationship_parameter
             else
                 return refql::unexpected(error{-1, -1, "unsupported relationship operand", "bind"});
         }, parameter.value);
+    }
+};
+
+// Temporary for dynamic projection dispatch and owned by prepared snapshots.
+struct value_storage
+{
+    value_program nodes;
+    std::vector<relationship_condition> conditions;
+
+    operator value_description() const { return {nodes, conditions}; }
+
+    bool matches(value_description other) const
+    {
+        return std::ranges::equal(nodes, other.nodes) && std::ranges::equal(conditions, other.conditions);
     }
 };
 
@@ -63,6 +78,30 @@ struct bound_relationship
             bind(value);
     }
 };
+
+// Filters and ordering can carry a scalar program in the same position
+// as a correlated subquery. Both own a heterogeneous list of parameters.
+template<class Scope>
+relationship_condition scalar_shape(const auto& item)
+{
+    value_storage storage;
+    item.template emit<Scope>(storage);
+    relationship_condition result;
+    result.test = relationship_test::scalar;
+    result.scalar = std::move(storage.nodes);
+    result.nested = std::move(storage.conditions);
+    return result;
+}
+
+template<class Scope>
+bound_relationship bind_scalar(const auto& item)
+{
+    bound_relationship result;
+    result.shape = scalar_shape<Scope>(item);
+    auto capture = [&](const auto& value) { result.add(value); };
+    item.visit(capture);
+    return result;
+}
 
 struct relationship_bindings
 {
