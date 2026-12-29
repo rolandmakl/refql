@@ -7,6 +7,19 @@ namespace refql { struct memory_resource; }
 
 namespace refql::async {
 
+namespace detail {
+
+// A stop request racing a native failure must preserve the native diagnostic.
+template<class Query, class T>
+result<T> finish_stoppable(result<T> value, std::optional<clock::time_point> deadline)
+{
+    if (!value && std::any_cast<typename Query::interruption>(&value.error().details))
+        return interrupted(deadline && clock::now() >= *deadline ? errc::deadline_exceeded : errc::cancelled);
+    return value;
+}
+
+} // namespace detail
+
 /// Move-only routing handle. The native object never leaves its worker.
 template<class C, class Plan>
 class prepared
@@ -36,6 +49,19 @@ class prepared
         route_ = std::make_shared<ticket>(std::move(group), worker.index, local);
         worker.plans.push_back({route_, std::move(local)});
         worker.snapshot();
+    }
+
+    auto submit_input(auto&& input, submission_options options, auto... args) const
+    {
+        return schedule([input = std::move(input), deadline = options.deadline, args...]
+            (Plan& plan, std::stop_token stop) mutable {
+            if constexpr (requires { plan.execute_stoppable(stop, input, args...); }) {
+                return detail::finish_stoppable<typename Plan::query_type>(
+                    plan.execute_stoppable(stop, input, args...), deadline);
+            } else {
+                return plan.execute(input, args...);
+            }
+        }, options);
     }
 
 public:
@@ -74,7 +100,7 @@ public:
     template<class Input> requires requires(Plan& plan, Input& input) { plan.execute(input); }
     [[nodiscard]] auto execute(Input input, submission_options options = {}) const
     {
-        return schedule([input = std::move(input)](Plan& plan) { return plan.execute(input); }, options);
+        return submit_input(std::move(input), options);
     }
 
     [[nodiscard]] auto execute(submission_options options = {}) const
@@ -87,9 +113,7 @@ public:
         requires requires(Plan& plan, Input& input, Memory memory) { plan.execute(input, memory); }
     [[nodiscard]] auto execute(Input input, Memory memory, submission_options options = {}) const
     {
-        return schedule([input = std::move(input), memory](Plan& plan) {
-            return plan.execute(input, memory);
-        }, options);
+        return submit_input(std::move(input), options, memory);
     }
 
     template<class Input, std::same_as<memory_resource> Memory>

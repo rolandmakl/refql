@@ -453,10 +453,11 @@ inline builder select_buffer(select_description query)
                    + predicate_size(query.predicate) + predicate_size(query.having));
 }
 
+template<class Extension = std::nullptr_t>
 inline void append_select(builder& sql, select_description query, std::string_view schema,
                           char prefix, std::size_t& slot, auto aggregate, auto ordering,
                           void (*append_guard)(builder&, const select_description&) = nullptr,
-                          std::string_view extra_condition = {})
+                          std::string_view extra_condition = {}, Extension extension = nullptr)
 {
     auto sources = query.sources;
     std::size_t window = 0;
@@ -498,6 +499,8 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         for (auto field : query.projection)
             project(field);
     }
+    if constexpr (!std::is_same_v<Extension, std::nullptr_t>)
+        extension.project(sql);
     auto relation = [&](source_description source) {
         if (source.cte)
             sql.append("c").number(source.binding);
@@ -522,6 +525,8 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         sql.append(join.explicit_on ? comparison_sql(join.comparison) : " = ");
         append_column(sql, sources, join.foreign_key);
     }
+    if constexpr (!std::is_same_v<Extension, std::nullptr_t>)
+        extension.join(sql);
     if (!query.predicate.empty()) {
         sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, expression, query.ordering);

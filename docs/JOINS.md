@@ -1,5 +1,9 @@
 # Foreign-key joins (M8a.2)
 
+Use a join for flat rows, such as one row per book and author pair.
+For one result per parent with optional records or nested collections,
+see [choosing a loading strategy](RELATIONSHIP_LOADING.md#choosing-a-loading-strategy).
+
 `inner_join` and `left_join` add one [source](SOURCES.md) at a time.
 Pass the new source first and the referencing column second. The column's
 [foreign-key annotation](SCHEMA.md#foreign-keys) or

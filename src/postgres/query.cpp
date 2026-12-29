@@ -1,4 +1,6 @@
 #include "select.hpp"
+#include "identifier.hpp"
+#include "../sql/relationship.hpp"
 #include "aggregate.hpp"
 #include "state.hpp"
 #include "../sql/insert.hpp"
@@ -80,6 +82,22 @@ void append_order(sql::builder& out, sort_term sort, const select_description& q
 }
 
 } // namespace
+
+std::size_t relationship_capacity(connection&) { return 65535; }
+
+result<prepared_statement> prepare_relationship(connection& db, table_definition table, relationship_request request)
+{
+    for (auto column : request.match)
+        if (column.field_index >= table.types.size())
+            return refql::unexpected(error{-1, -1, "invalid relationship column", "include"});
+    auto text = sql::relationship_sql(request, db.schema_prefix(), '$', relationship_capacity(db),
+        detail::append_aggregate,
+        [&](sql::builder& out, sort_term term) { append_order(out, term, request.query); },
+        [&](sql::builder& out, std::size_t i) { out.append("::").append(detail::type_name(table.types[i])); });
+    if (!text)
+        return refql::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
 
 result<prepared_statement> prepare_insert_handle(connection& db, insert_description description)
 {

@@ -466,6 +466,33 @@ callbacks and statement execution and failure counts for both backends.
 For async pools, track queue depth, wait times and worker utilization.
 Measure the overhead with instrumentation enabled and disabled.
 
+## M23 — Relationship loading
+
+Complete. [Usage guide](docs/RELATIONSHIP_LOADING.md), [design decision](docs/DECISIONS.md#d102--explicit-batched-relationship-loading)
+and [shared integration tests](tests/query/relationships.cpp). M21 and M22 remain deferred.
+
+| Step | Delivered |
+|---|---|
+| M23a | Direct `to_one` and `to_many` paths over foreign keys and logical references. |
+| M23b | Inferred `through<^^Junction>` and directed two-member junctions. |
+| M23c | Ordered composite endpoints via `through_keys` and explicit directions for self relationships. |
+| M23d | Typed and dynamic `include` on root records and projections. |
+| M23e | Checked runtime endpoint and junction selection by persisted names. |
+| M23f | Owning tuples, optional single targets, empty collections and cardinality diagnostics. |
+| M23g | Positional named aggregate projections. |
+| M23h | Explicit `into`, `root` and zero-based `included<I>` mappings. |
+| M23i | Flattened fields, hidden association keys and projected junction payloads. |
+| M23j | Recursive caller-owned PMR result storage and `pmr_result_t`. |
+| M23k | Bounded position-based batches and common ADL dispatch. |
+| M23l | SQLite execution with the connection's variable limit. |
+| M23m | PostgreSQL execution with typed parameter casts. |
+| M23n | Multiple sibling and nested includes with independent collection assembly. |
+| M23o | Child predicates, ordering, per-parent offset and limit. |
+| M23p | Reusable prepared handles and runtime shape checks. |
+| M23q | Worker-affine async execution, prepared jobs and cooperative cancellation. |
+| M23r | Owning streams with bounded root pages and independent async delivery capacity. |
+| M23s | [Benchmarks](docs/BENCHMARKS.md#m23-relationship-loading) comparing joins, repeated lookups, direct and junction loading, preparation and PMR. |
+
 ## C13 — Optional storage
 
 Deferred. Retain `std::optional` for nullable values, lookup results and
@@ -863,6 +890,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M20 — Optional asynchronous execution | M20a–M20k complete ([guide](docs/ASYNC.md), [measurements](docs/BENCHMARKS.md#m20-asynchronous-execution)). |
 | M21 — Optimistic concurrency control | Deferred |
 | M22 — Observability, tracing and runtime statistics | Deferred |
+| M23 — Relationship loading | M23a–M23s complete ([guide](docs/RELATIONSHIP_LOADING.md), [measurements](docs/BENCHMARKS.md#m23-relationship-loading)). |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |

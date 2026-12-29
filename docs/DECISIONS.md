@@ -1856,3 +1856,30 @@ A monotonic arena reduced teardown costs on allocation-heavy records,
 but vector growth retained old buffers. Allow a caller capacity hint
 without issuing an extra count query. The [end-to-end runs](PMR.md#end-to-end-results)
 compare both cases. Ordinary allocation remains the default.
+
+## D102 — Explicit batched relationship loading
+
+Keep entity definitions independent of result cardinality. An explicit
+[include](RELATIONSHIP_LOADING.md) selects the direction and result shape.
+Use ordered relationship tokens for composite endpoints, and infer a
+junction direction only when exactly one of two endpoints matches the
+root. Runtime names resolve against the same metadata. The graph is
+finite even when a relationship points back to its own type.
+
+A flat join repeats root payloads and multiplies sibling collections.
+A query per root incurs a round trip per parent. Batch at most 128
+parents, reusing a fixed statement per edge. A bound active count
+excludes padded positions from the final batch. Matching by position
+preserves repeated keys and database comparison semantics. Use a
+partitioned row number only for per-parent paging. Keep the ordinal
+and any extra projected keys out of user results.
+
+Collect children across a batch sequence before descending that path.
+This trades scratch space for predictable statement counts. Streaming
+bounds root rows per page and completes each SELECT before reusing the
+connection. Offset paging adds primary key tie breakers and can become
+expensive on late pages. Consistency across statements remains a caller
+transaction decision. Async submission owns the query and retains worker
+affinity. Result storage follows [D101](#d101--caller-owned-memory-resources).
+See the [comparison](BENCHMARKS.md#m23-relationship-loading) for the
+different cost of local and client-server reads.

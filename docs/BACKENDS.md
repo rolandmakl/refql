@@ -220,6 +220,8 @@ chooses its own writer and reader types. Binding slots start at one.
 | `execute_update` | Non-key fields in order, key last | Direct affected-row count |
 | `execute_erase` | Key at slot one | Direct affected-row count |
 | `execute_select` | Sources, joins, projection, WHERE, grouping, HAVING, ordering, bound values and paging | Invoke `read` once per matching result row |
+| `relationship_capacity` | Connection | Maximum number of bind parameters for an include statement |
+| `prepare_relationship` | Matching table and `relationship_request` | Prepare a batch returning projected values followed by a zero-based parent position |
 
 M8a.1 and M8a.2 change the SELECT request layout. Rebuild compiled backends and
 update both SELECT overloads. Replace `request.table` with

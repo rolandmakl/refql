@@ -31,6 +31,12 @@ struct projected_query
     Query base;
     [[no_unique_address]] Projection projection;
 
+    template<class Edge> requires (scope_type::size == 1) && requires(Query q) { q.include(std::declval<Edge>()); }
+    [[nodiscard]] auto include(this auto self, Edge edge)
+    {
+        return include_query(std::move(self), std::move(edge));
+    }
+
     auto distinct(this auto self) requires requires { self.base.distinct(); }
     {
         auto base = std::move(self.base).distinct();

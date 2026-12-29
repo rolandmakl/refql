@@ -217,6 +217,15 @@ struct select_request
     row_reservation reserve{};
 };
 
+// Parent positions are local to a bounded group. The result appends the
+// position after the public projection, preserving its column indexes.
+struct relationship_request
+{
+    select_description query;
+    std::span<const column_ref> match;
+    std::size_t capacity;
+};
+
 } // namespace refql
 
 #endif // REFQL_OPERATIONS_H

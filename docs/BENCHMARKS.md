@@ -112,6 +112,7 @@ Find the results under `build/docker/sqlite-gcc-16.2/tools/` or
 | `benchmark/environment.json` | Compiler, build flags, CPU and operating system |
 | `benchmark/{sqlite-memory,sqlite-file,postgres-server}.json` | Google Benchmark samples, aggregates and driver context for the selected backend |
 | `benchmark/*-memory.json` accompanying each run | Per-process peak RSS and elapsed time for fixture, eager, streaming and first-row runs |
+| `benchmark-relationships/relationships.json` | Relationship timings and catalog row and text counters |
 | `benchmark-compile/compilation.json` | Time, memory and sizes for 19 separate consumer probes |
 | `benchmark-compile/environment.json` | Compiler and representative commands for the probes |
 | `report.md` | Generated tables for review before publishing a new baseline |
@@ -140,6 +141,81 @@ The [end-to-end runs](PMR.md#end-to-end-results) compare ordinary SELECT
 with a reserved arena, an arena without a caller hint and a reserved pool.
 It records retained buffers, PMR allocation requests, upstream calls
 and peak upstream bytes with and without vector reservation.
+
+## M23 relationship loading
+
+Run `./dev sqlite benchmark-relationships` and
+`./dev postgres benchmark-relationships`. The [workload](../benchmarks/relationships.cpp)
+uses one explicit transaction, in-memory SQLite and a local PostgreSQL
+server. Tables, indexes, ANALYZE and correctness checks are outside the
+timed region. Tables below show median elapsed milliseconds across seven
+randomly interleaved repetitions with GCC 16.2. Lower is better.
+
+### Multiple collections
+
+Each book has three authors, five categories and twenty reviews. Authors
+and categories are shared between books through two indexed junctions.
+Every collection is populated and each junction pair is unique, so an
+inner join preserves all books and deduplication by target ID is valid.
+All cases select the same books by primary key range and build the same
+owning result in book ID order. Each case checks every ID, association,
+text value and collection size before timing. Child order is unspecified.
+
+* `through` uses two [junction includes](RELATIONSHIP_LOADING.md) and a
+  direct `to_many` for reviews. It executes four SELECTs for 50 books and
+  25 for 1,000 books with the current 128-parent batch size.
+* `join` projects the same data in a single six-table query. The database
+  can return rows in any order. C++ groups by book ID, removes duplicates
+  within each collection and sorts just the books. The review's book ID
+  comes from the projected root key.
+* `join_view` uses the same query and grouping algorithm with
+  [borrowed rows](BORROWED_VIEWS.md). It copies text only when retaining a
+  unique record. Both join cases reserve the known collection sizes.
+
+| Books | Strategy | Result rows | Text bytes | SQLite | PostgreSQL |
+|---:|---|---:|---:|---:|---:|
+| 50 | Through + direct include | 1,450 | 74,800 | 1.06 | 2.55 |
+| 50 | Eager join | 15,000 | 3,240,000 | 10.37 | 18.41 |
+| 50 | Borrowed join | 15,000 | 3,240,000 | 8.01 | 12.78 |
+| 1,000 | Through + direct include | 29,000 | 1,496,000 | 10.00 | 21.88 |
+| 1,000 | Eager join | 300,000 | 64,800,000 | 233.14 | 356.51 |
+| 1,000 | Borrowed join | 300,000 | 64,800,000 | 161.18 | 190.15 |
+
+The join produces 3 × 5 × 20 combinations per book. Separate reads
+return 1 + 3 + 5 + 20 rows. The benchmark counters `result_rows` and
+`text_bytes` describe the logical results per iteration. Text bytes are
+calculated from the fixed widths of titles (128), author names (16),
+category names (8) and review bodies (64). They exclude numeric fields,
+protocol framing and database storage. No network traffic was measured.
+Throughput counts completed books so extra result rows do not inflate it.
+
+### Single collection control
+
+The original fixture loads 1,000 parents with 128-byte labels and 100
+children each. Every case verifies all 100,000 child identities. Compare
+`through` with `through_join` for the same junction access path. Both
+read the extra 100,000-row junction. The direct cases use the child's
+foreign key. Both flat queries order by parent ID for C++ regrouping.
+
+| Result construction | SQLite | PostgreSQL |
+|---|---:|---:|
+| Direct flat join and regrouping | 31.16 | 62.92 |
+| Prepared child lookup per parent | 16.53 | 68.25 |
+| Direct include | 19.90 | 33.93 |
+| Prepared direct include | 19.71 | 32.20 |
+| Direct include with a fresh monotonic arena | 18.94 | 33.27 |
+| Junction join and regrouping | 46.95 | 88.55 |
+| Include through a junction | 36.13 | 93.37 |
+
+A direct include used nine SELECT executions for this graph. Repeated
+prepared lookups used 1,001. With one collection the join repeats the
+parent label but there is no multiplication across siblings. PostgreSQL's
+junction join finished slightly ahead of the corresponding include here.
+
+On both backends the instrumented arena received 2,001 result allocation
+requests and made 16 upstream allocations with a peak of 1,344,064 bytes.
+These counts exclude ordinary scratch buffers, statement storage and
+database allocations. Timing runs used no allocation counters.
 
 ## M20 asynchronous execution
 

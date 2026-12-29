@@ -12,6 +12,12 @@ function(refql_benchmarks backend)
         target_link_libraries(${target} PRIVATE refql::${backend} benchmark::benchmark Threads::Threads)
     endforeach()
 
+    set(target bench_${backend}_relationships)
+    add_executable(${target} EXCLUDE_FROM_ALL relationships.cpp)
+    target_compile_definitions(${target} PRIVATE DB_${backend})
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(${target} PRIVATE refql::${backend}_mapping benchmark::benchmark)
+
     set(target bench_${backend}_pmr)
     add_executable(${target} EXCLUDE_FROM_ALL pmr.cpp)
     target_compile_definitions(${target} PRIVATE DB_${backend})

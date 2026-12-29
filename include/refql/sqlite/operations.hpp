@@ -93,6 +93,8 @@ public:
     ~prepared_cursor() noexcept;
 };
 
+[[nodiscard]] std::size_t relationship_capacity(connection&);
+[[nodiscard]] result<statement> prepare_relationship(connection&, table_metadata, relationship_request);
 [[nodiscard]] result<statement> prepare_select_handle(connection&, select_description);
 [[nodiscard]] result<void> execute_select(statement&, select_request<statement, row_view>);
 [[nodiscard]] result<prepared_cursor> open_select(statement&, open_select_request<statement>);

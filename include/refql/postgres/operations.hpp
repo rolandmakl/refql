@@ -166,6 +166,8 @@ template<refql::detail::integer_value Key>
 [[nodiscard]] result<std::int64_t> execute_update(connection&, update_request<parameter_list>);
 [[nodiscard]] result<std::int64_t> execute_erase(connection&, erase_request<parameter_list>);
 
+[[nodiscard]] std::size_t relationship_capacity(connection&);
+[[nodiscard]] result<prepared_statement> prepare_relationship(connection&, table_definition, relationship_request);
 [[nodiscard]] result<prepared_statement> prepare_select_handle(connection&, select_description);
 [[nodiscard]] result<void> execute_select(prepared_statement&, select_request<parameter_list, row_view>);
 [[nodiscard]] result<void> execute_select(connection&, select_request<parameter_list, row_view>);

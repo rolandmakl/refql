@@ -44,6 +44,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark | — | `./dev sqlite benchmark` | `./dev postgres benchmark` |
 | Benchmark [asynchronous execution](docs/ASYNC.md) | — | `./dev sqlite benchmark-async` | `./dev postgres benchmark-async` |
 | Benchmark [allocator-aware materialization](docs/PMR.md) | — | `./dev sqlite benchmark-pmr` | `./dev postgres benchmark-pmr` |
+| Benchmark [relationship loading](docs/BENCHMARKS.md#m23-relationship-loading) | — | `./dev sqlite benchmark-relationships` | `./dev postgres benchmark-relationships` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
 Each backend includes the common code. Omit the backend to work without
@@ -75,6 +76,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [CTEs, recursive queries and window functions](docs/ANALYTICS.md)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
+- [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback
 - [Caller-owned PMR results](docs/PMR.md) and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs)
 - [Keyset pagination](docs/KEYSET.md) for continuing a typed or dynamic query after a record

@@ -4,7 +4,7 @@
 #include <refql/async.hpp>
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
-#include <refql/pmr.hpp>
+#include <refql/relationships.hpp>
 
 namespace refql::async {
 
@@ -97,8 +97,13 @@ template<class C, class Query>
     requires requires(C& db, const Query& query) { refql::execute(db, query); }
 [[nodiscard]] auto execute(const pool<C>& workers, Query query, submission_options options = {})
 {
-    return workers.schedule([query = std::move(query)](C& db) {
-        return refql::execute(db, query);
+    return workers.schedule([query = std::move(query), deadline = options.deadline](C& db, std::stop_token stop) {
+        if constexpr (refql::detail::hierarchy_query<Query>) {
+            auto result = refql::execute(db, query, refql::detail::ordinary_storage{}, stop);
+            return detail::finish_stoppable<Query>(std::move(result), deadline);
+        } else {
+            return refql::execute(db, query);
+        }
     }, options);
 }
 
@@ -271,8 +276,13 @@ template<class C, class Query>
     requires requires(C& db, const Query& query, memory_resource memory) { refql::execute(db, query, memory); }
 [[nodiscard]] auto execute(const pool<C>& workers, Query query, memory_resource memory, submission_options options = {})
 {
-    return workers.schedule([query = std::move(query), memory](C& db) {
-        return refql::execute(db, query, memory);
+    return workers.schedule([query = std::move(query), memory, deadline = options.deadline](C& db, std::stop_token stop) {
+        if constexpr (refql::detail::hierarchy_query<Query>) {
+            auto result = refql::execute(db, query, memory, stop);
+            return detail::finish_stoppable<Query>(std::move(result), deadline);
+        } else {
+            return refql::execute(db, query, memory);
+        }
     }, options);
 }
 

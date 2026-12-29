@@ -1,5 +1,5 @@
 // Each function must be rejected independently by the compiler.
-#include <refql/query.hpp>
+#include <refql/relationships.hpp>
 #include <refql/tag.hpp>
 
 struct item
@@ -317,3 +317,31 @@ void runtime_group_duplicate_aggregate()
 void runtime_group_bare_suffix() { (void)runtime_groups.project(refql::group_keys, staff_id); }
 void runtime_group_implicit_record() { (void)runtime_groups.project<employee>(); }
 void static_group_dynamic_keys() { (void)by_manager.project(refql::group_keys); }
+
+struct mentorship
+{
+    [[=refql::foreign_key{^^employee::id}]] int mentor;
+    [[=refql::foreign_key{^^employee::id}]] int apprentice;
+};
+
+void include_wrong_parent()
+{
+    (void)refql::select<item>().include(refql::to_many(refql::relationship_of<^^employee::manager_id>));
+}
+
+void include_ambiguous_path()
+{
+    (void)refql::select<employee>().include(refql::through<^^mentorship>);
+}
+
+void include_repeated_endpoint()
+{
+    (void)refql::through<^^mentorship::mentor, ^^mentorship::mentor>;
+}
+
+void include_wrong_cardinality()
+{
+    struct wrong { employee root; std::optional<employee> apprentices; };
+    (void)refql::select<employee>().include(refql::through<^^mentorship::mentor, ^^mentorship::apprentice>)
+        .project<wrong>();
+}

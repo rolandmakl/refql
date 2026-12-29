@@ -40,3 +40,10 @@ foreach(example IN ITEMS transient_member wrong_operand foreign_predicate foreig
         message(FATAL_ERROR "Missing diagnostic for '${example}'\n${diagnostics}")
     endif()
 endforeach()
+
+foreach(reason IN ITEMS "relationship does not start at this root" "ambiguous junction direction"
+        "junction endpoints must be distinct" "incompatible relationship projection")
+    if(NOT diagnostics MATCHES "${reason}")
+        message(FATAL_ERROR "Missing relationship diagnostic for '${reason}'")
+    endif()
+endforeach()

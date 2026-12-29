@@ -1,4 +1,5 @@
 #include "select.hpp"
+#include "../sql/relationship.hpp"
 
 #include "aggregate.hpp"
 #include "identifier.hpp"
@@ -45,6 +46,20 @@ result<std::string> select_statement(sqlite3* db, select_description query, std:
 }
 
 } // namespace
+
+std::size_t relationship_capacity(connection& db)
+{
+    return db.handle() ? sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1) : 0;
+}
+
+result<statement> prepare_relationship(connection& db, table_metadata, relationship_request request)
+{
+    auto text = sql::relationship_sql(request, "main.", '?', relationship_capacity(db),
+        detail::append_aggregate, append_order, [](sql::builder&, std::size_t) {});
+    if (!text)
+        return refql::unexpected(std::move(text.error()));
+    return db.prepare(*text);
+}
 
 result<statement> prepare_insert_handle(connection& db, insert_description description)
 {

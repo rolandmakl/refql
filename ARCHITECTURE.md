@@ -434,6 +434,17 @@ nullability in that scope. Scalar and tuple projections decode by position,
 wrapping required members from nullable sources in a single optional.
 These queries require explicit projections. See [foreign-key joins](docs/JOINS.md).
 
+**Relationship loading (M23).** [Includes](docs/RELATIONSHIP_LOADING.md)
+describe a finite tree of reads. The common planner takes ownership of
+prepared handles and query shapes, then executes each edge over all its
+parents in bounded batches. It assembles tuples or named aggregates from
+owned rows. The C++20 drivers receive positions, match columns and query
+descriptions through ADL. Each driver applies its parameter limits and
+binding rules. A junction is an ordinary join inside a child read. The
+database performs equality comparisons and returns association positions,
+so grouping needs no C++ key hashing or collation emulation. Root pages
+finish before child statements run on the same connection.
+
 **Joined projections and runtime composition (M8a.3).** The compiler
 checks a named projection's explicit output assignments for completeness,
 uniqueness and exact types. The common decoder reads in selection order

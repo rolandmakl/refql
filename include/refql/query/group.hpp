@@ -236,6 +236,12 @@ namespace detail {
 template<class T, class Role, class Scope>
 struct selectable : projectable<T, Role, Scope>
 {
+    template<class Edge> requires (Scope::size == 1)
+    [[nodiscard]] auto include(this auto self, Edge edge)
+    {
+        return include_query(std::move(self), std::move(edge));
+    }
+
     using typename projectable<T, Role, Scope>::field_type;
     using projectable<T, Role, Scope>::project;
 
