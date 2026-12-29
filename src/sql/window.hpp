@@ -60,6 +60,8 @@ inline std::size_t projection_slots(select_description query)
     std::size_t count = 0;
     for (auto term : query.projection)
         count += term.arithmetic.parameter + has_argument(term.window);
+    for (const auto& test : query.projected_counts)
+        count += test.parameters();
     for (auto w : query.windows)
         count += has_offset(w.first) + has_offset(w.last);
     return count;

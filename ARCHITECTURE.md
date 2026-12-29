@@ -445,6 +445,16 @@ database performs equality comparisons and returns association positions,
 so grouping needs no C++ key hashing or collation emulation. Root pages
 finish before child statements run on the same connection.
 
+**Relationship predicates (M24).** [Filters and counts](docs/RELATIONSHIP_PREDICATES.md)
+reuse M23 paths. A predicate node indexes an owned relationship description
+with ordered correlation pairs, static source metadata, joins and nested
+predicates. Projected and ordered counts each have their own sequence of
+descriptions. Only operands cross the value binder. Existing ADL overloads
+receive the enclosing SELECT or mutation. Both C++20 drivers validate the
+tree recursively and render each subquery in a fresh alias scope. A test
+can filter a parent, an included child or a mutation without allocating
+any child result rows.
+
 **Joined projections and runtime composition (M8a.3).** The compiler
 checks a named projection's explicit output assignments for completeness,
 uniqueness and exact types. The common decoder reads in selection order

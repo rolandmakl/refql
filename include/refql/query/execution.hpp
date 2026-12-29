@@ -177,12 +177,21 @@ auto with_description(const Query& query, const Projection& projection, const So
     return validate_select<typename Query::scope_type>(projection, description, limit, offset).and_then([&] {
         description.sources = sources;
         description.projection = projection.fields();
-        if constexpr (requires { projection.template describe_windows<typename Query::scope_type>(); }) {
-            auto specs = projection.template describe_windows<typename Query::scope_type>();
-            description.windows = specs;
-            return run(description);
+        auto dispatch = [&] {
+            if constexpr (requires { projection.template describe_windows<typename Query::scope_type>(); }) {
+                auto specs = projection.template describe_windows<typename Query::scope_type>();
+                description.windows = specs;
+                return run(description);
+            } else {
+                return run(description);
+            }
+        };
+        if constexpr (requires { projection.describe_counts(); }) {
+            auto counts = projection.describe_counts();
+            description.projected_counts = counts;
+            return dispatch();
         } else {
-            return run(description);
+            return dispatch();
         }
     });
 }

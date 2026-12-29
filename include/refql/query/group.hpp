@@ -234,7 +234,7 @@ public:
 namespace detail {
 
 template<class T, class Role, class Scope>
-struct selectable : projectable<T, Role, Scope>
+struct selectable : projectable<T, Role, Scope>, relationship_filters<T>
 {
     template<class Edge> requires (Scope::size == 1)
     [[nodiscard]] auto include(this auto self, Edge edge)
@@ -247,8 +247,8 @@ struct selectable : projectable<T, Role, Scope>
 
     // As with group_keys, keep the variable-width prefix in one dynamic_row
     // and retain a fixed, typed result for each following expression.
-    template<std::ranges::input_range Range, window_item... Items>
-        requires std::same_as<std::ranges::range_value_t<Range>, field_type>
+    template<std::ranges::input_range Range, class... Items>
+        requires ((window_item<Items> || count_item<Items>) && ...) && std::same_as<std::ranges::range_value_t<Range>, field_type>
               && valid_selection<Scope, Items...>
     [[nodiscard]] auto project(this auto self, Range&& fields, Items... items)
         -> result<projected_query<decltype(self), dynamic_group_projection<T, Scope, Items...>>>

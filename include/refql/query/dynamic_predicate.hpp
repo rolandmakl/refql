@@ -7,6 +7,7 @@
 
 #include <refql/query/expression.hpp>
 #include <refql/query/operand.hpp>
+#include <refql/query/relationship_operand.hpp>
 
 namespace refql {
 
@@ -30,6 +31,7 @@ class dynamic_predicate
                                        decltype(detail::scoped_operands(static_cast<Scope*>(nullptr)))>;
     std::vector<expression_node> nodes_;
     std::vector<operand> operands_;
+    detail::relationship_bindings related_;
 
     template<class Query>
     friend auto detail::dynamic_continuation(const Query&, const typename Query::entity_type&);
@@ -42,9 +44,16 @@ class dynamic_predicate
 
     void append(dynamic_predicate right, expression_op op)
     {
-        for (auto& node : right.nodes_)
+        for (auto& node : right.nodes_) {
             if (node.operand_index)
-                node.operand_index += operands_.size();
+                node.operand_index += operands_.size() + related_.values.size();
+            if (node.operation == expression_op::relationship)
+                node.column.field_index += related_.shapes.size();
+        }
+        if (!right.related_.shapes.empty()) {
+            related_.shapes.append_range(std::move(right.related_.shapes) | std::views::as_rvalue);
+            related_.values.append_range(std::move(right.related_.values) | std::views::as_rvalue);
+        }
         operands_.append_range(std::move(right.operands_) | std::views::as_rvalue);
         nodes_.append_range(right.nodes_);
         nodes_.push_back({op});
@@ -54,6 +63,15 @@ public:
     using owner_type = T;
     using role_type = Role;
     using scope_type = Scope;
+
+    static dynamic_predicate related(detail::bound_relationship relation)
+    {
+        dynamic_predicate out;
+        auto count = relation.values.size();
+        out.nodes_.push_back({expression_op::relationship, {}, count ? 1u : 0u, count});
+        out.related_.append(std::move(relation));
+        return out;
+    }
 
     // A runtime predicate already owns the field variants. The visitor
     // used for binding needs only the value, in stored operand order.
@@ -69,12 +87,33 @@ public:
         }
     }
 
+    // Interleave the nested parameters with the ordinary field operands
+    // in postfix leaf order. The ordinary path needs no node traversal.
+    void visit_bound(auto& visitor) const
+    {
+        if (related_.values.empty())
+            return visit(visitor);
+        auto local = operands_.begin();
+        auto nested = related_.values.begin();
+        auto bind = [&](const auto& value) { visitor(std::type_identity<void>{}, value); };
+        for (const auto& node : nodes_) {
+            for (std::size_t n = 0; n < node.operand_count; ++n) {
+                if (node.operation == expression_op::relationship)
+                    bind(*nested++);
+                else if constexpr (Scope::size == 1)
+                    std::visit(bind, *local++);
+                else
+                    std::visit([&](const auto& field) { std::visit(bind, field); }, *local++);
+            }
+        }
+    }
+
     // A single-source IN list or predicate can be lifted only when its
     // owner resolves uniquely. A joined predicate already has its scope.
     template<reflected_record U, class Other>
         requires (Scope::template accepts<U, Other>())
     dynamic_predicate(dynamic_predicate<U, Other> predicate)
-        : nodes_(std::move(predicate.nodes_))
+        : nodes_(std::move(predicate.nodes_)), related_(std::move(predicate.related_))
     {
         if constexpr (Scope::size == 1) {
             operands_ = std::move(predicate.operands_);

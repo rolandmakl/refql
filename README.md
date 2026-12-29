@@ -77,6 +77,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
+- [Filtering and counting related records](docs/RELATIONSHIP_PREDICATES.md) with direct and junction paths
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback
 - [Caller-owned PMR results](docs/PMR.md) and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs)
 - [Keyset pagination](docs/KEYSET.md) for continuing a typed or dynamic query after a record

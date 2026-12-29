@@ -1,0 +1,113 @@
+#ifndef REFQL_RELATIONSHIP_OPERAND_H
+#define REFQL_RELATIONSHIP_OPERAND_H
+
+#include <chrono>
+#include <ranges>
+#include <refql/query/scope.hpp>
+#include <variant>
+#include <vector>
+#include <refql/error.hpp>
+#include <refql/query/description.hpp>
+
+namespace refql::detail {
+
+// A dynamic outer query cannot name every possible child field in its
+// operand variant. Preserve the exact scalar type for backend codec lookup.
+struct relationship_parameter
+{
+    using scalar = std::variant<bool, signed char, unsigned char, short, unsigned short, int, unsigned,
+        long, unsigned long, long long, unsigned long long, float, double, std::string,
+        std::vector<std::byte>, std::chrono::sys_seconds>;
+    scalar value;
+
+    template<class Writer>
+    friend result<void> bind_value(Writer& writer, int slot, const relationship_parameter& parameter)
+    {
+        return std::visit([&](const auto& v) -> result<void> {
+            if constexpr (requires { bind_value(writer, slot, v); })
+                return bind_value(writer, slot, v);
+            else
+                return refql::unexpected(error{-1, -1, "unsupported relationship operand", "bind"});
+        }, parameter.value);
+    }
+};
+
+struct bound_relationship
+{
+    relationship_condition shape;
+    std::vector<relationship_parameter> values;
+
+    void add_scalar(auto&& operand)
+    {
+        using value = std::remove_cvref_t<decltype(operand)>;
+        using scalar = relationship_parameter::scalar;
+        if constexpr (std::constructible_from<scalar, std::in_place_type_t<value>, decltype(operand)>)
+            values.push_back({scalar{std::in_place_type<value>, std::forward<decltype(operand)>(operand)}});
+        else
+            shape.issue = relationship_issue::unsupported_operand;
+    }
+
+    void add(const auto& operand)
+    {
+        if constexpr (std::same_as<std::remove_cvref_t<decltype(operand)>, relationship_parameter>)
+            values.push_back(operand);
+        else if constexpr (requires { relationship_operand(operand); })
+            add_scalar(relationship_operand(operand));
+        else
+            add_scalar(operand);
+    }
+
+    void visit(auto& bind) const
+    {
+        for (const auto& value : values)
+            bind(value);
+    }
+};
+
+struct relationship_bindings
+{
+    std::vector<relationship_condition> shapes;
+    std::vector<relationship_parameter> values;
+
+    void append(bound_relationship relation)
+    {
+        shapes.push_back(std::move(relation.shape));
+        values.append_range(std::move(relation.values) | std::views::as_rvalue);
+    }
+};
+
+struct related_count_tag {};
+template<class T> concept count_item = std::derived_from<T, related_count_tag>;
+
+template<class Parent>
+struct count_order
+{
+    using parent_type = Parent;
+    bound_relationship relation;
+    sort_direction direction;
+};
+
+template<class Order, class Scope>
+concept relationship_order = requires(Order item) {
+    typename Order::parent_type;
+    requires std::same_as<Order, count_order<typename Order::parent_type>>;
+    requires Scope::template accepts<typename Order::parent_type, unqualified>();
+};
+
+template<class T>
+struct relationship_filters
+{
+    decltype(auto) where_has(this auto&& self, auto path)
+    {
+        return std::forward<decltype(self)>(self).where(relationship_filter<T>(std::move(path), relationship_test::exists));
+    }
+
+    decltype(auto) where_missing(this auto&& self, auto path)
+    {
+        return std::forward<decltype(self)>(self).where(relationship_filter<T>(std::move(path), relationship_test::missing));
+    }
+};
+
+} // namespace refql::detail
+
+#endif // REFQL_RELATIONSHIP_OPERAND_H

@@ -79,3 +79,8 @@ the underlying codec only for non-NULL values.
 `refql::expected::transform` wraps a successful read in an optional while
 preserving any failure. No runtime type registry or intermediate value variant
 is involved.
+
+For custom values inside `where_has`, `where_missing` or `related_count`,
+see [custom domain operands](RELATIONSHIP_PREDICATES.md#custom-domain-operands).
+The example shares one conversion between the SQLite codec and relationship
+filters and shows where to validate the input.

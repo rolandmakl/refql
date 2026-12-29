@@ -142,6 +142,63 @@ with a reserved arena, an arena without a caller hint and a reserved pool.
 It records retained buffers, PMR allocation requests, upstream calls
 and peak upstream bytes with and without vector reservation.
 
+## M24 relationship predicates
+
+Run `./dev sqlite benchmark-relationships` and
+`./dev postgres benchmark-relationships`. The [workload](../benchmarks/relationships.cpp)
+adds 18 `predicates/` cases per backend to the M23 suite. Each case
+prepares its SELECT and checks the full ordered result against expected
+values before timing. The timer covers repeated execution, binding and
+decoding into owning results. The `output_rows` counter records rows
+returned. Tables show median **elapsed milliseconds** over seven
+randomly interleaved repetitions with GCC 16.2, in-memory SQLite and
+local PostgreSQL 17.12. Lower is better.
+
+### Finding matching parents
+
+All alternatives return the same ordered parent IDs. Each of 1,000
+parents has 20 reviews or 100 children. The junction case follows one
+link per child through a separate table. Child and junction tables have
+indexes on their parent keys. Child IDs increase in blocks by parent,
+so the cutoff selects every child of either 10 or 1,000 parents.
+The [relationship predicate](RELATIONSHIP_PREDICATES.md) uses
+`EXISTS`. The equivalent inner join uses `DISTINCT` on parent IDs.
+
+| Path | Children per parent | Matching parents | SQLite EXISTS | SQLite join | PostgreSQL EXISTS | PostgreSQL join |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct | 20 | 10 | 1.475 | 1.258 | 0.221 | 0.235 |
+| Direct | 20 | 1,000 | 0.488 | 1.729 | 2.902 | 4.047 |
+| Direct | 100 | 10 | 5.761 | 5.657 | 0.366 | 0.356 |
+| Direct | 100 | 1,000 | 0.567 | 7.486 | 1.127 | 16.708 |
+| Junction | 100 | 10 | 19.357 | 20.296 | 5.581 | 5.666 |
+| Junction | 100 | 1,000 | 0.830 | 22.922 | 2.062 | 32.918 |
+
+When all parents qualified at 100 children each, direct `EXISTS` took
+about 1/13 of the join time on SQLite and 1/15 on PostgreSQL. An
+existence check can stop at the first qualifying row. When only ten
+parents qualified, the direct join was slightly faster on both engines.
+The junction timings also converged. These are measurements on clustered
+IDs, so test the distribution and indexes of the actual workload.
+
+### Counting related rows
+
+Each case returns 1,000 ordered pairs of parent ID and count. The
+alternatives are a correlated `related_count`, a join grouped by
+parent ID, and a join to counts grouped by child foreign key. Ordinary
+SQL views express the last query with the same prepared decoder. No
+counts are cached. All parents have matches here. For sparse data,
+preserve empty parents with an outer join and handle zero explicitly.
+
+| Children per parent | SQLite correlated | SQLite grouped | SQLite pre-aggregated | PostgreSQL correlated | PostgreSQL grouped | PostgreSQL pre-aggregated |
+|---|---:|---:|---:|---:|---:|---:|
+| 20 | 0.854 | 1.183 | 1.203 | 2.849 | 3.403 | 2.350 |
+| 100 | 3.112 | 4.937 | 4.804 | 10.126 | 14.319 | 9.272 |
+
+Correlated counts beat the grouped join in all four cases. Pre-aggregation
+was fastest on PostgreSQL for both collection sizes. SQLite favored
+correlated counts. A count must consider every match, so use `where_has`
+when only existence matters.
+
 ## M23 relationship loading
 
 Run `./dev sqlite benchmark-relationships` and

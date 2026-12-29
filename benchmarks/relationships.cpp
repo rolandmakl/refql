@@ -244,6 +244,79 @@ void measure_catalog(driver::connection& db, int books)
     measure_case("join_view", combinations, joined_text, [=, &db] { return regroup<true>(db, joined, books); });
 }
 
+// M24. Prepare all alternatives outside the timed loop and check the same
+// ordered output, including the IDs of all qualifying parents.
+void measure_predicate(driver::connection& db, std::string name, auto query, auto expected)
+{
+    benchmark::RegisterBenchmark(("predicates/" + name).c_str(), [&db, query, expected](benchmark::State& state) {
+        auto prepared = take(refql::prepare_select(db, query));
+        if (take(prepared.execute(query)) != expected)
+            throw std::runtime_error("incorrect relationship predicate result");
+        for (auto _ : state) {
+            auto rows = take(prepared.execute(query));
+            benchmark::DoNotOptimize(rows);
+        }
+        state.counters["output_rows"] = expected.size();
+    })->UseRealTime();
+}
+
+struct [[=refql::sql_view{"m24_children"}]] child_totals { int key_id; std::int64_t n; };
+struct [[=refql::sql_view{"m24_reviews"}]] review_totals { int key_id; std::int64_t n; };
+
+template<class Totals, class Field>
+void predicate_cases(driver::connection& db, int per_parent, Field fk, auto target)
+{
+    using entity = typename Field::owner_type;
+    auto parents = refql::select<parent>();
+    auto path = refql::to_many(fk);
+    auto joined = parents.inner_join(refql::source<entity>, fk);
+    auto prefix = std::to_string(per_parent) + "/";
+    for (int matches : {10, 1000}) {
+        int cutoff = (1000 - matches) * per_parent;
+        std::vector<int> expected;
+        for (int i = 1001 - matches; i <= 1000; ++i)
+            expected.push_back(i);
+        auto tag = prefix + std::to_string(matches) + "/";
+        auto filter = target > cutoff;
+        measure_predicate(db, tag + "exists",
+            parents.where_has(path.where(filter)).order_by(id.ascending()).project(id), expected);
+        measure_predicate(db, tag + "distinct",
+            joined.where(filter).distinct().order_by(id.ascending()).project(id), expected);
+        if constexpr (std::same_as<entity, child>) {
+            constexpr auto links = refql::through<^^junction::owner, ^^junction::item>;
+            auto linked = parents.inner_join(refql::source<junction>, refql::field<^^junction::owner>)
+                .inner_join(refql::source<child>, refql::field<^^junction::item>);
+            measure_predicate(db, tag + "through_exists",
+                parents.where_has(links.where(filter)).order_by(id.ascending()).project(id), expected);
+            measure_predicate(db, tag + "through_distinct",
+                linked.where(filter).distinct().order_by(id.ascending()).project(id), expected);
+        }
+    }
+
+    std::vector<std::tuple<int, std::int64_t>> expected;
+    for (int i = 1; i <= 1000; ++i)
+        expected.emplace_back(i, per_parent);
+    measure_predicate(db, prefix + "correlated",
+        parents.order_by(id.ascending()).project(id, refql::related_count(path)), expected);
+    measure_predicate(db, prefix + "grouped",
+        joined.group_by(id).order_by(id.ascending()).project(id, refql::count()), expected);
+    constexpr auto key = refql::field<^^Totals::key_id>;
+    measure_predicate(db, prefix + "preaggregated",
+        refql::select<Totals>().order_by(key.ascending()).project(key, refql::field<^^Totals::n>), expected);
+}
+
+void measure_predicates(driver::connection& db)
+{
+    // Ordinary views let the handwritten derived tables use the same
+    // prepared statement and decoder as the correlated and grouped reads.
+    take(db.execute("CREATE VIEW m24_children AS SELECT p.id AS key_id, c.n FROM m23_parent p"
+                    " JOIN (SELECT owner,COUNT(*) AS n FROM m23_child GROUP BY owner) c ON p.id=c.owner"));
+    take(db.execute("CREATE VIEW m24_reviews AS SELECT p.id AS key_id, r.n FROM m23_parent p"
+                    " JOIN (SELECT book_id,COUNT(*) AS n FROM m23_review GROUP BY book_id) r ON p.id=r.book_id"));
+    predicate_cases<child_totals>(db, 100, owner, item);
+    predicate_cases<review_totals>(db, 20, refql::field<^^review::book_id>, refql::field<^^review::id>);
+}
+
 void measure(const char* name, auto run)
 {
     run([](const auto& rows) { verify(rows); });
@@ -269,6 +342,7 @@ try {
     auto tx = take(db.begin_transaction());
     fixture(db);
     catalog_fixture(db);
+    measure_predicates(db);
     measure_catalog(db, 50);
     measure_catalog(db, 1000);
     auto roots = refql::select<parent>().order_by(id.ascending());

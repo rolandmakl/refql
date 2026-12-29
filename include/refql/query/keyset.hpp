@@ -25,7 +25,7 @@ constexpr bool valid_keyset_order(std::span<const sort_term> order)
     auto remaining = entity::key_columns.size();
     for (auto term : order) {
         auto i = term.column.field_index;
-        if (term.column.source_index || term.aggregate != aggregate_kind::none
+        if (term.related_count || term.column.source_index || term.aggregate != aggregate_kind::none
             || i >= seen.size() || seen[i] || !remaining)
             return false;
         seen[i] = true;

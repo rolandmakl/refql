@@ -48,6 +48,7 @@ private:
         next.joins_.append_range(terms);
         next.distinct_ = distinct_;
         next.ordering_ = std::move(ordering_);
+        next.counts_ = std::move(counts_);
         next.limit_ = limit_;
         next.offset_ = offset_;
         if (predicate_) {
@@ -55,6 +56,7 @@ private:
             next.predicate_ = target{};
             auto& out = *next.predicate_;
             out.nodes_ = std::move(predicate_->nodes_);
+            out.related_ = std::move(predicate_->related_);
             out.operands_.reserve(predicate_->operands_.size());
             for (auto& value : predicate_->operands_) {
                 if constexpr (scope_type::size == 1) {
@@ -129,6 +131,7 @@ private:
     bool distinct_ = Plan::distinct;
     std::optional<predicate_type> predicate_;
     std::vector<sort_term> ordering_;
+    detail::relationship_bindings counts_;
     std::optional<std::int64_t> limit_;
     std::optional<std::int64_t> offset_;
 
@@ -212,6 +215,8 @@ public:
         return std::move(self).template runtime_join<join_kind::left>(source, std::forward<Range>(conditions));
     }
 
+    [[nodiscard]] auto dynamic(this auto self) { return self; }
+
     decltype(auto) distinct(this auto&& self, bool enabled = true)
     {
         self.distinct_ = enabled;
@@ -229,10 +234,22 @@ public:
 
     template<class... Order>
         requires (sizeof...(Order) > 0) && ((detail::order_for<Order, scope_type>
+            || detail::relationship_order<Order, scope_type>
             || std::same_as<Order, typename field_type::ordering>) && ...)
     decltype(auto) order_by(this auto&& self, Order... order)
     {
-        self.ordering_.append_range(std::array{sort(order)...});
+        if constexpr (sizeof...(Order) > 1)
+            self.ordering_.reserve(self.ordering_.size() + sizeof...(Order));
+        auto add = [&]<class O>(O& value) {
+            if constexpr (detail::relationship_order<O, scope_type>) {
+                constexpr auto source = scope_type::template source_index<typename O::parent_type, detail::unqualified>();
+                self.ordering_.push_back({.column = {source, 0}, .direction = value.direction, .related_count = true});
+                self.counts_.append(std::move(value.relation));
+            } else {
+                self.ordering_.push_back(sort(value));
+            }
+        };
+        (add(order), ...);
         return finish(std::forward<decltype(self)>(self));
     }
 
@@ -267,7 +284,12 @@ public:
         std::span<const expression_node> nodes;
         if (predicate_)
             nodes = predicate_->nodes_;
-        return {nodes, ordering_, limit_.has_value(), offset_.has_value(), {}, scope_type::sources, joins_, {}, {}, distinct_};
+        select_description d{nodes, ordering_, limit_.has_value(), offset_.has_value(), {}, scope_type::sources,
+                             joins_, {}, {}, distinct_};
+        if (predicate_)
+            d.relationships = predicate_->related_.shapes;
+        d.ordered_counts = counts_.shapes;
+        return d;
     }
 
     select_description description() const && = delete;
@@ -282,8 +304,9 @@ public:
     {
         auto operand = [&](auto, const auto& value) { bind(value); };
         if (predicate_)
-            predicate_->visit(operand);
+            predicate_->visit_bound(operand);
         having.visit(operand);
+        for (const auto& value : counts_.values) bind(value);
         if (limit_)
             bind(*limit_);
         if (offset_)

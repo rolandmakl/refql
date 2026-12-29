@@ -17,7 +17,7 @@ namespace {
 // can introduce NULLs even for a required field on the newly added source.
 bool non_null_column(const select_description& query, const sort_term& sort)
 {
-    if (sort.aggregate != aggregate_kind::none)
+    if (sort.related_count || sort.aggregate != aggregate_kind::none)
         return false;
     const auto [source, field] = sort.column;
     if (query.sources[source].table.columns[field].nullable)
@@ -43,7 +43,7 @@ void append_ordered_guard(sql::builder& out, const select_description& query)
     using enum expression_op;
     const auto nodes = query.predicate;
     const auto order = query.ordering;
-    if (nodes.size() != 5 || order.size() != 2 || !query.has_limit || query.has_offset
+    if (!query.ordered_counts.empty() || nodes.size() != 5 || order.size() != 2 || !query.has_limit || query.has_offset
         || query.sources.size() != 1 || !query.grouping.empty())
         return;
 

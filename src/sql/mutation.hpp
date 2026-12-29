@@ -33,6 +33,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
     select_description filter{};
     filter.sources = {&root, 1};
     filter.predicate = query.predicate;
+    filter.relationships = query.relationships;
     if (auto status = validate(filter, maximum - bound, invalid, too_big); !status) {
         status.error().operation = update ? "update" : "erase";
         return refql::unexpected(std::move(status.error()));
@@ -63,7 +64,7 @@ inline result<std::string> mutation_sql(mutation_description query, std::string_
         sql.append(" WHERE ");
         append_predicate(sql, query.predicate, slot, prefix, [&](projection_term term) {
             append_column(sql, filter.sources, term.column);
-        });
+        }, {}, filter.sources, filter.relationships, schema);
     }
     if (!append_returning(sql, query.table, query.returning))
         return fail("invalid RETURNING column");

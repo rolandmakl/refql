@@ -60,7 +60,7 @@ inline std::string range_statement(select_description query, expression_node bou
                                    range_plan plan, std::size_t max_branches = 0)
 {
     boundary.operand_index += projection_slots(query);
-    const bool calculated = !query.windows.empty() || std::ranges::any_of(query.projection,
+    const bool calculated = !query.projected_counts.empty() || !query.windows.empty() || std::ranges::any_of(query.projection,
         [](auto term) { return term.arithmetic.operation != arithmetic_op::none; });
     const auto ranges = keyset_ranges(query, boundary);
     const bool split = !calculated && !query.distinct && query.has_limit && ranges.size() > 1 && plan != range_plan::filter

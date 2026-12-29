@@ -116,6 +116,8 @@ struct inclusion
 
     auto dynamic(this auto self) { return self.with(std::move(self.query).dynamic()); }
     auto where(this auto self, auto predicate) { return self.with(std::move(self.query).where(std::move(predicate))); }
+    auto where_has(this auto self, auto edge) { return self.with(std::move(self.query).where_has(std::move(edge))); }
+    auto where_missing(this auto self, auto edge) { return self.with(std::move(self.query).where_missing(std::move(edge))); }
     auto order_by(this auto self, auto term) { return self.with(std::move(self.query).order_by(term)); }
     auto limit(this auto self, page_integer auto n) { return self.with(std::move(self.query).limit(n)); }
     auto offset(this auto self, page_integer auto n) { return self.with(std::move(self.query).offset(n)); }

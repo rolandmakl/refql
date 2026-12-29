@@ -177,6 +177,7 @@ struct mutation_description
     bool all_rows;
     std::span<const calculation> calculations{};
     std::span<const projection_term> returning{};
+    std::span<const relationship_condition> relationships{};
 };
 
 template<class Writer>

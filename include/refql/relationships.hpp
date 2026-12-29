@@ -2,6 +2,7 @@
 #define REFQL_RELATIONSHIPS_H
 
 #include <refql/query/relationship_load.hpp>
+#include <refql/query/relationship_predicate.hpp>
 
 namespace refql {
 

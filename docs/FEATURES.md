@@ -48,6 +48,7 @@ CMake discovery from versions actually tested.
 | [Runtime projection slots and batches](DYNAMIC_PROJECTIONS.md#reusable-positions) | Yes | Yes |
 | Foreign-key and explicit comparison joins, including self joins | Yes | Yes |
 | [Typed and dynamic relationship loading](RELATIONSHIP_LOADING.md) | Batched includes and junctions | Batched includes and junctions |
+| [Relationship predicates and counts](RELATIONSHIP_PREDICATES.md) | Correlated filters, projections and ordering | Correlated filters, projections and ordering |
 | [Field comparisons, arithmetic, text filters and distinct results](RELATIONAL_QUERIES.md#expressions) | Yes | Yes |
 | [Cardinality, subqueries and set operations](RELATIONAL_QUERIES.md#cardinality-and-composition) | Yes | Yes |
 | [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |

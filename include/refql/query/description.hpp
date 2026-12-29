@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include <refql/metadata.hpp>
 
@@ -72,6 +73,7 @@ struct projection_term
     aggregate_input input = aggregate_input::none;
     calculation arithmetic{};
     window_kind window = window_kind::none;
+    bool related_count = false;
     constexpr bool operator==(const projection_term&) const = default;
 };
 
@@ -90,6 +92,7 @@ enum class expression_op
     logical_or,
     in,
     like,
+    relationship, // column selects the outer source and the local condition index.
     after_ranges, // Indexed keyset with mixed directions or optional fields.
     after_order, // Strict lexicographic boundary on the entire ORDER BY list.
 };
@@ -133,6 +136,7 @@ struct sort_term
     sort_direction direction;
     aggregate_kind aggregate = aggregate_kind::none;
     aggregate_input input = aggregate_input::none;
+    bool related_count = false;
     constexpr bool operator==(const sort_term&) const = default;
     constexpr projection_term expression() const { return {column, aggregate, input}; }
 };
@@ -215,6 +219,46 @@ struct window_description
     frame_edge last = frame_edge::unspecified;
 };
 
+// A relationship subquery owns its shape. Source descriptions point to
+// static reflected metadata. Runtime values live in the enclosing builder.
+struct correlation_term
+{
+    std::size_t outer;
+    column_ref inner;
+    bool operator==(const correlation_term&) const = default;
+};
+
+enum class relationship_test { exists, missing, count };
+enum class relationship_issue { none, modifiers, unsupported_operand, count_overflow };
+
+struct relationship_condition
+{
+    relationship_test test = relationship_test::exists;
+    relationship_issue issue = relationship_issue::none;
+    expression_op comparison = expression_op::equal;
+    std::span<const source_description> sources{};
+    std::vector<join_term> joins;
+    std::vector<correlation_term> correlation;
+    std::vector<expression_node> predicate;
+    std::vector<relationship_condition> nested;
+
+    std::size_t parameters() const
+    {
+        std::size_t count = 0;
+        for (auto& node : predicate)
+            count += node.operand_count;
+        return count;
+    }
+
+    bool operator==(const relationship_condition& other) const
+    {
+        return test == other.test && issue == other.issue && comparison == other.comparison
+            && sources.data() == other.sources.data() && sources.size() == other.sources.size()
+            && joins == other.joins && correlation == other.correlation
+            && predicate == other.predicate && nested == other.nested;
+    }
+};
+
 struct query_combination;
 
 struct select_description
@@ -235,6 +279,9 @@ struct select_description
     const query_combination* combination = nullptr;
     // One entry per OVER expression in projection order.
     std::span<const window_description> windows{};
+    std::span<const relationship_condition> relationships{};
+    std::span<const relationship_condition> projected_counts{};
+    std::span<const relationship_condition> ordered_counts{};
 };
 
 enum class combination_kind { union_all, union_distinct, intersect, except, exists, not_exists, in, probe, with };

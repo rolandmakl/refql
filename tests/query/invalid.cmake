@@ -35,13 +35,14 @@ foreach(example IN ITEMS transient_member wrong_operand foreign_predicate foreig
         foreign_group_key different_group_scope mismatched_group_order mismatched_group_predicate
         runtime_group_wrong_type runtime_group_foreign_field runtime_group_foreign_aggregate
         runtime_group_duplicate_aggregate runtime_group_bare_suffix runtime_group_implicit_record
-        static_group_dynamic_keys)
+        static_group_dynamic_keys foreign_related_count invalid_relationship_threshold)
     if(NOT diagnostics MATCHES "${example}\\(\\)")
         message(FATAL_ERROR "Missing diagnostic for '${example}'\n${diagnostics}")
     endif()
 endforeach()
 
 foreach(reason IN ITEMS "relationship does not start at this root" "ambiguous junction direction"
+        "a relationship test accepts filters" "a relationship test cannot order"
         "junction endpoints must be distinct" "incompatible relationship projection")
     if(NOT diagnostics MATCHES "${reason}")
         message(FATAL_ERROR "Missing relationship diagnostic for '${reason}'")

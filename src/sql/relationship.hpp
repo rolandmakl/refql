@@ -13,6 +13,7 @@ struct relationship_join
     Order order;
     char prefix;
     std::size_t active;
+    std::string_view schema;
 
     void project(builder& out) const
     {
@@ -21,11 +22,20 @@ struct relationship_join
         if (!q.has_limit && !q.has_offset)
             return;
         out.append(", ROW_NUMBER() OVER (PARTITION BY parents.pos");
+        // The window appears before WHERE, but parameters still follow
+        // projection, predicate, order, paging in the public bind sequence.
+        std::size_t slot = active + projection_slots(q);
+        for (auto node : q.predicate)
+            slot += node.operand_count;
+        std::size_t ordered = 0;
         bool first = true;
         for (auto term : q.ordering) {
             out.append(first ? " ORDER BY " : ", ");
             first = false;
-            append_column(out, q.sources, term.column);
+            if (term.related_count)
+                append_related(out, q.ordered_counts[ordered++], q.sources, term.column.source_index, schema, prefix, slot);
+            else
+                append_column(out, q.sources, term.column);
             order(out, term);
         }
         out.append(")");
@@ -87,11 +97,14 @@ inline result<std::string> relationship_sql(relationship_request request, std::s
             out.append("v").number(i).append(", ");
         out.append("pos, rn) AS (");
         q.ordering = {};
+        q.ordered_counts = {};
     }
     slot = active;
     append_select(out, q, schema, prefix, slot, aggregate, order, nullptr, {},
-                  relationship_join{request, order, prefix, active});
+                  relationship_join{request, order, prefix, active, schema});
     if (page) {
+        for (const auto& test : request.query.ordered_counts)
+            slot += test.parameters();
         out.append(") SELECT * FROM ranked WHERE ");
         const auto limit = slot + 1;
         const auto offset = limit + q.has_limit;

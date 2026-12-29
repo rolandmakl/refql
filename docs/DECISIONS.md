@@ -1883,3 +1883,29 @@ transaction decision. Async submission owns the query and retains worker
 affinity. Result storage follows [D101](#d101--caller-owned-memory-resources).
 See the [comparison](BENCHMARKS.md#m23-relationship-loading) for the
 different cost of local and client-server reads.
+
+## D103 — Correlated relationship predicates
+
+Reuse [M23 paths](RELATIONSHIP_LOADING.md) to express existence and
+counts independently of loading. A join can multiply the root rows
+before paging. A correlated test keeps the root cardinality and lets
+the database choose a semi-join or an indexed probe. Retain SQL equality
+for composite and nullable keys. Count matching rows, including duplicate
+junction entries. Keep the choice of [alternative plans](BENCHMARKS.md#m24-relationship-predicates)
+explicit because selectivity and available indexes matter.
+
+Check typed fields before lowering to the same owned predicate tree as
+runtime builders. This allows runtime endpoints and variable-length lists
+without encoding each child type in the root operand variant. Preserve
+exact scalar types for driver binding. Custom domains can supply
+[`relationship_operand`](RELATIONSHIP_PREDICATES.md#custom-domain-operands)
+by ADL. This extra conversion is necessary when the root builder has
+erased the child type. It prevents implicit conversions from silently
+changing the database representation.
+
+Keep correlations inside the existing query and mutation descriptions.
+Prepared shapes include nested predicates, links, projected and ordered
+counts. Values can change independently. SELECT binds projection operands,
+WHERE leaves, HAVING, ordering and paging in that order. A count comparison
+binds its filters before its threshold. An UPDATE binds assignments first.
+No extra connection, transaction or child execution is needed.

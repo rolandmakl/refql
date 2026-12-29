@@ -118,7 +118,7 @@ struct named_projection : record_projection<T, R>
 };
 
 template<class Item>
-concept projection_item = typed_field<Item> || aggregate<Item> || computed<Item> || window_item<Item>;
+concept projection_item = count_item<Item> || typed_field<Item> || aggregate<Item> || computed<Item> || window_item<Item>;
 
 template<class Scope, class Item>
 struct selection;
@@ -138,6 +138,19 @@ struct selection<Scope, Field>
         return read_projected_value<typename Field::owner_type, Field::index, projected_type<Scope, Field>>(
             row, position);
     }
+};
+
+template<class Scope, count_item Item>
+struct selection<Scope, Item>
+{
+    static constexpr bool accepted = !grouped_scope<Scope>
+        && Scope::template accepts<typename Item::parent_type, unqualified>();
+    static consteval projection_term term()
+    {
+        constexpr auto source = Scope::template source_index<typename Item::parent_type, unqualified>();
+        return {.column = {source, 0}, .related_count = true};
+    }
+    static auto read(const auto& row, int position) { return read_value<std::int64_t>(row, position); }
 };
 
 template<class Scope, class Item> requires computed<Item>
@@ -176,7 +189,7 @@ consteval auto selection_type()
 {
     if constexpr (computed<Item>)
         return std::type_identity<typename selection<Scope, Item>::output>{};
-    else if constexpr (aggregate<Item> || window_item<Item>)
+    else if constexpr (count_item<Item> || aggregate<Item> || window_item<Item>)
         return std::type_identity<typename Item::value_type>{};
     else
         return std::type_identity<projected_type<Scope, Item>>{};
@@ -191,7 +204,7 @@ consteval bool unique_terms()
     constexpr std::array terms{selection<Scope, Items>::term()...};
     for (auto term : terms) {
         // Window specifications and offsets can differ at runtime.
-        if (term.window != window_kind::none)
+        if (term.related_count || term.window != window_kind::none)
             continue;
         if (std::ranges::count(terms, term) != 1)
             return false;
@@ -207,7 +220,7 @@ consteval bool unique_terms()
 
 template<class Scope, class... Items>
 concept valid_selection = (sizeof...(Items) > 0) && (projection_item<Items> && ...)
-    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items> || window_item<Items>) && ...) || (aggregate<Items> && ...))
+    && (grouped_scope<Scope> || ((typed_field<Items> || computed<Items> || window_item<Items> || count_item<Items>) && ...) || (aggregate<Items> && ...))
     && (selection<Scope, Items>::accepted && ...) && (unique_terms<Scope, Items...>());
 
 // Dynamic builders check runtime ordering before dispatch.
@@ -261,10 +274,22 @@ struct projection_operands
         return std::apply([&](const auto&... item) { return (check(item) && ...); }, items);
     }
 
-    void visit(auto& bind) const requires ((computed<Items> || window_item<Items>) || ...)
+    auto describe_counts() const requires (count_item<Items> || ...)
+    {
+        std::array<relationship_condition, (std::size_t{0} + ... + count_item<Items>)> shapes;
+        std::size_t n = 0;
+        auto add = [&]<class I>(const I& item) {
+            if constexpr (count_item<I>)
+                shapes[n++] = item.relation.shape;
+        };
+        std::apply([&](const auto&... item) { (add(item), ...); }, items);
+        return shapes;
+    }
+
+    void visit(auto& bind) const requires ((computed<Items> || window_item<Items> || count_item<Items>) || ...)
     {
         auto operand = [&]<class I>(const I& item) {
-            if constexpr (computed<I> || window_item<I>)
+            if constexpr (computed<I> || window_item<I> || count_item<I>)
                 item.visit(bind);
         };
         std::apply([&](const auto&... item) { (operand(item), ...); }, items);

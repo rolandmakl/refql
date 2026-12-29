@@ -63,7 +63,7 @@ template<class T, std::size_t... I>
 auto assignment_types(std::index_sequence<I...>) -> std::variant<member_at<T, I>...>;
 
 template<class T>
-struct mutation_base : returnable<T>
+struct mutation_base : returnable<T>, relationship_filters<T>
 {
     using entity_type = T;
 
@@ -197,7 +197,7 @@ public:
         auto predicate = filter_.description().predicate;
         if (predicate.empty() != all_)
             return refql::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
-        return mutation_description{table, Kind, columns_, predicate, all_, calculations_};
+        return mutation_description{table, Kind, columns_, predicate, all_, calculations_, {}, filter_.description().relationships};
     }
 
     void visit(auto& bind) const
@@ -291,13 +291,15 @@ class prepared_mutation
     table_metadata table_;
     std::vector<std::size_t> assignments_;
     std::vector<expression_node> predicate_;
+    std::vector<relationship_condition> relationships_;
     std::vector<calculation> calculations_;
     std::vector<projection_term> returning_;
 
 public:
     prepared_mutation(Handle&& handle, mutation_description d)
         : handle_(std::move(handle)), table_(d.table), assignments_(std::from_range, d.assignments),
-          predicate_(std::from_range, d.predicate), calculations_(std::from_range, d.calculations),
+          predicate_(std::from_range, d.predicate), relationships_(std::from_range, d.relationships),
+          calculations_(std::from_range, d.calculations),
           returning_(std::from_range, d.returning) {}
 
     prepared_mutation(const prepared_mutation&) = delete;
@@ -312,6 +314,7 @@ public:
             return refql::unexpected(std::move(shape.error()));
         if (!std::ranges::equal(assignments_, shape->assignments)
             || !std::ranges::equal(predicate_, shape->predicate)
+            || !std::ranges::equal(relationships_, shape->relationships)
             || !std::ranges::equal(calculations_, shape->calculations))
             return refql::unexpected(mutation_error<Query::kind>("query shape differs from prepared operation"));
         return shape;

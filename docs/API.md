@@ -95,6 +95,7 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |
 | Combine tables | `inner_join`, `left_join`, `relationship` | [Joins](JOINS.md) and [joined output](JOINED_QUERIES.md) |
 | Load related records | `<refql/relationships.hpp>`, `include`, `to_one`, `to_many`, `through`, `through_keys`, `resolve_relationship` | [Relationship loading](RELATIONSHIP_LOADING.md) |
+| Filter or count related records | `<refql/relationships.hpp>`, `where_has`, `where_missing`, `has`, `missing`, `related_count` | [Relationship predicates](RELATIONSHIP_PREDICATES.md) |
 | Compute totals | `count`, `sum`, `avg`, `min`, `max` | [Aggregates](AGGREGATES.md) |
 | Group and filter results | `group_by`, `having`, `group_keys` | [Typed](GROUPING.md) and [runtime](DYNAMIC_GROUPING.md) groups |
 | Reuse a SELECT | `prepare_select(db, query)`, then `execute(query)`, `execute_batch(query)` or `stream(query)` on the handle | [Prepared SELECTs](PREPARED_SELECT.md) |

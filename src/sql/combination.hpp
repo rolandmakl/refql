@@ -14,6 +14,7 @@ inline std::size_t parameter_count(select_description d)
         return parameter_count(d.combination->left) + parameter_count(d.combination->right);
     std::size_t n = d.has_limit + d.has_offset;
     n += projection_slots(d);
+    for (const auto& test : d.ordered_counts) n += test.parameters();
     for (auto node : d.predicate)
         n += node.operand_count;
     for (auto node : d.having)

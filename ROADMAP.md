@@ -493,6 +493,30 @@ and [shared integration tests](tests/query/relationships.cpp). M21 and M22 remai
 | M23r | Owning streams with bounded root pages and independent async delivery capacity. |
 | M23s | [Benchmarks](docs/BENCHMARKS.md#m23-relationship-loading) comparing joins, repeated lookups, direct and junction loading, preparation and PMR. |
 
+## M24 — Relationship predicates
+
+Complete. [Usage guide](docs/RELATIONSHIP_PREDICATES.md), [design decision](docs/DECISIONS.md#d103--correlated-relationship-predicates)
+and [shared integration tests](tests/query/relationship_predicates.cpp).
+Filtering and counting reuse M23 paths without scheduling child reads.
+
+| Step | Delivered |
+|---|---|
+| M24a | Engine-independent descriptions for correlation keys, scoped joins, filters and parameter counts. |
+| M24b | Typed `where_has`, `where_missing`, `has` and `missing`. |
+| M24c | Filtered paths and Boolean composition with ordinary predicates. |
+| M24d | Dynamic builders and checked runtime endpoint and field resolution. |
+| M24e | Composite keys, junctions, self references and nested paths. |
+| M24f | All six integer comparisons on `related_count` and checked thresholds. |
+| M24g | SQLite validation, scoped aliases and bound correlated subqueries. |
+| M24h | PostgreSQL validation and rendering with numbered parameters through the existing ADL boundary. |
+| M24i | Scalar, tuple and named count projections. |
+| M24j | Runtime field projections with typed counts and count ordering. |
+| M24k | Recursive prepared shape checks with value rebinding. |
+| M24l | Includes, PMR, borrowed reads, streams and async execution. |
+| M24m | Filtered updates and erases with prepared execution and `RETURNING`. |
+| M24n | Compile-time rejection, runtime validation and SQL reference checks on both backends. |
+| M24o | [Benchmarks](docs/BENCHMARKS.md#m24-relationship-predicates) for selectivity, junctions, grouping and pre-aggregation. |
+
 ## C13 — Optional storage
 
 Deferred. Retain `std::optional` for nullable values, lookup results and
@@ -846,6 +870,22 @@ Complete on both backends. [Guide](docs/KEYSET.md#mixed-orders-and-nullable-fiel
 | C6.2d | [Boundary, projection, prepared, streaming and borrowed view tests](tests/shared/keyset.hpp) |
 | C6.2e | [Early, deep and NULL cursor measurements](docs/ORDERED_PAGES.md#directional-keyset-pages) |
 
+## B14 — Relationship batch sizing and junction plans
+
+Deferred. Keep the existing 128-parent cap and backend parameter limits.
+The [matched benchmarks](docs/BENCHMARKS.md#m23-relationship-loading)
+cover a single junction and multiple sibling collections. If revisited,
+extend coverage to sparse and randomized targets before evaluating
+configurable batch sizes, PostgreSQL plan estimates for partial batches
+or join elimination for key-only projections. Larger batches helped
+dense reads but could make a small selection scan the entire target table.
+
+## S5 — SQLite relationship indexes and table layout
+
+Deferred. Covering indexes and `WITHOUT ROWID` showed modest, schema-specific
+gains in the junction workload. Keep current schema defaults. Revisit
+layout guidance when a representative application needs it.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -891,6 +931,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M21 — Optimistic concurrency control | Deferred |
 | M22 — Observability, tracing and runtime statistics | Deferred |
 | M23 — Relationship loading | M23a–M23s complete ([guide](docs/RELATIONSHIP_LOADING.md), [measurements](docs/BENCHMARKS.md#m23-relationship-loading)). |
+| M24 — Relationship predicates | M24a–M24o complete ([guide](docs/RELATIONSHIP_PREDICATES.md), [measurements](docs/BENCHMARKS.md#m24-relationship-predicates)). |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |
@@ -924,3 +965,5 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B13 — PostgreSQL bulk update and erase plans | Complete ([measurements](docs/KEY_PREFILTER.md)) |
 | C11.1 — Directional composite indexes | Complete ([guide](docs/SCHEMA.md#composite-indexes)) |
 | C6.2 — Indexed mixed and nullable keyset pages | Complete ([measurements](docs/ORDERED_PAGES.md#directional-keyset-pages)) |
+| B14 — Relationship batch sizing and junction plans | Deferred |
+| S5 — SQLite relationship indexes and table layout | Deferred |

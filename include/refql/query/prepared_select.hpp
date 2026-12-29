@@ -18,6 +18,8 @@ struct runtime_clauses
 {
     std::vector<join_term> joins;
     std::vector<expression_node> predicate;
+    std::vector<relationship_condition> relationships;
+    std::vector<relationship_condition> ordered_counts;
     std::vector<sort_term> ordering;
     std::vector<column_ref> grouping;
     std::vector<expression_node> having;
@@ -26,13 +28,16 @@ struct runtime_clauses
     bool distinct;
 
     explicit runtime_clauses(select_description d)
-        : joins(std::from_range, d.joins), predicate(std::from_range, d.predicate), ordering(std::from_range, d.ordering),
+        : joins(std::from_range, d.joins), predicate(std::from_range, d.predicate),
+          relationships(std::from_range, d.relationships), ordered_counts(std::from_range, d.ordered_counts),
+          ordering(std::from_range, d.ordering),
           grouping(std::from_range, d.grouping), having(std::from_range, d.having),
           limit(d.has_limit), offset(d.has_offset), distinct(d.distinct) {}
 
     bool matches(select_description d) const
     {
         return std::ranges::equal(joins, d.joins) && distinct == d.distinct && limit == d.has_limit && offset == d.has_offset
+            && std::ranges::equal(relationships, d.relationships) && std::ranges::equal(ordered_counts, d.ordered_counts)
             && std::ranges::equal(predicate, d.predicate) && std::ranges::equal(ordering, d.ordering)
             && std::ranges::equal(grouping, d.grouping) && std::ranges::equal(having, d.having);
     }
@@ -60,8 +65,9 @@ struct runtime_selection
 {
     std::vector<projection_term> fields;
     std::vector<window_shape> windows;
+    std::vector<relationship_condition> counts;
 
-    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection)
+    explicit runtime_selection(select_description d) : fields(std::from_range, d.projection), counts(std::from_range, d.projected_counts)
     {
         windows.reserve(d.windows.size());
         for (auto spec : d.windows)
@@ -70,7 +76,7 @@ struct runtime_selection
 
     bool matches(select_description d) const
     {
-        return std::ranges::equal(fields, d.projection) && std::ranges::equal(windows, d.windows,
+        return std::ranges::equal(counts, d.projected_counts) && std::ranges::equal(fields, d.projection) && std::ranges::equal(windows, d.windows,
             [](const window_shape& shape, window_description w) { return shape.matches(w); });
     }
 };
@@ -135,7 +141,7 @@ class prepared_select
         std::conditional_t<requires { Base::description.has_limit; }, static_clauses, runtime_clauses>>;
     static constexpr bool fixed_output = [] {
         if constexpr (requires { Projection::fields(); })
-            return std::ranges::none_of(Projection::fields(), [](auto term) { return term.window != window_kind::none; });
+            return std::ranges::none_of(Projection::fields(), [](auto term) { return term.related_count || term.window != window_kind::none; });
         return false;
     }();
     using selection = std::conditional_t<compound || fixed_output, static_clauses, runtime_selection>;

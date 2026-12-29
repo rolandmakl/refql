@@ -142,7 +142,7 @@ result<void> prepare_hierarchy(auto& db, const Q& query, relation_steps<H>& step
             // Complete the order to make page boundaries deterministic even for ties.
             std::vector<sort_term> order(d.ordering.begin(), d.ordering.end());
             for (auto key : d.sources.front().table.key())
-                if (std::ranges::none_of(order, [key](auto term) { return term.column.field_index == key; }))
+                if (std::ranges::none_of(order, [key](auto term) { return !term.related_count && term.column.field_index == key; }))
                     order.push_back({{0, key}, sort_direction::ascending});
             d.ordering = order;
             d.has_limit = d.has_offset = true;

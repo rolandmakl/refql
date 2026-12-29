@@ -154,6 +154,9 @@ seconds and infinities. See [native values](POSTGRES_NATIVE.md#native-values)
 for microsecond timestamps, exact decimals, UUIDs, JSON and arrays. A [custom codec](../tests/postgres/custom.cpp)
 can reuse a supported physical type. Use a matching encode/decode contract
 and validate application-specific values there.
+For relationship predicates, [the royalty rate example](RELATIONSHIP_PREDICATES.md#custom-domain-operands)
+shows how to share the domain conversion while leaving binary encoding
+to the PostgreSQL driver.
 
 ## Schema and CRUD
 

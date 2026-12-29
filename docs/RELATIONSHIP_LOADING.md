@@ -14,7 +14,7 @@ no I/O. There is no lazy database access when a member is read.
 | A page of parents with all their children | [Order and page the root](#filtering-paging-and-nesting) before adding includes. A limit on a flat join can cut a parent's collection short. |
 | One related collection | Compare an include with a [join](JOINS.md) and C++ regrouping. Parent width, children per parent and round-trip cost can change which is faster. |
 | Flat reports or totals | Project the required columns from a join. Use [grouping](GROUPING.md) and [aggregates](AGGREGATES.md) for summaries. |
-| Parents that have matching children | Use [`where_exists`](RELATIONAL_QUERIES.md#cardinality-and-composition). A filter inside an include only restricts the children returned. |
+| Parents that have matching children | Use [`where_has` or `where_missing`](RELATIONSHIP_PREDICATES.md) on the parent. Use [`where_exists`](RELATIONAL_QUERIES.md#cardinality-and-composition) for a manual correlation. A filter inside an include only restricts the children returned. |
 | Specialized bulk processing | Consider separate queries when the same selection can be applied efficiently to parents and children. The application assembles the results by key. |
 
 When several collections share the same root, each extra join can repeat

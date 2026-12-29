@@ -119,6 +119,14 @@ public:
             {}, std::move(self.predicate), self.limit_count, self.offset_count};
     }
 
+    template<class... Next>
+        requires (detail::relationship_order<Next, scope_type> || ...)
+              && ((detail::order_for<Next, scope_type> || detail::relationship_order<Next, scope_type>) && ...)
+    [[nodiscard]] auto order_by(this auto self, Next... order)
+    {
+        return std::move(self).dynamic().order_by(std::move(order)...);
+    }
+
     /// Freeze a deterministic order, appending the ascending primary key if absent.
     [[nodiscard]] auto keyset(this auto self)
         requires (scope_type::size == 1) && (!Offset) && detail::keyset_record<T>

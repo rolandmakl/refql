@@ -345,3 +345,25 @@ void include_wrong_cardinality()
     (void)refql::select<employee>().include(refql::through<^^mentorship::mentor, ^^mentorship::apprentice>)
         .project<wrong>();
 }
+
+constexpr auto reports = refql::to_many(refql::relationship_of<^^employee::manager_id>);
+
+void projected_relationship_filter()
+{
+    (void)refql::select<employee>().where_has(reports.project(refql::field<^^employee::id>));
+}
+
+void limited_relationship_filter()
+{
+    (void)refql::select<employee>().where_missing(reports.limit(1));
+}
+
+void foreign_related_count()
+{
+    (void)refql::select<item>().project(refql::related_count(reports));
+}
+
+void invalid_relationship_threshold()
+{
+    (void)(refql::related_count(reports) > 2.5);
+}

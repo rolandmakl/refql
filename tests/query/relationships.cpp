@@ -171,12 +171,23 @@ void additional(driver::connection& db)
     auto reverse = refql::dynamic_select<placement>().order_by(refql::field<^^placement::book_id>.ascending());
     auto shelves = require(refql::execute(db, reverse.include(refql::to_one(same))));
     CHECK(std::get<1>(shelves[1])->tenant == 2 && !std::get<1>(shelves[2]));
+    auto missing_shelf = reverse.where_missing(refql::to_one(same)).project(refql::field<^^placement::book_id>);
+    CHECK(require(refql::execute(db, missing_shelf)) == std::vector<int>{3});
+    auto tenant = root.where_has(via.where(refql::field<^^book::title> == "two"))
+        .project(refql::field<^^shelf::tenant>);
+    CHECK(require(refql::execute(db, tenant)) == std::vector<int>{2});
+    CHECK(require(refql::execute(db, root.project(refql::related_count(refql::to_many(link)))))
+        == (std::vector<std::int64_t>{1,1}));
     require(refql::create_table<node>(db));
     require(db.execute("INSERT INTO node VALUES (1,NULL,1),(2,1,NULL),(3,1,NULL),(4,500,NULL)"));
     auto nodes = refql::select<node>().order_by(refql::field<^^node::id>.ascending());
     require(refql::create_table<edge>(db));
     require(db.execute("INSERT INTO edge VALUES (1,2),(1,3),(2,3)"));
     auto links = refql::through<^^edge::source, ^^edge::destination>;
+    auto key = refql::field<^^node::id>;
+    auto parent_path = refql::to_one(refql::field<^^node::parent>);
+    CHECK(require(refql::execute(db, nodes.where_missing(parent_path).project(key))) == (std::vector{1,4}));
+    CHECK(require(refql::execute(db, nodes.where_has(links.where_has(links)).project(key))) == std::vector<int>{1});
     auto linked = require(refql::execute(db, nodes.include(links)));
     CHECK(std::get<1>(linked[0]).size() == 2 && std::get<1>(linked[1])[0].id == 3);
     auto src = require(refql::resolve_relationship<edge, node>("source"));
@@ -210,6 +221,15 @@ void async_checks()
     CHECK(std::get<1>(*require(stream.next().get())).size() == 1);
     CHECK(std::get<1>(*require(stream.next().get())).empty());
     CHECK(!require(stream.next().get()));
+    auto children = refql::to_many(refql::field<^^node::parent>);
+    auto filtered = refql::select<node>().where_has(children.where(refql::field<^^node::id> == 2))
+        .project(refql::related_count(children));
+    auto counts = require(ra::prepare_select(workers, filtered).get());
+    auto totals = require(counts.execute(filtered, memory).get());
+    CHECK(totals.size() == 1 && totals[0] == 1 && totals.get_allocator().resource() == &arena);
+    auto filtered_stream = ra::stream(counts, filtered, {.capacity = 1});
+    CHECK(*require(filtered_stream.next().get()) == 1);
+    CHECK(!require(filtered_stream.next().get()));
     std::stop_source cancelled;
     cancelled.request_stop();
     auto result = ra::execute(workers, query, ra::submission_options{.stop = cancelled.get_token()}).get();
