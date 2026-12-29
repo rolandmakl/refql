@@ -35,6 +35,7 @@ blocking I/O.
 | Projection slot | Owns an offset and field identity. Can outlive the query and be reused with compatible rows. |
 | [Dynamic batch](DYNAMIC_PROJECTIONS.md#batch-execution) | Move-only owner. Iterators, views, spans and references expire on batch move, replacement or destruction. `view.own()` copies an independent row when its values are copyable. |
 | [Prepared SELECT](PREPARED_SELECT.md) | Move-constructible. Owns the handle and runtime shape. Each call borrows its query. A live stream can outlive the wrapper and blocks reuse until closed. |
+| [PMR result](PMR.md) | Keep the caller-owned resource alive through the last decoder, stream and result. Async producers and consumers need synchronized access through worker shutdown. |
 | [Borrowed SELECT callback](BORROWED_VIEWS.md) | The current row and all borrowed data expire on callback return. Use `refql::own` inside the callback to keep an independent copy. |
 | Result set | Move-only. Owns a decoder and a single-pass cursor. The query can die after opening. |
 

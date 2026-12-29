@@ -131,6 +131,16 @@ The workload creates, populates, commits and drops public tables named
 Docker helper. The runner and report scripts assume Linux, Ninja, GNU
 time and Python 3 as supplied in the tools image.
 
+## C18 allocator-aware results
+
+Run `./dev sqlite benchmark-pmr` or `./dev postgres benchmark-pmr`.
+The [100,000-row comparison](PMR.md#measurements) separates existing
+eager SELECT costs from in-memory record construction and destruction.
+The [end-to-end runs](PMR.md#end-to-end-results) compare ordinary SELECT
+with a reserved arena, an arena without a caller hint and a reserved pool.
+It records retained buffers, PMR allocation requests, upstream calls
+and peak upstream bytes with and without vector reservation.
+
 ## M20 asynchronous execution
 
 The single-query cases measure how long one caller waits for an answer.

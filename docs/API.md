@@ -9,6 +9,10 @@ operations, futures and coroutines, and `<refql/async/mapping.hpp>` for
 C++26 CRUD and query helpers. The native APIs live in
 [`refql::sqlite`](SQLITE_NATIVE.md) and [`refql::postgres`](POSTGRES_NATIVE.md).
 
+For allocator-aware results, include `<refql/pmr.hpp>` and the backend
+PMR header. See [execution options](PMR.md#using-a-resource-for-query-results)
+and [custom codecs](PMR.md#custom-allocator-aware-codecs).
+
 ## Records and tables
 
 | Header or call | Contract |

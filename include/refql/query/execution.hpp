@@ -8,9 +8,11 @@
 #include <refql/query/dynamic_select.hpp>
 #include <refql/query/borrowed.hpp>
 
+namespace refql { struct memory_resource; }
+
 namespace refql::detail {
 
-enum class retrieval { eager, batch, lazy, borrowed };
+enum class retrieval { eager, batch, lazy, borrowed, pmr_eager, pmr_batch, pmr_lazy };
 
 // Probe the opening operation without imposing a common backend writer type.
 struct open_request_probe
@@ -83,12 +85,9 @@ decltype(auto) decoder_for(Projection&& projection)
         return std::forward<Projection>(projection);
 }
 
-template<class DB, class Projection, class Write>
-result<std::vector<typename Projection::row_type>> collect_rows(
-    DB& db, const Projection& projection, select_description description, Write& write)
+template<class Rows>
+result<Rows> collect_decoded(auto& db, select_description description, auto& write, auto& decoder, Rows rows)
 {
-    std::vector<typename Projection::row_type> rows;
-    auto&& decoder = decoder_for(projection);
     auto read = [&](const auto& row) -> result<void> {
         auto value = decoder.decode(row);
         if (!value)
@@ -100,6 +99,15 @@ result<std::vector<typename Projection::row_type>> collect_rows(
     if (!status)
         return refql::unexpected(std::move(status.error()));
     return rows;
+}
+
+template<class DB, class Projection, class Write>
+result<std::vector<typename Projection::row_type>> collect_rows(
+    DB& db, const Projection& projection, select_description description, Write& write)
+{
+    std::vector<typename Projection::row_type> rows;
+    auto&& decoder = decoder_for(projection);
+    return collect_decoded(db, description, write, decoder, std::move(rows));
 }
 
 template<class DB, class Projection, class Write>
@@ -148,7 +156,9 @@ auto dispatch_select(DB& db, const Query& query, Projection&& projection, select
 {
     auto write = query_writer(query, "select", projection);
 
-    if constexpr (Mode == retrieval::borrowed)
+    if constexpr (Mode == retrieval::pmr_eager || Mode == retrieval::pmr_lazy || Mode == retrieval::pmr_batch)
+        return dispatch_pmr<Mode>(db, projection, description, write, args...);
+    else if constexpr (Mode == retrieval::borrowed)
         return visit_rows<std::remove_cvref_t<Projection>>(db, description, write, args...);
     else if constexpr (Mode == retrieval::lazy)
         return open_rows(db, std::forward<Projection>(projection), description, write, args...);

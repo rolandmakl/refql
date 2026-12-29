@@ -43,6 +43,7 @@ Run from the checkout on Linux or WSL.
 | Run examples | — | `./dev sqlite examples release` | `./dev postgres examples release` |
 | Benchmark | — | `./dev sqlite benchmark` | `./dev postgres benchmark` |
 | Benchmark [asynchronous execution](docs/ASYNC.md) | — | `./dev sqlite benchmark-async` | `./dev postgres benchmark-async` |
+| Benchmark [allocator-aware materialization](docs/PMR.md) | — | `./dev sqlite benchmark-pmr` | `./dev postgres benchmark-pmr` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
 Each backend includes the common code. Omit the backend to work without
@@ -75,6 +76,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Expressions, subqueries, set operations, upserts and RETURNING](docs/RELATIONAL_QUERIES.md)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback
+- [Caller-owned PMR results](docs/PMR.md) and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs)
 - [Keyset pagination](docs/KEYSET.md) for continuing a typed or dynamic query after a record
 - [Prepared SELECTs](docs/PREPARED_SELECT.md) for repeated queries with changing values
 - [API guide](docs/API.md) and [query tour](docs/QUERY_TOUR.md)

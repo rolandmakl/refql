@@ -333,9 +333,8 @@ struct mapped_projection : projection_operands<typename Bindings::item...>
     static result<R> decode(const auto& row) { return decode_as<R>(row); }
 
     template<class Output>
-    static result<Output> decode_as(const auto& row)
+    static result<Output> decode_as(const auto& row, Output output = Output{})
     {
-        Output output{};
         int position = 0;
         result<void> status;
         auto assign = [&]<class Binding>() {

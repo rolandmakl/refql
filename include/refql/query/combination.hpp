@@ -142,10 +142,9 @@ auto runtime_correlation(L left, R right, read_field<L> outer, read_field<R> inn
     });
 }
 
-template<class DB, class Q>
-auto read_one(DB& db, const Q& query, bool unique) -> result<std::optional<typename Q::row_type>>
+template<class Cursor>
+auto read_single(result<Cursor> cursor, bool unique) -> result<std::optional<typename Cursor::row_type>>
 {
-    auto cursor = stream(db, query);
     if (!cursor)
         return refql::unexpected(std::move(cursor.error()));
     auto row = cursor->next();
@@ -332,10 +331,10 @@ template<class DB, detail::read_query Q>
 }
 
 template<class DB, detail::read_query Q>
-[[nodiscard]] auto first(DB& db, const Q& query) { return detail::read_one(db, query, false); }
+[[nodiscard]] auto first(DB& db, const Q& query) { return detail::read_single(stream(db, query), false); }
 
 template<class DB, detail::read_query Q>
-[[nodiscard]] auto one(DB& db, const Q& query) { return detail::read_one(db, query, true); }
+[[nodiscard]] auto one(DB& db, const Q& query) { return detail::read_single(stream(db, query), true); }
 
 } // namespace refql
 

@@ -7,9 +7,13 @@
 #ifdef USE_SQLITE
 #include <refql/sqlite.hpp>
 #include <refql/sqlite.hpp>
+#include <refql/sqlite/pmr.hpp>
+static_assert(refql::sqlite::codable<std::pmr::string>);
 #else
 #include <refql/postgres.hpp>
 #include <refql/postgres.hpp>
+#include <refql/postgres/pmr.hpp>
+static_assert(refql::postgres::codable<std::pmr::string>);
 #endif
 
 #if defined(__cpp_impl_reflection) || __cplusplus != 202002L

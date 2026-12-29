@@ -387,8 +387,22 @@ to generate a distinct type with the C++ names of persisted members.
 The original entity metadata still resolves SQL names. The decoder
 borrows checked native text and binary bytes through ADL and uses
 ordinary codecs for everything else. The callback completes before
-the next cursor operation. Only an explicit `own` copies borrowed bytes
-for retention. No callbacks are stored.
+the next cursor operation. Use `own` for an independent copy. No callbacks
+are stored.
+
+**Allocator-aware materialization (C18).** [PMR helpers](docs/PMR.md)
+construct text and BLOB members directly in a caller-supplied memory
+resource. The C++20 codecs use the existing checked row readers.
+`materialize_pmr` generates an aggregate from the persisted member list
+and can copy a borrowed record during its callback. The caller owns
+the resource and must keep it alive through record destruction.
+An explicit `memory_resource` argument selects a result decoder and
+container at execution. The ordinary and PMR paths share query shape
+checks, binding, backend ADL hooks and transaction behavior. A prepared
+plan can alternate between them. The driver keeps its parameter storage.
+Domain codecs can accept the resource directly. Async jobs borrow the
+resource through completion, and retained results extend the required
+lifetime.
 
 **Qualified sources (M8a.1).** A [source token](include/refql/query/source.hpp)
 combines an entity and a role type. A [query scope](include/refql/query/scope.hpp)

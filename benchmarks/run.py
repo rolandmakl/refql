@@ -1,6 +1,8 @@
 """Run in the tools container. All generated data stays below the CMake binary directory."""
+import csv
 import json
 import platform
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +43,24 @@ def compilation(tree, backend):
             results.append(dict(case=case, fields=width, clean=clean, incremental=incremental,
                                 object_bytes=probe.stat().st_size, executable_bytes=(out / name).stat().st_size))
     report(tree / "compilation.json", results)
+
+
+def pmr_report(tree):
+    cases = {}
+    with (tree / "pmr.csv").open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            cases.setdefault((row["shape"], row["case"]), []).append(row)
+    summary = []
+    for (shape, case), rows in sorted(cases.items()):
+        build = [int(row["build_ns"]) for row in rows]
+        destroy = [int(row["destroy_ns"]) for row in rows]
+        total = [a + b for a, b in zip(build, destroy)]
+        memory = {key: int(value) if value else None for key, value in rows[0].items()
+                  if key not in ("shape", "case", "repeat", "build_ns", "destroy_ns")}
+        summary.append(dict(shape=shape, case=case, repeats=len(rows), **memory,
+                            build_ns=statistics.median(build), destroy_ns=statistics.median(destroy),
+                            total_ns=statistics.median(total)))
+    report(tree / "pmr.json", summary)
 
 
 def postgres_key_groups(tree, operation):
@@ -112,6 +132,11 @@ if __name__ == "__main__":
             command(tree / "benchmarks" / target, f"--benchmark_min_time={duration}", f"--benchmark_repetitions={repeats}",
                     "--benchmark_enable_random_interleaving=true", "--benchmark_out_format=json",
                     f"--benchmark_out={tree / (case + '.json')}")
+    elif action == "benchmark-pmr":
+        target = f"bench_{backend}_pmr"
+        command("cmake", "--build", tree, "--parallel", "3", "--target", target)
+        command(tree / "benchmarks" / target, tree / "pmr.csv")
+        pmr_report(tree)
     elif action == "benchmark-stream":
         postgres_streams(tree)
     else:

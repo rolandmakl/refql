@@ -8,7 +8,7 @@ usage() {
     echo '       ./dev {sqlite|postgres} {build-driver|test-driver} [debug|release]'
     echo '       ./dev {sqlite|postgres} package-driver'
     echo '       ./dev {sqlite|postgres} examples [debug|release]'
-    echo '       ./dev {sqlite|postgres} benchmark | benchmark-pool | benchmark-async | benchmark-compile | benchmark-report'
+    echo '       ./dev {sqlite|postgres} benchmark | benchmark-pool | benchmark-async | benchmark-pmr | benchmark-compile | benchmark-report'
     echo '       ./dev {sqlite|postgres} benchmark-analytics | benchmark-analytics-compare'
     echo '       ./dev postgres benchmark-lookup | benchmark-change | benchmark-stream'
     echo 'Omit the backend for common headers, tests and tooling only.'
@@ -33,7 +33,7 @@ case "$action" in
         mapping=OFF
         action=${action%-driver} ;;
     help|-h|--help) usage; exit 0 ;;
-    examples|benchmark|benchmark-pool|benchmark-async|benchmark-analytics|benchmark-analytics-compare|benchmark-compile|benchmark-report)
+    examples|benchmark|benchmark-pool|benchmark-async|benchmark-pmr|benchmark-analytics|benchmark-analytics-compare|benchmark-compile|benchmark-report)
         if [ "$backend" = common ]; then
             echo "$action requires an explicit backend: ./dev sqlite $action or ./dev postgres $action" >&2
             exit 2
@@ -80,7 +80,8 @@ output="$PWD/build/$prefix"
 mkdir -p "$output"
 set -- docker run --rm
 if [ "$postgres" = ON ] && { [ "$action" = test ] || [ "$action" = examples ] ||
-    [ "$action" = benchmark ] || [ "$action" = benchmark-pool ] || [ "$action" = benchmark-async ] || [ "$action" = benchmark-analytics ] ||
+    [ "$action" = benchmark ] || [ "$action" = benchmark-pool ] || [ "$action" = benchmark-async ] ||
+    [ "$action" = benchmark-pmr ] || [ "$action" = benchmark-analytics ] ||
     [ "$action" = benchmark-analytics-compare ] || [ "$action" = benchmark-lookup ] ||
     [ "$action" = benchmark-change ] || [ "$action" = benchmark-stream ]; }; then
     # The server and test runner share only an isolated loopback interface.
@@ -114,7 +115,7 @@ case "$action" in
     benchmark-report)
         "$@" python3 benchmarks/report.py "$output"
         exit 0 ;;
-    benchmark|benchmark-pool|benchmark-async|benchmark-analytics|benchmark-analytics-compare|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|docs)
+    benchmark|benchmark-pool|benchmark-async|benchmark-pmr|benchmark-analytics|benchmark-analytics-compare|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|docs)
         tree="$output/$action"
         if [ "$action" = docs ]; then
             "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF \

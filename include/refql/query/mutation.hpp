@@ -324,11 +324,27 @@ public:
 
     [[nodiscard]] auto execute(const returning_write<Query, Projection>& query) requires (!std::is_void_v<Projection>)
     {
-        return check(query.command).and_then([&](auto) -> result<typename returning_write<Query, Projection>::output> {
+        return returning_rows(query, [&](auto& write) {
+            return collect_rows(handle_, query.projection, {}, write);
+        });
+    }
+
+    template<std::same_as<memory_resource> Memory> requires (!std::is_void_v<Projection>)
+    [[nodiscard]] auto execute(const returning_write<Query, Projection>& query, Memory memory)
+    {
+        return returning_rows(query, [&](auto& write) {
+            return dispatch_pmr<retrieval::pmr_eager>(handle_, query.projection, select_description{}, write, memory);
+        });
+    }
+
+private:
+    auto returning_rows(const returning_write<Query, Projection>& query, auto collect)
+    {
+        auto write = query_writer(query.command, "returning");
+        return check(query.command).and_then([&](auto) -> decltype(collect(write)) {
             if (!std::ranges::equal(returning_, query.fields()))
                 return refql::unexpected(mutation_error<Query::kind>("different RETURNING projection"));
-            auto write = query_writer(query.command, "returning");
-            return collect_rows(handle_, query.projection, {}, write);
+            return collect(write);
         });
     }
 };

@@ -451,6 +451,21 @@ See [D098](docs/DECISIONS.md#d098--worker-owned-asynchronous-execution) and [D09
 
 See [D100](docs/DECISIONS.md#d100--completion-affinity-and-bounded-delivery) for lifetime and shutdown decisions.
 
+## M21 — Optimistic concurrency control
+
+Deferred. Consider opt-in revision checks for updates and deletes on
+SQLite and PostgreSQL. Direct updates would take the expected revision
+from the entity. Typed and dynamic queries could supply it explicitly
+without loading the full entity. Successful updates would increment the
+revision atomically. Applications would decide how to resolve conflicts.
+
+## M22 — Observability, tracing and runtime statistics
+
+Deferred. Consider opt-in query tracing, execution timings, slow-query
+callbacks and statement execution and failure counts for both backends.
+For async pools, track queue depth, wait times and worker utilization.
+Measure the overhead with instrumentation enabled and disabled.
+
 ## C13 — Optional storage
 
 Deferred. Retain `std::optional` for nullable values, lookup results and
@@ -474,6 +489,28 @@ Any change to the public error model needs a separate compatibility decision.
 | C14a | Original inline result baseline recorded for both drivers |
 | C14b | Plain returns and exceptions remain an investigation |
 | C14c | Complete. [Unique ownership and deep copies](docs/ERRORS.md#diagnostic-storage) for non-void failures, unchanged inline `result<void>`, [measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
+
+## C18 — Allocator-aware materialization
+
+Both phases are complete. [Caller-owned PMR resources](docs/PMR.md) preserve
+the existing execution paths and allocation defaults. See
+[D101](docs/DECISIONS.md#d101--caller-owned-memory-resources) and the
+[allocation and timing results](docs/PMR.md#measurements).
+
+| Step | Scope |
+|---|---|
+| C18a | Complete. Ordinary eager SELECT storage and timing baselines for both backends. |
+| C18b | Complete. [Counting resource](benchmarks/common/counting_resource.hpp) for client requests, upstream allocation and peak live bytes. |
+| C18c | Complete. C++20 [SQLite](include/refql/sqlite/pmr.hpp) and [PostgreSQL](include/refql/postgres/pmr.hpp) text, BLOB and nullable codecs. |
+| C18d | Complete. [Generated PMR records](include/refql/pmr.hpp) with persisted C++ names and transformed field types. |
+| C18e | Complete. [Resource propagation and exhaustion](tests/mapping/pmr.cpp), [codec checks](tests/shared/pmr_codec.hpp) and [borrowed row copies](tests/shared/views.hpp). |
+| C18f | Complete. [Isolated replay](benchmarks/pmr.cpp) with ordinary, direct PMR, monotonic and pool allocation. |
+| C18g | Complete. Explicit `memory_resource{resource, reserve_rows}` with an optional capacity hint and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs). |
+| C18h | Complete. CRUD reads, ordered bulk lookup, key vectors and RETURNING. Original key types and transaction rules are preserved. |
+| C18i | Complete. Typed and runtime SELECTs, scalar, tuple, named, mapped and grouped projections, dynamic rows and batches. |
+| C18j | Complete. Per-execution prepared results, owning streams, single-row queries and reusable raw-row decoders. |
+| C18k | Complete. Async conveniences, prepared jobs, bounded streams and [lifetime and failure tests](tests/query/pmr_mapping.cpp). |
+| C18l | Complete. [End-to-end benchmarks](docs/PMR.md#end-to-end-results) on both drivers with pools and arenas, including SQLite growth without a row hint. |
 
 ## O1–O7 — Runtime optimization pass
 
@@ -824,8 +861,11 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M18 — Composite keys and relationships | Complete ([guide](docs/COMPOSITE_KEYS.md)) |
 | M19 — Connection factories and synchronous pooling | Complete ([factories](docs/CONNECTION_FACTORIES.md), [pools](docs/CONNECTION_POOLS.md), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools)). |
 | M20 — Optional asynchronous execution | M20a–M20k complete ([guide](docs/ASYNC.md), [measurements](docs/BENCHMARKS.md#m20-asynchronous-execution)). |
+| M21 — Optimistic concurrency control | Deferred |
+| M22 — Observability, tracing and runtime statistics | Deferred |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
+| C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

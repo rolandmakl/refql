@@ -1,4 +1,4 @@
-foreach(test IN ITEMS connection factory pool async statement binding transaction integrity codec custom_codec configuration storage hooks functions)
+foreach(test IN ITEMS connection factory pool async statement binding transaction integrity codec pmr custom_codec configuration storage hooks functions)
     add_executable(sqlite_${test} ${test}.cpp)
     refql_use_cxx20(sqlite_${test})
     target_link_libraries(sqlite_${test} PRIVATE refql::sqlite)

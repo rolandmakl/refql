@@ -3,6 +3,11 @@ target_link_libraries(record_reflection PRIVATE refql::reflection)
 target_compile_options(record_reflection PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME reflection.record COMMAND record_reflection)
 
+add_executable(pmr_reflection pmr.cpp)
+target_link_libraries(pmr_reflection PRIVATE refql::reflection)
+target_compile_options(pmr_reflection PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME reflection.pmr COMMAND pmr_reflection)
+
 if(NOT REFQL_BUILD_SQLITE)
     return()
 endif()

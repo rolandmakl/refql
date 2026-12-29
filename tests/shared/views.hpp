@@ -2,6 +2,7 @@
 #define REFQL_TEST_VIEWS_H
 
 #include <refql/crud.hpp>
+#include <refql/pmr.hpp>
 #include <refql/query.hpp>
 
 namespace view_tests {
@@ -64,6 +65,32 @@ void run(auto& db)
         copies.push_back(refql::own(row));
     }));
     CHECK(std::ranges::equal(copies, data));
+
+    // Materialize while the backend row is live, then access the owned
+    // values after the cursor has stepped and closed.
+    std::pmr::monotonic_buffer_resource arena;
+    std::pmr::vector<refql::pmr_record<attachment>> retained(&arena);
+    require(for_each_view(db, ordered, [&](const view& row) {
+        retained.push_back(refql::materialize_pmr(row, arena));
+    }));
+    CHECK(retained.size() == copies.size());
+    for (std::size_t i = 0; i < retained.size(); ++i) {
+        const auto& row = retained[i];
+        CHECK(row.id == data[i].id && std::string_view(row.name) == data[i].name);
+        CHECK(std::ranges::equal(row.content, data[i].content));
+        CHECK(row.name.get_allocator().resource() == &arena);
+        CHECK(row.content.get_allocator().resource() == &arena);
+        CHECK(row.comment.has_value() == data[i].comment.has_value());
+        CHECK(row.thumbnail.has_value() == data[i].thumbnail.has_value());
+        if (row.comment) {
+            CHECK(row.comment->get_allocator().resource() == &arena);
+            CHECK(std::string_view(*row.comment) == *data[i].comment);
+        }
+        if (row.thumbnail) {
+            CHECK(row.thumbnail->get_allocator().resource() == &arena);
+            CHECK(std::ranges::equal(*row.thumbnail, *data[i].thumbnail));
+        }
+    }
 
     int calls = 0;
     require(for_each_view(db, ordered.limit(0), [&](const auto&) { ++calls; }));

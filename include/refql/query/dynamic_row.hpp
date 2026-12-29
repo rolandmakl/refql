@@ -17,7 +17,7 @@ namespace detail {
 template<reflected_record T, class Scope>
 class dynamic_projection;
 
-template<class T, class Scope>
+template<class T, class Scope, class Variant>
 struct dynamic_access;
 
 // Unlike predicate operands, result values retain the member's optionality.
@@ -46,7 +46,7 @@ template<class Scope, std::size_t Index = std::variant_npos>
 class projection_slot
 {
     template<reflected_record, class> friend class detail::dynamic_projection;
-    template<class, class> friend struct detail::dynamic_access;
+    template<class, class, class> friend struct detail::dynamic_access;
     std::size_t index_;
     std::size_t position_;
 
@@ -72,15 +72,17 @@ refql::unexpected<error> missing_field(std::size_t index)
 
 // Owning rows and batch views share the same type checks and diagnostics.
 // Only the strategy for finding the selected variant differs.
-template<class T, class Scope>
+template<class T, class Scope, class Variant>
 struct dynamic_access
 {
     using entity_type = T;
-    using value_type = row_variant<Scope>;
+    using value_type = Variant;
+    template<std::size_t Index>
+    using selected = std::remove_reference_t<decltype(selected_value<Index>(std::declval<Variant&>()))>;
 
     template<std::size_t Index>
     [[nodiscard]] auto get_ref(this auto&& self, projection_slot<Scope, Index> slot)
-        -> result<std::reference_wrapper<const typename projection_slot<Scope, Index>::value_type>>
+        -> result<std::reference_wrapper<const selected<Index>>>
         requires std::is_lvalue_reference_v<decltype(self)>
     {
         if (auto* value = self.find(slot.index(), slot.position()))
@@ -104,9 +106,9 @@ struct dynamic_access
     }
 
     template<std::size_t Index>
-        requires std::copy_constructible<typename projection_slot<Scope, Index>::value_type>
+        requires std::copy_constructible<selected<Index>>
     [[nodiscard]] auto get(this const auto& self, projection_slot<Scope, Index> slot)
-        -> result<typename projection_slot<Scope, Index>::value_type>
+        -> result<selected<Index>>
     {
         if (auto* value = self.find(slot.index(), slot.position()))
             return selected_value<Index>(*value);
@@ -131,13 +133,15 @@ struct dynamic_access
 
 } // namespace detail
 
-template<reflected_record T, class Scope> class dynamic_row_view;
+template<reflected_record T, class Scope, class Storage> class dynamic_row_view;
 
-template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
-class dynamic_row : public detail::dynamic_access<T, Scope>
+template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>,
+         class Storage = std::vector<detail::row_variant<Scope>>>
+class dynamic_row : public detail::dynamic_access<T, Scope, typename Storage::value_type>
 {
 public:
-    using value_type = detail::row_variant<Scope>;
+    using value_type = typename Storage::value_type;
+    using access = detail::dynamic_access<T, Scope, value_type>;
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
 
@@ -149,7 +153,7 @@ public:
     /// Move one selected value out of a disposable row.
     template<std::size_t Index>
     [[nodiscard]] auto take(projection_slot<Scope, Index> slot) &&
-        -> result<typename projection_slot<Scope, Index>::value_type>
+        -> result<typename access::template selected<Index>>
     {
         if (auto* value = find(slot.index(), slot.position()))
             return std::move(detail::selected_value<Index>(*value));
@@ -159,7 +163,7 @@ public:
     template<std::meta::info Member, class Role = detail::unqualified>
         requires detail::in_scope<field_expression<Member, Role>, Scope>
     [[nodiscard]] auto take(field_expression<Member, Role> = {}) &&
-        -> result<detail::projected_type<Scope, field_expression<Member, Role>>>
+        -> result<std::variant_alternative_t<Scope::position_of(Scope::template resolve<Member, Role>()), value_type>>
     {
         constexpr auto index = Scope::position_of(Scope::template resolve<Member, Role>());
         if (auto* value = find(index, std::variant_npos))
@@ -176,11 +180,11 @@ public:
 
 private:
     friend class detail::dynamic_projection<T, Scope>;
-    friend class dynamic_row_view<T, Scope>;
-    friend struct detail::dynamic_access<T, Scope>;
-    std::vector<value_type> values_;
+    friend class dynamic_row_view<T, Scope, Storage>;
+    friend struct detail::dynamic_access<T, Scope, value_type>;
+    Storage values_;
 
-    dynamic_row() = default;
+    explicit dynamic_row(typename Storage::allocator_type allocator = {}) : values_(allocator) {}
 
     auto find(this auto& self, std::size_t index, std::size_t hint) noexcept -> decltype(&self.values_[0])
     {

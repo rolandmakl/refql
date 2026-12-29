@@ -3,6 +3,8 @@
 
 #include <refql/async.hpp>
 
+namespace refql { struct memory_resource; }
+
 namespace refql::async {
 
 /// Move-only routing handle. The native object never leaves its worker.
@@ -79,6 +81,24 @@ public:
         requires requires(Plan& plan) { plan.execute(); }
     {
         return schedule([](Plan& plan) { return plan.execute(); }, options);
+    }
+
+    template<class Input, std::same_as<memory_resource> Memory>
+        requires requires(Plan& plan, Input& input, Memory memory) { plan.execute(input, memory); }
+    [[nodiscard]] auto execute(Input input, Memory memory, submission_options options = {}) const
+    {
+        return schedule([input = std::move(input), memory](Plan& plan) {
+            return plan.execute(input, memory);
+        }, options);
+    }
+
+    template<class Input, std::same_as<memory_resource> Memory>
+        requires requires(Plan& plan, Input& input, Memory memory) { plan.execute_batch(input, memory); }
+    [[nodiscard]] auto execute_batch(Input input, Memory memory, submission_options options = {}) const
+    {
+        return schedule([input = std::move(input), memory](Plan& plan) {
+            return plan.execute_batch(input, memory);
+        }, options);
     }
 
     template<class Input> requires requires(Plan& plan, Input& input) { plan.execute_batch(input); }

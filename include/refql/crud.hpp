@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <memory_resource>
 #include <ranges>
 #include <span>
 #include <optional>
@@ -17,6 +18,8 @@
 #include <refql/reflection/key.hpp>
 
 namespace refql {
+
+struct memory_resource;
 
 namespace detail {
 
@@ -209,9 +212,9 @@ auto group_writer(std::span<const T> input)
     };
 }
 
-template<crud_entity T>
+template<crud_entity T, class Allocator>
 result<void> insert_group(auto& target, table_metadata table, std::span<const T> input,
-                          inserted_keys<T>& keys)
+                          std::vector<key_type_t<T>, Allocator>& keys)
 {
     const auto start = keys.size();
     auto write = group_writer(input);
@@ -285,9 +288,21 @@ public:
 
     [[nodiscard]] result<bulk_value<T, Output>> execute(std::span<const T> input)
     {
+        return execute_into(input, bulk_value<T, Output>{});
+    }
+
+    template<std::same_as<memory_resource> Memory> requires (Output == bulk_output::keys)
+    [[nodiscard]] auto execute(std::span<const T> input, Memory memory)
+    {
+        return execute_into(input, std::pmr::vector<key_type_t<T>>(&memory.resource));
+    }
+
+private:
+    template<class OutputValue>
+    result<OutputValue> execute_into(std::span<const T> input, OutputValue value)
+    {
         if (input.size() != count_)
             return bulk_error("input size differs from prepared count");
-        bulk_value<T, Output> value{};
         if constexpr (Output == bulk_output::keys)
             value.reserve(count_);
         while (!input.empty()) {
@@ -351,9 +366,21 @@ public:
 
     [[nodiscard]] result<inserted_keys<T>> execute(std::span<const T> input)
     {
+        return execute_into(input, inserted_keys<T>{});
+    }
+
+    template<std::same_as<memory_resource> Memory>
+    [[nodiscard]] auto execute(std::span<const T> input, Memory memory)
+    {
+        return execute_into(input, std::pmr::vector<key_type_t<T>>(&memory.resource));
+    }
+
+private:
+    template<class OutputValue>
+    result<OutputValue> execute_into(std::span<const T> input, OutputValue keys)
+    {
         if (input.size() != count_)
             return bulk_error("input size differs from prepared count");
-        inserted_keys<T> keys;
         keys.reserve(count_);
         auto write = [&](auto& slot) -> result<void> {
             if (slot.index >= count_)
@@ -391,14 +418,19 @@ auto prepare_ordered(auto& db, std::size_t count, auto& policy, ordered_use use)
     return output(std::in_place, std::move(*stmt), count);
 }
 
-template<crud_entity T, class DB, class K>
+template<crud_entity T, class Output = T, class DB, class K, class Decoder = record_decoder<T>>
     requires detail::lookup_key<T, K>
-[[nodiscard]] result<std::optional<T>> find_impl(DB& db, table_metadata table, const K& key)
+[[nodiscard]] result<std::optional<Output>> find_impl(DB& db, table_metadata table, const K& key, Decoder decoder = {})
 {
     auto write_key = detail::key_writer<T>(key);
-    std::optional<T> found;
+    std::optional<Output> found;
     auto read = [&](const auto& row) -> result<void> {
-        auto value = read_record<T>(row);
+        auto value = [&] {
+            if constexpr (std::same_as<Output, T>)
+                return read_record<T>(row);
+            else
+                return decoder.decode(row);
+        }();
         if (!value)
             return refql::unexpected(std::move(value.error()));
         found.emplace(std::move(*value));
@@ -410,11 +442,9 @@ template<crud_entity T, class DB, class K>
     return found;
 }
 
-template<crud_entity T, class DB>
-[[nodiscard]] result<std::vector<T>> list_impl(DB& db, table_metadata table)
+template<crud_entity T, class DB, class Decoder = record_decoder<T>, class Rows = std::vector<T>>
+[[nodiscard]] result<Rows> list_impl(DB& db, table_metadata table, Decoder decoder = {}, Rows rows = {})
 {
-    std::vector<T> rows;
-    detail::record_decoder<T> decoder;
     auto read = [&](const auto& row) -> result<void> {
         auto value = decoder.decode(row);
         if (!value)
@@ -476,6 +506,21 @@ public:
             return find_impl<T>(handle_, table_, key);
         else
             return erase_impl<T>(handle_, table_, key);
+    }
+
+    template<class K, std::same_as<memory_resource> Memory>
+        requires (Kind == crud_operation::find) && lookup_key<T, K>
+    [[nodiscard]] auto execute(const K& key, Memory memory)
+    {
+        auto decoder = memory.template decoder<T>();
+        return find_impl<T, typename decltype(decoder)::row_type>(handle_, table_, key, decoder);
+    }
+
+    template<std::same_as<memory_resource> Memory>
+    [[nodiscard]] auto execute(Memory memory) requires (Kind == crud_operation::list)
+    {
+        auto decoder = memory.template decoder<T>();
+        return list_impl<T>(handle_, table_, decoder, memory.template rows<typename decltype(decoder)::row_type>());
     }
 
     [[nodiscard]] auto execute() requires (Kind == crud_operation::list)
@@ -647,9 +692,24 @@ public:
     [[nodiscard]] result<std::vector<std::optional<T>>> execute(std::span<const input_type> input)
         requires (Kind == crud_operation::find)
     {
+        return lookup(input, record_decoder<T>{}, std::vector<std::optional<T>>{});
+    }
+
+    template<std::same_as<memory_resource> Memory>
+    [[nodiscard]] auto execute(std::span<const input_type> input, Memory memory)
+        requires (Kind == crud_operation::find)
+    {
+        auto decoder = memory.template decoder<T>();
+        using output = std::optional<typename decltype(decoder)::row_type>;
+        return lookup(input, decoder, std::pmr::vector<output>(&memory.resource));
+    }
+
+private:
+    template<class Rows>
+    result<Rows> lookup(std::span<const input_type> input, const auto& prototype, Rows rows)
+    {
         if (input.size() != count_)
             return change_error<Kind>("input size differs from prepared count");
-        std::vector<std::optional<T>> rows;
         rows.reserve(count_);
         while (!input.empty()) {
             auto group = input.first(std::min(width_, input.size()));
@@ -661,7 +721,7 @@ public:
                 return {};
             };
             const auto end = rows.size() + group.size();
-            record_decoder<T> decoder;
+            auto decoder = prototype; // The tail can use a separate statement and layout.
             auto read = [&](const auto& row) -> result<void> {
                 if (rows.size() == end)
                     return change_error<Kind>("multiple matches for a key");
@@ -684,6 +744,8 @@ public:
         }
         return rows;
     }
+
+public:
 
     [[nodiscard]] result<std::int64_t> execute(std::span<const input_type> input)
         requires (Kind != crud_operation::find)
@@ -790,16 +852,16 @@ auto run_key_groups(auto& db, std::size_t count, const Policy& options, auto run
 }
 
 template<crud_entity T, class Plan, class R>
-auto execute_keys(Plan& plan, R& keys)
+auto execute_keys(Plan& plan, R& keys, auto... options)
 {
     if constexpr (std::same_as<key_type_t<T>, std::ranges::range_value_t<R>>) {
-        return plan.execute(std::span<const key_type_t<T>>(keys));
+        return plan.execute(std::span<const key_type_t<T>>(keys), options...);
     } else {
         std::vector<key_type_t<T>> converted;
         converted.reserve(std::ranges::size(keys));
         for (const auto& key : keys)
             converted.push_back(key_type_t<T>{key});
-        return plan.execute(converted);
+        return plan.execute(converted, options...);
     }
 }
 
@@ -812,17 +874,12 @@ template<crud_entity T, class DB>
     return detail::insert_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
 }
 
-/// Return persisted keys in input order, or the affected count with without_keys.
-/// No implicit transaction. Earlier groups may have succeeded on failure.
-template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
-    requires std::ranges::sized_range<R> && detail::grouped_insert<std::ranges::range_value_t<R>, Policy>
-[[nodiscard]] auto insert_many(DB& db, R&& objects, Policy options = {})
-    -> result<detail::bulk_value<std::ranges::range_value_t<R>, detail::bulk_options<Policy>::output>>
+namespace detail {
+
+template<class T, class Policy, class Value>
+result<Value> insert_groups(auto& db, std::span<const T> input, Policy options, Value value, auto... storage)
 {
-    using T = std::ranges::range_value_t<R>;
-    constexpr auto output = detail::bulk_options<Policy>::output;
-    std::span<const T> input(objects);
-    detail::bulk_value<T, output> value{};
+    constexpr auto output = bulk_options<Policy>::output;
     if (input.empty())
         return value;
     table_metadata table = describe_table(db, std::type_identity<T>{});
@@ -835,7 +892,7 @@ template<class DB, std::ranges::contiguous_range R, class Policy = detail::defau
             auto prepared = detail::prepare_groups<T, output>(db, table, input.size(), width);
             if (!prepared)
                 return refql::unexpected(std::move(prepared.error()));
-            return prepared->execute(input);
+            return prepared->execute(input, storage...);
         } else {
             // Reuse the full statement and submit a short count-only tail directly.
             auto full = prepare_bulk_insert(db, table, width, output);
@@ -857,6 +914,22 @@ template<class DB, std::ranges::contiguous_range R, class Policy = detail::defau
         input = input.subspan(group.size());
     }
     return value;
+}
+
+} // namespace detail
+
+/// Return persisted keys in input order, or the affected count with without_keys.
+/// No implicit transaction. Earlier groups may have succeeded on failure.
+template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
+    requires std::ranges::sized_range<R> && detail::grouped_insert<std::ranges::range_value_t<R>, Policy>
+[[nodiscard]] auto insert_many(DB& db, R&& objects, Policy options = {})
+    -> result<detail::bulk_value<std::ranges::range_value_t<R>, detail::bulk_options<Policy>::output>>
+{
+    using T = std::ranges::range_value_t<R>;
+    constexpr auto output = detail::bulk_options<Policy>::output;
+    std::span<const T> input(objects);
+    detail::bulk_value<T, output> value{};
+    return detail::insert_groups(db, input, std::move(options), std::move(value));
 }
 
 /// Opt into a backend policy that returns generated keys in input order.

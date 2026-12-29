@@ -190,6 +190,24 @@ public:
 
     [[nodiscard]] auto execute(const Query& query) { return invoke<retrieval::eager>(query); }
 
+    template<std::same_as<memory_resource> Memory>
+    [[nodiscard]] auto execute(const Query& query, Memory memory)
+    {
+        return invoke<retrieval::pmr_eager>(query, memory);
+    }
+
+    template<std::same_as<memory_resource> Memory> requires batch_projection<Projection>
+    [[nodiscard]] auto execute_batch(const Query& query, Memory memory)
+    {
+        return invoke<retrieval::pmr_batch>(query, memory);
+    }
+
+    template<std::same_as<memory_resource> Memory, class... Options> requires cursor_backend<Handle, Options...>
+    [[nodiscard]] auto stream(const Query& query, Memory memory, const Options&... options)
+    {
+        return invoke<retrieval::pmr_lazy>(query, memory, options...);
+    }
+
     [[nodiscard]] auto execute_batch(const Query& query)
         requires batch_projection<Projection>
     {

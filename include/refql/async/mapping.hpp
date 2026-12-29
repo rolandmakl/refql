@@ -4,6 +4,7 @@
 #include <refql/async.hpp>
 #include <refql/crud.hpp>
 #include <refql/query.hpp>
+#include <refql/pmr.hpp>
 
 namespace refql::async {
 
@@ -51,7 +52,8 @@ template<crud_entity T, class C, class K>
 }
 
 template<crud_entity T, class C, class Policy = refql::detail::default_bulk>
-    requires requires(C& db, std::vector<T>& rows, Policy p) { refql::insert_many(db, rows, p); }
+    requires (!std::same_as<Policy, memory_resource>)
+          && requires(C& db, std::vector<T>& rows, Policy p) { refql::insert_many(db, rows, p); }
 [[nodiscard]] auto insert_many(const pool<C>& workers, std::vector<T> rows, Policy policy = {},
                                submission_options options = {})
 {
@@ -61,7 +63,8 @@ template<crud_entity T, class C, class Policy = refql::detail::default_bulk>
 }
 
 template<crud_entity T, class C, class Policy = refql::detail::default_bulk>
-    requires requires(C& db, std::vector<key_type_t<T>>& keys, Policy p) { refql::find_many<T>(db, keys, p); }
+    requires (!std::same_as<Policy, memory_resource>)
+          && requires(C& db, std::vector<key_type_t<T>>& keys, Policy p) { refql::find_many<T>(db, keys, p); }
 [[nodiscard]] auto find_many(const pool<C>& workers, std::vector<key_type_t<T>> keys, Policy policy = {},
                              submission_options options = {})
 {
@@ -225,6 +228,61 @@ template<class C, class Plan, class Query, class... Options>
 {
     return stream_from(source, [query = std::move(query), ... args = std::move(args)](Plan& plan) {
         return plan.stream(query, args...);
+    }, options);
+}
+
+// The job borrows only the resource. Inputs retain their usual snapshot semantics.
+template<crud_entity T, class C, class K>
+    requires refql::detail::lookup_key<T, std::remove_cvref_t<K>> && std::constructible_from<key_type_t<T>, K>
+[[nodiscard]] auto find(const pool<C>& workers, K&& key, memory_resource memory, submission_options options = {})
+{
+    return workers.schedule([key = key_type_t<T>(std::forward<K>(key)), memory](C& db) {
+        return refql::find<T>(db, key, memory);
+    }, options);
+}
+
+template<crud_entity T, class C>
+[[nodiscard]] auto list(const pool<C>& workers, memory_resource memory, submission_options options = {})
+{
+    return workers.schedule([memory](C& db) { return refql::list<T>(db, memory); }, options);
+}
+
+template<crud_entity T, class C, class Policy = refql::detail::default_bulk>
+    requires requires(C& db, std::vector<T>& rows, memory_resource m, Policy p) { refql::insert_many(db, rows, m, p); }
+[[nodiscard]] auto insert_many(const pool<C>& workers, std::vector<T> rows, memory_resource memory,
+                               Policy policy = {}, submission_options options = {})
+{
+    return workers.schedule([rows = std::move(rows), memory, policy = std::move(policy)](C& db) {
+        return refql::insert_many(db, rows, memory, policy);
+    }, options);
+}
+
+template<crud_entity T, class C, class Policy = refql::detail::default_bulk>
+    requires refql::detail::lookup_policy<T, C, Policy>
+[[nodiscard]] auto find_many(const pool<C>& workers, std::vector<key_type_t<T>> keys, memory_resource memory,
+                             Policy policy = {}, submission_options options = {})
+{
+    return workers.schedule([keys = std::move(keys), memory, policy = std::move(policy)](C& db) {
+        return refql::find_many<T>(db, keys, memory, policy);
+    }, options);
+}
+
+template<class C, class Query>
+    requires requires(C& db, const Query& query, memory_resource memory) { refql::execute(db, query, memory); }
+[[nodiscard]] auto execute(const pool<C>& workers, Query query, memory_resource memory, submission_options options = {})
+{
+    return workers.schedule([query = std::move(query), memory](C& db) {
+        return refql::execute(db, query, memory);
+    }, options);
+}
+
+template<class C, refql::detail::read_query Query>
+    requires refql::detail::batch_projection<refql::detail::output_of_t<Query>>
+[[nodiscard]] auto execute_batch(const pool<C>& workers, Query query, memory_resource memory,
+                                 submission_options options = {})
+{
+    return workers.schedule([query = std::move(query), memory](C& db) {
+        return refql::execute_batch(db, query, memory);
     }, options);
 }
 

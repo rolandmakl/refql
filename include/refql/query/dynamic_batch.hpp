@@ -12,33 +12,35 @@
 namespace refql {
 
 namespace detail {
-template<class T, class Scope> struct batch_collector;
+template<class T, class Scope, class Storage> struct batch_collector;
 }
 
-template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
+template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>,
+         class Storage = std::vector<detail::row_variant<Scope>>>
 class dynamic_batch;
 
 /// Read-only slice of a named dynamic_batch. Moving or destroying the batch invalidates it.
-template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>>
-class dynamic_row_view : public detail::dynamic_access<T, Scope>
+template<reflected_record T, class Scope = detail::single_scope<T, detail::unqualified>,
+         class Storage = std::vector<detail::row_variant<Scope>>>
+class dynamic_row_view : public detail::dynamic_access<T, Scope, typename Storage::value_type>
 {
 public:
-    using value_type = detail::row_variant<Scope>;
+    using value_type = typename Storage::value_type;
 
     [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
     [[nodiscard]] std::span<const value_type> values() const noexcept { return values_; }
 
     /// Copy the selected values into an independently owning row.
-    [[nodiscard]] dynamic_row<T, Scope> own() const requires std::copy_constructible<value_type>
+    [[nodiscard]] dynamic_row<T, Scope, Storage> own() const requires std::copy_constructible<value_type>
     {
-        dynamic_row<T, Scope> row;
-        row.values_ = std::vector<value_type>(values_.begin(), values_.end());
+        dynamic_row<T, Scope, Storage> row;
+        row.values_ = Storage(values_.begin(), values_.end());
         return row;
     }
 
 private:
-    friend class dynamic_batch<T, Scope>;
-    friend struct detail::dynamic_access<T, Scope>;
+    friend class dynamic_batch<T, Scope, Storage>;
+    friend struct detail::dynamic_access<T, Scope, typename Storage::value_type>;
     std::span<const value_type> values_;
     std::span<const std::size_t> positions_;
 
@@ -54,14 +56,14 @@ private:
 };
 
 /// Owns the decoded values and the field layout independently of the query and database.
-template<reflected_record T, class Scope>
+template<reflected_record T, class Scope, class Storage>
 class dynamic_batch
 {
 public:
-    using value_type = dynamic_row_view<T, Scope>;
+    using value_type = dynamic_row_view<T, Scope, Storage>;
 
     dynamic_batch(dynamic_batch&&) noexcept = default;
-    dynamic_batch& operator=(dynamic_batch&&) noexcept = default;
+    dynamic_batch& operator=(dynamic_batch&&) = default;
     dynamic_batch(const dynamic_batch&) = delete;
     dynamic_batch& operator=(const dynamic_batch&) = delete;
 
@@ -84,7 +86,7 @@ public:
     public:
         using iterator_concept = std::forward_iterator_tag;
         using difference_type = std::ptrdiff_t;
-        using value_type = dynamic_row_view<T, Scope>;
+        using value_type = dynamic_row_view<T, Scope, Storage>;
 
         iterator() = default;
         value_type operator*() const noexcept { return (*batch_)[index_]; }
@@ -105,20 +107,21 @@ public:
     iterator end() const && = delete;
 
 private:
-    friend struct detail::batch_collector<T, Scope>;
-    using block = std::vector<detail::row_variant<Scope>>;
-    std::vector<block> blocks_;
+    friend struct detail::batch_collector<T, Scope, Storage>;
+    using block = Storage;
+    using allocator = typename std::allocator_traits<typename Storage::allocator_type>::template rebind_alloc<block>;
+    std::vector<block, allocator> blocks_;
     std::array<std::size_t, Scope::columns.size()> positions_;
     std::size_t width_;
     std::size_t block_rows_;
 
-    explicit dynamic_batch(std::span<const projection_term> fields) : width_(fields.size())
+    explicit dynamic_batch(std::span<const projection_term> fields, allocator alloc) : blocks_(alloc), width_(fields.size())
     {
         positions_.fill(std::variant_npos);
         for (std::size_t i = 0; i < width_; ++i)
             positions_[Scope::position_of(fields[i].column)] = i;
         // Stepping readers allocate at most 16 KiB of variants per block, or one wide row.
-        constexpr auto slots = 16 * 1024 / sizeof(detail::row_variant<Scope>);
+        constexpr auto slots = 16 * 1024 / sizeof(typename Storage::value_type);
         block_rows_ = std::clamp<std::size_t>(slots / width_, 1, 256);
     }
 };
@@ -126,15 +129,15 @@ private:
 namespace detail {
 
 // The SELECT request borrows this collector only until execute_select returns.
-template<class T, class Scope>
+template<class T, class Scope, class Storage = std::vector<row_variant<Scope>>>
 struct batch_collector
 {
-    using batch_type = dynamic_batch<T, Scope>;
+    using batch_type = dynamic_batch<T, Scope, Storage>;
     batch_type rows;
     std::size_t initial_rows;
 
-    explicit batch_collector(std::span<const projection_term> fields)
-        : rows(fields), initial_rows(std::min<std::size_t>(8, rows.block_rows_)) {}
+    explicit batch_collector(std::span<const projection_term> fields, typename Storage::allocator_type allocator = {})
+        : rows(fields, allocator), initial_rows(std::min<std::size_t>(8, rows.block_rows_)) {}
 
     // A buffered backend can announce its exact count. Ignore unusable or late hints.
     void reserve(std::size_t count)

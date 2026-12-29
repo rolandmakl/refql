@@ -1826,3 +1826,33 @@ a bounded queue avoids sharing a connection or a borrowed row with the
 consumer. This occupies a worker until exhaustion or cancellation. Closing
 the pool wakes blocked producers even in drain mode to avoid a join
 depending on a reader that may have stopped. See the [async guide](ASYNC.md).
+
+## D101 — Caller-owned memory resources
+
+C18a–C18l keep [PMR allocation](PMR.md) explicit and local. The caller
+owns the resource, chooses its upstream policy and controls when storage
+can be reclaimed. Returning an aggregate with ordinary C++ lifetime rules
+allows an application to share one arena across multiple operations.
+It also makes resource lifetime and synchronization caller responsibilities.
+
+Generate a distinct aggregate for the persisted members. Construct each
+supported field with its destination allocator, including empty and
+nullable values. Moving into an already constructed member can retain
+the wrong allocator. The C++20 drivers expose separate codec headers.
+A resource overload on an existing codec lets a domain type construct
+its own nested storage directly. For explicit copies, the standard
+uses-allocator protocol selects its allocator-extended constructor.
+
+Choose result storage at execution because the same prepared query may
+serve requests with independent lifetimes. Keep the existing ADL boundary
+and pass a resource-aware decoder and container to the same collectors.
+A key vector retains its original key type so lookup and key comparison
+continue to work. A mapped record can change its field types. No global
+allocator replacement or library-owned arena is needed.
+
+Measure the ordinary result's retained buffers and instrument PMR in
+a separate pass. This keeps allocation counters out of timed paths.
+A monotonic arena reduced teardown costs on allocation-heavy records,
+but vector growth retained old buffers. Allow a caller capacity hint
+without issuing an extra count query. The [end-to-end runs](PMR.md#end-to-end-results)
+compare both cases. Ordinary allocation remains the default.

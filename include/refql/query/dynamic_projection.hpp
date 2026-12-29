@@ -75,7 +75,6 @@ public:
 
 private:
     template<class, class, class...> friend class dynamic_group_projection;
-    template<class, class> friend struct batch_collector;
     using storage = std::vector<typename row_type::value_type>;
     std::vector<projection_term> fields_;
 
@@ -90,22 +89,24 @@ private:
         return missing_field<Scope>(index);
     }
 
-    template<class Reader>
-    static result<row_type> decode_fields(const Reader& row, std::span<const projection_term> fields)
+public:
+    template<class Storage = storage, class Reader>
+    static result<dynamic_row<T, Scope, Storage>> decode_fields(const Reader& row, std::span<const projection_term> fields,
+                                                                typename Storage::allocator_type allocator = {})
     {
-        row_type output;
+        dynamic_row<T, Scope, Storage> output(allocator);
         output.values_.reserve(fields.size());
         if (auto status = append_fields(output.values_, row, fields); !status)
             return refql::unexpected(std::move(status.error()));
         return output;
     }
 
-    template<class Reader>
-    static result<void> append_fields(storage& output, const Reader& row, std::span<const projection_term> fields)
+    template<class Reader, class Storage>
+    static result<void> append_fields(Storage& output, const Reader& row, std::span<const projection_term> fields)
     {
         // One checked decoder per persisted field, selected by source index.
         static constexpr auto decoders = []<std::size_t... I>(std::index_sequence<I...>) {
-            return std::array{&append<Reader, I>...};
+            return std::array{&append<Reader, Storage, I>...};
         }(std::make_index_sequence<Scope::columns.size()>{});
 
         int position = 0;
@@ -117,8 +118,9 @@ private:
         return {};
     }
 
-    template<class Reader, std::size_t Index>
-    static result<void> append(storage& output, const Reader& row, int position)
+    private:
+    template<class Reader, class Storage, std::size_t Index>
+    static result<void> append(Storage& output, const Reader& row, int position)
     {
         using field = selected_type<Scope, Index>;
         auto value = read_projected_value<typename field::owner_type, field::index, projected_type<Scope, field>>(
