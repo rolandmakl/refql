@@ -932,6 +932,19 @@ Deferred. Covering indexes and `WITHOUT ROWID` showed modest, schema-specific
 gains in the junction workload. Keep current schema defaults. Revisit
 layout guidance when a representative application needs it.
 
+## S6 — SQLite checked arithmetic
+
+| Step | Scope | Status |
+|---|---|---|
+| S6a | Select unary value and divisor checks by mapped domain when rendering SQLite SQL. Keep the original three-argument function available. | Complete |
+| S6b | Skip redundant result checks on CASE, COALESCE and NULLIF when their inputs already guarantee the domain. Preserve divisor and branch checks. | Complete |
+| S6c | Fuse validation with arithmetic in SQLite callbacks. | Deferred |
+
+The [independent and combined measurements](docs/BENCHMARKS.md#s6-sqlite-checked-arithmetic)
+show most of the benefit comes from S6a. Revisit S6c if a real workload
+spends substantial time in a narrow set of integer operations. The
+prototype covered only 32-bit addition and multiplication.
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -1014,3 +1027,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C6.2 — Indexed mixed and nullable keyset pages | Complete ([measurements](docs/ORDERED_PAGES.md#directional-keyset-pages)) |
 | B14 — Relationship batch sizing and junction plans | Deferred |
 | S5 — SQLite relationship indexes and table layout | Deferred |
+| S6 — SQLite checked arithmetic | S6a and S6b complete. S6c deferred. |

@@ -190,6 +190,65 @@ time than fetching all inputs and summing in C++. Only one result crossed
 the connection. Small differences between typed and dynamic queries are
 inconclusive given run-to-run variation, particularly on PostgreSQL.
 
+## S6 SQLite checked arithmetic
+
+The [M25 workload](#m25-composable-expressions) ran in four separate
+Release builds with GCC 16.2 and in-memory SQLite 3.46.1. Baseline is
+`0c7cbbd`. S6a specializes each SQLite check by domain and divisor
+policy. S6b removes the redundant check around COALESCE in this query.
+Each build ran all 18 cases with seven randomly interleaved repetitions
+and a minimum time of 0.1 seconds per repetition. The tables report
+median elapsed time. The final column gives the reduction from baseline
+with both changes enabled.
+
+**100,000 inputs, prepared statements, milliseconds**
+
+| Output | Builder | Baseline | S6a only | S6b only | Both | Reduction |
+|---|---|---:|---:|---:|---:|---:|
+| All amounts | Typed | 23.07 | 16.18 | 20.32 | 15.49 | 32.9% |
+| All amounts | Dynamic | 21.81 | 16.41 | 21.11 | 15.94 | 26.9% |
+| Sum | Typed | 17.26 | 12.25 | 17.04 | 11.81 | 31.6% |
+| Sum | Dynamic | 17.22 | 12.13 | 17.36 | 11.95 | 30.6% |
+
+**32 inputs, microseconds**
+
+| Output | Builder | Baseline | S6a only | S6b only | Both | Reduction |
+|---|---|---:|---:|---:|---:|---:|
+| All amounts | Typed prepared | 7.84 | 6.12 | 7.49 | 5.52 | 29.5% |
+| All amounts | Dynamic prepared | 7.86 | 5.91 | 7.24 | 5.78 | 26.4% |
+| All amounts | Typed one-shot | 15.24 | 12.00 | 15.75 | 11.28 | 25.9% |
+| All amounts | Dynamic one-shot | 15.20 | 12.35 | 14.99 | 11.59 | 23.7% |
+| Sum | Typed prepared | 6.54 | 4.64 | 6.74 | 4.33 | 33.8% |
+| Sum | Dynamic prepared | 6.64 | 4.85 | 6.30 | 4.45 | 33.0% |
+| Sum | Typed one-shot | 13.84 | 10.46 | 13.44 | 9.86 | 28.8% |
+| Sum | Dynamic one-shot | 15.86 | 10.59 | 16.69 | 10.05 | 36.6% |
+
+S6a accounts for most of the reduction. S6b alone was noisy across
+builds. Even the unchanged handwritten sum over 100,000 inputs ranged
+from 8.36 to 9.47 ms. With both changes the checked sum took about
+12 ms, below the 15.13 ms C++ materialization and sum in the same run.
+The benchmark reuses the connection and excludes function registration.
+
+**S6c reassessment.** A separate probe randomly interleaved prepared SQL
+variants on the same connection for 17 repetitions. It used the same
+driver, bindings and decoding for each variant and checked the outputs.
+S6b removed 100,000 SQLite VM instructions per execution on top of S6a.
+The prototype fused signed 32-bit addition and multiplication with their
+operand and result checks. These are medians in milliseconds.
+
+| 100,000 inputs | Baseline | S6a only | S6b only | Both | Fusion keeping COALESCE input checks | Fusion checking the selected price in multiplication |
+|---|---:|---:|---:|---:|---:|---:|
+| All amounts | 22.74 | 17.08 | 20.92 | 16.58 | 15.24 | 14.91 |
+| Sum | 18.05 | 12.02 | 15.56 | 11.04 | 10.39 | 9.54 |
+
+Keeping branch checks in place saved another 8% for all amounts and 6%
+for the sum. Moving price validation saved 10% and 14% respectively
+relative to S6a plus S6b. The probe matched the original checks on 1,331
+input combinations for this expression. It leaves wider overflow,
+division, rounding and the order of errors in arbitrary trees unresolved.
+S6c is deferred until a workload justifies implementing and
+testing those semantics for specific operations.
+
 ## M24 relationship predicates
 
 Run `./dev sqlite benchmark-relationships` and

@@ -2012,3 +2012,26 @@ The [shared tests](../tests/query/expression_modes.cpp) compare a combined
 calculation and filtered window against a handwritten SQL view and
 known rows. The [C++20 test backend](../tests/query/range.cpp) checks
 program structure and binding order independently of SQL execution.
+
+## D109 — SQLite checked arithmetic
+
+Choose the mapped domain and divisor policy when generating SQL. Both
+SQLite renderers use the same function names as the connection registry.
+Registering 22 additional deterministic, direct-only functions per
+connection saves dispatch on two constant arguments for every check.
+Each numeric callback reads the value once and returns the validated
+number directly. Keep `refql_checked` available for existing SQL and
+share the range checks with aggregate validation.
+
+CASE, COALESCE and NULLIF return an input or NULL. The validated program
+requires every candidate result to have the same domain. Leave checks
+inside their original branches so SQLite can skip unused alternatives.
+Omit the outer check only when the node is not a divisor and no immediate
+child is a separately rendered group key, reduction or relationship count.
+Those leaves can bypass scalar validation. Retain every arithmetic result
+check, including intermediate results that could overflow before a later
+operation brings them back into range.
+
+The [measurements](BENCHMARKS.md#s6-sqlite-checked-arithmetic) compare
+the two changes separately and together. SQLite still performs the
+arithmetic. PostgreSQL rendering and the common expression API are unchanged.

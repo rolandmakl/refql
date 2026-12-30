@@ -302,6 +302,9 @@ drivers validate each program before rendering. Parameters appear in
 left-to-right leaf order within each projection, ahead of the filters.
 [D104](docs/DECISIONS.md#d104--composable-numeric-projections) records
 the range checks and PostgreSQL query size constraint.
+SQLite selects a domain-specific check during rendering and can reuse
+the checks on the alternatives of CASE, COALESCE and NULLIF.
+See [D109](docs/DECISIONS.md#d109--sqlite-checked-arithmetic).
 
 **Scalar expressions (M25g–M25l).** Both SELECT builders use the same
 typed functions after checking the field domain. A value program can

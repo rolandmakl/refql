@@ -176,5 +176,26 @@ int main()
     edit.returning_expressions = {&bucket, 1};
     edit.assignment_expressions = {};
     if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 34;
+
+    // Returning a checked operand unchanged needs no second guard.
+    // The divisor still needs a nonzero check on the chosen result.
+    auto scalar_sql = [](value_program values) {
+        sql::builder output(64);
+        std::size_t slots = 0;
+        sql::append_program(output, values, '?', slots,
+            [&](column_ref) { output.append("x"); }, [](const auto&) {});
+        return std::move(output).finish();
+    };
+    nodes = {{op::field, domain}, {op::parameter, domain}, {op::nullif, domain},
+             {op::parameter, domain}, {op::coalesce, domain, {}, 2}};
+    if (scalar_sql(nodes) != "COALESCE(NULLIF(refql_u8(x), refql_u8(?1)), refql_u8(?2))") return 35;
+    nodes.insert(nodes.begin(), {op::field, domain});
+    nodes.push_back({op::divide, domain});
+    if (scalar_sql(nodes) != "refql_u8((refql_u8(x) / refql_divisor_u8(COALESCE("
+                             "NULLIF(refql_u8(x), refql_u8(?1)), refql_u8(?2)))))") return 36;
+    nodes = {{op::field, aggregate_input::boolean}, {op::field, domain}, {op::conditional, domain, {}, 2}};
+    if (scalar_sql(nodes) != "(CASE WHEN refql_bool(x) THEN refql_u8(x) END)") return 37;
+    nodes = {{op::group_key, domain, key}, {op::parameter, domain}, {op::coalesce, domain, {}, 2}};
+    if (scalar_sql(nodes) != "refql_u8(COALESCE(x, refql_u8(?1)))") return 38;
     return 0;
 }

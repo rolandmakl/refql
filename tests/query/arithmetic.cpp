@@ -156,6 +156,17 @@ void errors(driver::connection& db, auto& tx)
     fails((price * std::numeric_limits<double>::max()) / price);
     fails(1 / (factor - 4));
     fails(units % (factor - 2));
+    fails(units / refql::coalesce(adjustment, 0));
+    fails(units % refql::nullif(factor - 2, 1));
+    fails(units / refql::case_when(id == 1, 0).otherwise(1));
+    fails(refql::coalesce(adjustment, (units + std::numeric_limits<int>::max()) - units));
+
+    // Do not move checks out of the selected CASE or COALESCE branch.
+    auto invalid = units / (factor - 4);
+    auto lazy = refql::dynamic_select<sample>().where(id == 1).project(
+        refql::case_when(units > 0, units).otherwise(invalid),
+        refql::coalesce(adjustment, invalid), units / refql::nullif(factor, 4));
+    CHECK((require(refql::execute(db, lazy)) == std::vector<std::tuple<int, int, std::optional<int>>>{{5, 2, {}}}));
 }
 } // namespace
 

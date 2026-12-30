@@ -34,6 +34,29 @@ inline arithmetic_domain postgres_domain(aggregate_input domain)
     }
 }
 
+// Shared by the SQLite function registry and both arithmetic renderers.
+// Each name fixes the domain and whether a non-NULL zero is an error.
+inline constexpr const char* sqlite_check_name(aggregate_input domain, bool divisor = false)
+{
+    using enum aggregate_input;
+    switch (domain) {
+    case i8:     return divisor ? "refql_divisor_i8" : "refql_i8";
+    case u8:     return divisor ? "refql_divisor_u8" : "refql_u8";
+    case i16:    return divisor ? "refql_divisor_i16" : "refql_i16";
+    case u16:    return divisor ? "refql_divisor_u16" : "refql_u16";
+    case i32:    return divisor ? "refql_divisor_i32" : "refql_i32";
+    case u32:    return divisor ? "refql_divisor_u32" : "refql_u32";
+    case i64:    return divisor ? "refql_divisor_i64" : "refql_i64";
+    case u64:    return divisor ? "refql_divisor_u64" : "refql_u64";
+    case real32: return divisor ? "refql_divisor_f32" : "refql_f32";
+    case real64: return divisor ? "refql_divisor_f64" : "refql_f64";
+    case boolean: return "refql_bool";
+    case text: return "refql_text";
+    case timestamp: return "refql_i64";
+    default: return nullptr;
+    }
+}
+
 inline std::size_t arity(value_node node)
 {
     using enum value_operation;
@@ -171,6 +194,13 @@ inline std::string_view value_prefix(value_operation op, bool pg)
     }
 }
 
+// These leaves are rendered by the caller without a scalar check.
+inline bool external_value(value_operation op)
+{
+    using enum value_operation;
+    return op == group_key || op == reduction || op == related_count;
+}
+
 // Build sibling links in one postfix scan. Every node is rendered once,
 // including operands wrapped by PostgreSQL's intermediate range checks.
 template<class Column, class Condition>
@@ -182,7 +212,7 @@ inline void append_program(builder& out, value_description program, char prefix,
     const bool pg = prefix == '$';
     struct links { std::size_t first = 0, next = 0; };
     std::vector<links> children(nodes.size());
-    struct frame { std::size_t index, stage = 0, child = 0; bool divisor = false; };
+    struct frame { std::size_t index, stage = 0, child = 0; bool divisor = false, pass_through = false; };
     std::vector<frame> stack;
     stack.reserve(nodes.size());
     for (std::size_t i = 0; i < nodes.size(); ++i) {
@@ -205,15 +235,28 @@ inline void append_program(builder& out, value_description program, char prefix,
         const auto domain = postgres_domain(node.domain);
         const auto count = arity(node);
         if (!current.stage) {
-            if (op == group_key || op == reduction || op == related_count) {
+            if (external_value(op)) {
                 if (op == group_key) column(node.column);
                 else condition(program.conditions[test++]);
                 stack.pop_back();
                 continue;
             }
-            if (!pg)
-                out.append("refql_checked(");
-            else if (!domain.bounds.empty()) {
+            // SQLite returns an input unchanged or NULL. Keep every input
+            // check in its original branch and always guard a divisor.
+            if (!pg && !current.divisor && (op == coalesce || op == nullif || op == conditional)) {
+                current.pass_through = true;
+                auto child = children[current.index].first;
+                for (std::size_t i = 0; i < count; ++i) {
+                    if (external_value(nodes[child].operation)) {
+                        current.pass_through = false;
+                        break;
+                    }
+                    child = children[child].next;
+                }
+            }
+            if (!pg && !current.pass_through)
+                out.append(sqlite_check_name(node.domain, current.divisor)).append("(");
+            else if (pg && !domain.bounds.empty()) {
                 // OFFSET 0 prevents the planner from inlining repeated checks.
                 out.append("(SELECT CASE WHEN x.v IS NULL OR x.v").append(domain.bounds)
                     .append(" THEN x.v ELSE ('invalid arithmetic ' || x.v::text)::")
@@ -258,9 +301,9 @@ inline void append_program(builder& out, value_description program, char prefix,
             if (pg && (op == convert || op == length || op == round || op == floor || op == ceil))
                 out.append("::").append(domain.type);
         }
-        if (!pg)
-            out.append(",").number(static_cast<std::size_t>(node.domain)).append(current.divisor ? ",1)" : ",0)");
-        else if (!domain.bounds.empty())
+        if (!pg && !current.pass_through)
+            out.append(")");
+        else if (pg && !domain.bounds.empty())
             out.append(" AS v OFFSET 0) AS x)");
         stack.pop_back();
     }

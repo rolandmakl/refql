@@ -13,27 +13,16 @@ namespace refql::sqlite::detail {
 
 namespace {
 
-// SQLite would otherwise accept text in AVG and silently convert it to
-// a number. Check every non-NULL input, including non-winning extrema.
-bool matches(sqlite3_value* value, aggregate_input input) noexcept
+bool valid_real(double number, aggregate_input input) noexcept
+{
+    return std::isfinite(number) && (input == aggregate_input::real64
+        || (std::abs(number) <= std::numeric_limits<float>::max()
+            && static_cast<double>(static_cast<float>(number)) == number));
+}
+
+bool valid_integer(sqlite3_int64 number, aggregate_input input) noexcept
 {
     using enum aggregate_input;
-    const auto type = sqlite3_value_type(value);
-    if (type == SQLITE_NULL)
-        return true;
-    if (input == text)
-        return type == SQLITE_TEXT;
-    if (input == real32 || input == real64) {
-        if (type != SQLITE_FLOAT)
-            return false;
-        const double number = sqlite3_value_double(value);
-        return std::isfinite(number) && (input == real64
-            || (std::abs(number) <= std::numeric_limits<float>::max()
-                && static_cast<double>(static_cast<float>(number)) == number));
-    }
-    if (type != SQLITE_INTEGER)
-        return false;
-    const auto number = sqlite3_value_int64(value);
     switch (input) {
     case boolean: return number == 0 || number == 1;
     case i8:  return std::in_range<std::int8_t>(number);
@@ -49,12 +38,61 @@ bool matches(sqlite3_value* value, aggregate_input input) noexcept
     }
 }
 
+// SQLite would otherwise accept text in AVG and silently convert it to
+// a number. Check every non-NULL input, including non-winning extrema.
+bool matches(sqlite3_value* value, aggregate_input input) noexcept
+{
+    using enum aggregate_input;
+    const auto type = sqlite3_value_type(value);
+    if (type == SQLITE_NULL) return true;
+    if (input == text) return type == SQLITE_TEXT;
+    if (input == real32 || input == real64)
+        return type == SQLITE_FLOAT && valid_real(sqlite3_value_double(value), input);
+    return type == SQLITE_INTEGER && valid_integer(sqlite3_value_int64(value), input);
+}
+
+void mismatch(sqlite3_context* context) noexcept
+{
+    sqlite3_result_error(context, "arithmetic value outside mapped domain", -1);
+    sqlite3_result_error_code(context, SQLITE_MISMATCH);
+}
+
+// Generated SQL uses unary functions. Read each number once, before
+// SQLite can coerce it, and return it without copying a sqlite3_value.
+template<aggregate_input Domain, bool Divisor = false>
+void checked_scalar(sqlite3_context* context, int, sqlite3_value** args) noexcept
+{
+    using enum aggregate_input;
+    auto* value = args[0];
+    const auto type = sqlite3_value_type(value);
+    if (type == SQLITE_NULL) return sqlite3_result_null(context);
+    if constexpr (Domain == text) {
+        if (type != SQLITE_TEXT) return mismatch(context);
+        sqlite3_result_value(context, value);
+    } else if constexpr (Domain == real32 || Domain == real64) {
+        if (type != SQLITE_FLOAT) return mismatch(context);
+        const auto n = sqlite3_value_double(value);
+        if (!valid_real(n, Domain)) return mismatch(context);
+        if (Divisor && n == 0) return sqlite3_result_error(context, "division by zero", -1);
+        sqlite3_result_double(context, n);
+    } else {
+        if (type != SQLITE_INTEGER) return mismatch(context);
+        const auto n = sqlite3_value_int64(value);
+        if (!valid_integer(n, Domain)) return mismatch(context);
+        if (Divisor && n == 0) return sqlite3_result_error(context, "division by zero", -1);
+        if constexpr (Domain == i64 || Domain == u64 || Domain == u32)
+            sqlite3_result_int64(context, n);
+        else
+            sqlite3_result_int(context, static_cast<int>(n));
+    }
+}
+
+// Keep the original three-argument function available to existing SQL.
 void checked_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
 {
     const auto domain = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
     if (!matches(args[0], domain)) {
-        sqlite3_result_error(context, "arithmetic value outside mapped domain", -1);
-        sqlite3_result_error_code(context, SQLITE_MISMATCH);
+        mismatch(context);
     } else if (sqlite3_value_int(args[2]) && sqlite3_value_type(args[0]) != SQLITE_NULL
                && sqlite3_value_double(args[0]) == 0) {
         sqlite3_result_error(context, "division by zero", -1);
@@ -64,7 +102,7 @@ void checked_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
 }
 
 // SQLite CAST saturates overflowing integers. Check before conversion,
-// then let the outer refql_checked enforce the target C++ domain.
+// then let the outer check enforce the target C++ domain.
 void convert_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
 {
     const auto target = static_cast<aggregate_input>(sqlite3_value_int(args[1]));
@@ -115,6 +153,19 @@ result<void> register_aggregate_check(sqlite3* db)
     if (rc != SQLITE_OK)
         return check(db, rc, "register aggregate input check");
     rc = sqlite3_create_function_v2(db, "refql_checked", 3, flags, nullptr, checked_value, nullptr, nullptr, nullptr);
+    auto add = [&]<aggregate_input Domain, bool Divisor = false>() {
+        if (rc == SQLITE_OK)
+            rc = sqlite3_create_function_v2(db, sql::sqlite_check_name(Domain, Divisor), 1, flags, nullptr,
+                                            checked_scalar<Domain, Divisor>, nullptr, nullptr, nullptr);
+    };
+    using enum aggregate_input;
+    auto numbers = [&]<aggregate_input... Domains>() {
+        (add.operator()<Domains>(), ...);
+        (add.operator()<Domains, true>(), ...);
+    };
+    numbers.operator()<i8, u8, i16, u16, i32, u32, i64, u64, real32, real64>();
+    add.operator()<boolean>();
+    add.operator()<text>();
     if (rc == SQLITE_OK)
         rc = sqlite3_create_function_v2(db, "refql_convert", 2, flags, nullptr, convert_value, nullptr, nullptr, nullptr);
     if (rc == SQLITE_OK)

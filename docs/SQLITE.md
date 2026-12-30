@@ -16,7 +16,9 @@ Raw SQL or native calls can subsequently change the setting. See
 M8b.1 also registers `refql_aggregate_input` on each connection. This
 [direct-only SQLite function](https://www.sqlite.org/c3ref/create_function.html)
 validates values in generated [aggregate queries](AGGREGATES.md). It
-has no external state. The driver also registers `refql_checked` for arithmetic. Keep the
+has no external state. For arithmetic the driver registers direct-only
+checks such as `refql_i32` and `refql_divisor_i32` and retains
+`refql_checked` for existing SQL. Keep the
 `refql_` prefix reserved when registering functions through the native handle.
 
 See [M2 value codecs](CODECS.md) for typed binding and owning reads.

@@ -89,14 +89,13 @@ inline void append_calculation(builder& out, std::span<const source_description>
     if (prefix == '?') {
         // SQLite promotes overflowing integers to REAL and divides by zero
         // to NULL. Check the operands before coercion and the result before SET.
-        auto domain = static_cast<std::size_t>(c.domain);
-        out.append("refql_checked(refql_checked(");
+        auto check = sqlite_check_name(c.domain);
+        out.append(check).append("(").append(check).append("(");
         append_column(out, sources, c.left);
-        out.append(",").number(domain).append(",0)").append(arithmetic_sql(c.operation));
-        out.append("refql_checked(");
+        out.append(")").append(arithmetic_sql(c.operation));
+        out.append(sqlite_check_name(c.domain, c.operation == arithmetic_op::divide)).append("(");
         right();
-        out.append(",").number(domain).append(c.operation == arithmetic_op::divide ? ",1)," : ",0),");
-        out.number(domain).append(",0)");
+        out.append("))");
         return;
     }
 
