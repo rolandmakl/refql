@@ -2058,3 +2058,25 @@ while preserving source positions, destinations and parameter order.
 No extra read, transaction or retry is implicit. See the
 [guide](RELATIONAL_QUERIES.md#conditional-upserts) and
 [shared tests](../tests/query/upsert.cpp).
+
+## D111 — PostgreSQL one-shot writes
+
+Keep server-inferred parameter OIDs for prepared statements and for
+one-shot writes built on them. Supplying client types to `PQexecParams`
+can silently enable assignment casts. For example, PostgreSQL can store
+a double value of 1.75 as integer 2 after schema drift. Comparing the
+exact parameter count and binary OIDs before execution catches this.
+
+Use libpq pipeline mode to send Parse and Describe together, then leave
+pipeline mode before binding. Only ephemeral write handles opt into
+the second exchange through ADL. Send Execute, Sync, Close and Sync
+without waiting between them. The first Sync preserves the transaction
+boundary and lets Close run even after an execution error. Drain both
+responses before decoding RETURNING. Preserve the first server failure,
+restore the connection mode and discard an unsynchronized connection.
+No implicit transaction, retry or statement cache is added.
+
+This removes two client waits on successful one-shot writes and one
+when setting up a reusable statement. Repeated execution of an existing
+plan is unchanged. See [tests](../tests/postgres/oneshot.cpp) and
+[measurements](BENCHMARKS.md#p8-postgresql-one-shot-writes).

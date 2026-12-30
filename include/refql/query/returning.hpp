@@ -5,6 +5,17 @@
 
 namespace refql::detail {
 
+// Only ephemeral write handles may be consumed. A backend can opt into
+// combined execution and cleanup by ADL. Reusable plans keep their handle.
+template<bool Once, class Handle>
+decltype(auto) write_handle(Handle& handle)
+{
+    if constexpr (Once && requires { consume_write_handle(std::move(handle)); })
+        return consume_write_handle(std::move(handle));
+    else
+        return std::move(handle);
+}
+
 // Keep a write and its decoder together. RETURNING is eager so the command
 // finishes before the caller can start another operation on the connection.
 template<class Write, class Projection>

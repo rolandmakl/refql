@@ -1,4 +1,6 @@
-#include "state.hpp"
+#include "pipeline.hpp"
+#include "select.hpp"
+#include "transport.hpp"
 
 #include <refql/refql.hpp>
 
@@ -29,23 +31,100 @@ result<prepared_statement> connection::prepare(std::string_view sql)
 {
     if (!handle() || state_->busy || sql.empty() || sql.find('\0') != sql.npos)
         return detail::failure("prepare", "unavailable connection or invalid SQL");
-    state_->pending_close.reserve(state_->prepared + 1);
-    auto name = "refql_" + std::to_string(++state_->serial);
-    auto created = state_->receive(PQprepare(handle(), name.c_str(), std::string(sql).c_str(), 0, nullptr),
-                                   "prepare");
-    if (!created)
-        return refql::unexpected(std::move(created.error()));
+    auto state = state_;
+    state->pending_close.reserve(state->prepared + 1);
+    auto name = "refql_" + std::to_string(++state->serial);
+    std::string text(sql);
+    detail::native_result results[]{{nullptr, PQclear}, {nullptr, PQclear}};
+    detail::pipeline_session session(*state, "prepare");
+    if (auto status = session.enter(); !status)
+        return refql::unexpected(std::move(status.error()));
+    auto db = session.start();
+    if (!PQsendPrepare(db, name.c_str(), text.c_str(), 0, nullptr)
+        || !PQsendDescribePrepared(db, name.c_str()))
+        return detail::native_error(db, nullptr, "prepare");
 
-    ++state_->prepared;
-    prepared_statement stmt(state_, std::move(name));
-    auto info = state_->receive(PQdescribePrepared(handle(), stmt.name_.c_str()), "describe");
-    if (!info)
-        return refql::unexpected(std::move(info.error()));
-    const int count = PQnparams(info->handle());
+    auto drained = session.synchronize(results);
+    detail::native_result cleanup(nullptr, PQclear);
+    bool restored = session.finish(cleanup);
+    // A failed Parse aborts Describe. Report the original server diagnostic.
+    if (results[0] && PQresultStatus(results[0].get()) != PGRES_COMMAND_OK)
+        return detail::native_error(state->db.get(), results[0].get(), "prepare");
+    if (!drained)
+        return refql::unexpected(std::move(drained.error()));
+    if (!restored)
+        return detail::failure("prepare", "failed to restore pipeline session, connection closed");
+
+    ++state->prepared;
+    prepared_statement stmt(state, std::move(name));
+    auto info = results[1].get();
+    if (PQresultStatus(info) != PGRES_COMMAND_OK)
+        return detail::native_error(db, info, "describe");
+    if (cleanup)
+        return detail::native_error(db, cleanup.get(), "prepare cleanup");
+    const int count = PQnparams(info);
     stmt.types_.reserve(count);
     for (int i = 0; i < count; ++i)
-        stmt.types_.push_back(PQparamtype(info->handle(), i));
+        stmt.types_.push_back(PQparamtype(info, i));
     return stmt;
+}
+
+result<result_buffer> detail::pipeline::execute_once(prepared_statement& stmt,
+                                                      operation_callback<parameter_list> write)
+{
+    auto state = stmt.state_;
+    if (!state || !state->db || state->busy)
+        return failure("execute", "unavailable prepared statement");
+    pipeline_session session(*state, "execute");
+    parameter_list params;
+    params.reserve(stmt.parameter_count());
+    if (auto status = write(params); !status)
+        return refql::unexpected(std::move(status.error()));
+    if (state->pending_rollback)
+        return failure("execute", "transaction ended while binding parameters");
+    arguments args(params);
+    if (args.types != stmt.types_)
+        return failure("execute", "parameter count or binary types differ from prepared statement");
+
+    if (auto status = session.enter(); !status)
+        return refql::unexpected(std::move(status.error()));
+    auto db = session.start();
+    auto name = stmt.name_.c_str();
+    // Separate sync boundaries keep Close reachable after a failed Execute.
+    // Queue both before waiting, preserving the execution transaction boundary.
+    if (!PQsendQueryPrepared(db, name, args.count(), args.values.data(), args.lengths.data(),
+                             args.formats.data(), 1)
+        || !PQsendPipelineSync(db) || !PQsendClosePrepared(db, name))
+        return native_error(db, nullptr, "execute");
+    native_result rows(nullptr, PQclear), closed(nullptr, PQclear), cleanup(nullptr, PQclear);
+    auto drained = session.synchronize({&rows, 1}, {&closed, 1});
+    stmt.state_.reset();
+    --state->prepared;
+    bool restored = session.finish(cleanup);
+    if (rows && PQresultStatus(rows.get()) == PGRES_FATAL_ERROR)
+        return native_error(state->db.get(), rows.get(), "execute");
+    if (!drained)
+        return refql::unexpected(std::move(drained.error()));
+    if (!restored)
+        return failure("execute", "failed to restore pipeline session, connection closed");
+    if (PQresultStatus(closed.get()) != PGRES_COMMAND_OK)
+        return native_error(db, closed.get(), "close prepared");
+    if (cleanup)
+        return native_error(db, cleanup.get(), "execute cleanup");
+    return state->receive(rows.release(), "execute");
+}
+
+result<void> detail::execute_select(single_write& once, select_request<parameter_list, row_view> request)
+{
+    auto rows = pipeline::execute_once(once.statement, request.write);
+    if (!rows)
+        return refql::unexpected(std::move(rows.error()));
+    return read_all(*rows, request.read, request.reserve);
+}
+
+result<std::int64_t> detail::execute_mutation(single_write& once, mutation_request<parameter_list> request)
+{
+    return pipeline::execute_once(once.statement, request.write).and_then(&result_buffer::affected_rows);
 }
 
 result<result_buffer> prepared_statement::execute(const parameter_list& parameters) const

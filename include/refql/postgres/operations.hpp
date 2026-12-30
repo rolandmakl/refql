@@ -79,6 +79,23 @@ public:
 
 namespace detail {
 
+struct single_write
+{
+    prepared_statement statement;
+};
+
+[[nodiscard]] result<void> execute_select(single_write&, select_request<parameter_list, row_view>);
+[[nodiscard]] result<std::int64_t> execute_mutation(single_write&, mutation_request<parameter_list>);
+
+} // namespace detail
+
+[[nodiscard]] inline detail::single_write consume_write_handle(prepared_statement&& statement)
+{
+    return {std::move(statement)};
+}
+
+namespace detail {
+
 template<class P, class Strategy>
 concept group_options = std::same_as<P, Strategy> || std::same_as<P, policy_set<Strategy>>
     || std::same_as<P, policy_set<Strategy, batch_size>>

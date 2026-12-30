@@ -119,7 +119,7 @@ void workload(db_type& db, outcome branch, std::string name, bool prepared)
                 driver_command command(db, sql, prepared);
                 time([&](int i) { return execute_sql(command, inputs[i]); });
             } else {
-                // Match refql's prepare, execute and close lifecycle.
+                // Manual driver control with a separate RAII close.
                 time([&](int i) {
                     driver_command command(db, sql, true);
                     return execute_sql(command, inputs[i]);

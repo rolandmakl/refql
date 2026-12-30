@@ -46,6 +46,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark [allocator-aware materialization](docs/PMR.md) | — | `./dev sqlite benchmark-pmr` | `./dev postgres benchmark-pmr` |
 | Benchmark [relationship loading](docs/BENCHMARKS.md#m23-relationship-loading) | — | `./dev sqlite benchmark-relationships` | `./dev postgres benchmark-relationships` |
 | Benchmark [computed expressions](docs/BENCHMARKS.md#m25-composable-expressions) | — | `./dev sqlite benchmark-expressions` | `./dev postgres benchmark-expressions` |
+| Benchmark [PostgreSQL one-shot writes](docs/BENCHMARKS.md#p8-postgresql-one-shot-writes) | — | — | `./dev postgres benchmark-oneshot` |
 | Benchmark [conditional upserts](docs/BENCHMARKS.md#m26-conditional-upserts) | — | `./dev sqlite benchmark-upsert` | `./dev postgres benchmark-upsert` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 

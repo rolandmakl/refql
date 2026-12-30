@@ -11,6 +11,7 @@ add_library(refql_postgres
         notifications.cpp
         explain.cpp
         execution.cpp
+        transport.cpp
         pipeline.cpp
         copy.cpp
         crud.cpp

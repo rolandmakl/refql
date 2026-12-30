@@ -341,6 +341,13 @@ during ADL dispatch. Both drivers share the UPDATE renderer and
 parameter ordering. RETURNING returns to the ordinary one-row scope.
 See [D110](docs/DECISIONS.md#d110--conditional-upserts).
 
+**One-shot writes (P8).** A backend may consume an ephemeral prepared
+write handle through the optional `consume_write_handle` ADL hook.
+PostgreSQL uses this ownership transfer to queue statement close with
+execution after checking the server's parameter types. Reusable plans
+keep their original handles. SQLite and other backends without this
+hook retain the existing dispatch. See [D111](docs/DECISIONS.md#d111--postgresql-one-shot-writes).
+
 **Execution of computed queries (M25s–M25v).** Projection types select
 the existing decoders for owning, borrowed and PMR results. Async
 preparation snapshots the command and runs the same preparation on

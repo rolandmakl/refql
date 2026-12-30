@@ -374,7 +374,7 @@ template<detail::read_query Q>
 template<detail::executable_mutation Q, class P>
 [[nodiscard]] auto execute(auto& db, const detail::returning_write<Q, P>& query, memory_resource memory)
 {
-    return detail::prepare_mutation(db, query).and_then([&](auto&& plan) { return plan.execute(query, memory); });
+    return detail::prepare_mutation<true>(db, query).and_then([&](auto&& plan) { return plan.execute(query, memory); });
 }
 
 template<detail::insert_command Q, class P>

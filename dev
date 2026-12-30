@@ -10,7 +10,7 @@ usage() {
     echo '       ./dev {sqlite|postgres} examples [debug|release]'
     echo '       ./dev {sqlite|postgres} benchmark | benchmark-pool | benchmark-async | benchmark-pmr | benchmark-expressions | benchmark-upsert | benchmark-relationships | benchmark-compile | benchmark-report'
     echo '       ./dev {sqlite|postgres} benchmark-analytics | benchmark-analytics-compare'
-    echo '       ./dev postgres benchmark-lookup | benchmark-change | benchmark-stream'
+    echo '       ./dev postgres benchmark-lookup | benchmark-change | benchmark-stream | benchmark-oneshot'
     echo 'Omit the backend for common headers, tests and tooling only.'
 }
 
@@ -38,7 +38,7 @@ case "$action" in
             echo "$action requires an explicit backend: ./dev sqlite $action or ./dev postgres $action" >&2
             exit 2
         fi ;;
-    benchmark-lookup|benchmark-change|benchmark-stream)
+    benchmark-lookup|benchmark-change|benchmark-stream|benchmark-oneshot)
         [ "$backend" = postgres ] || { usage >&2; exit 2; } ;;
     image|tools-image|shell|configure|build|test|clean|package|docs) ;;
     *) usage >&2; exit 2 ;;
@@ -84,7 +84,7 @@ if [ "$postgres" = ON ] && { [ "$action" = test ] || [ "$action" = examples ] ||
     [ "$action" = benchmark-pmr ] || [ "$action" = benchmark-expressions ] || [ "$action" = benchmark-upsert ] ||
     [ "$action" = benchmark-relationships ] || [ "$action" = benchmark-analytics ] ||
     [ "$action" = benchmark-analytics-compare ] || [ "$action" = benchmark-lookup ] ||
-    [ "$action" = benchmark-change ] || [ "$action" = benchmark-stream ]; }; then
+    [ "$action" = benchmark-change ] || [ "$action" = benchmark-stream ] || [ "$action" = benchmark-oneshot ]; }; then
     # The server and test runner share only an isolated loopback interface.
     server_image=postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
     server=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
@@ -116,7 +116,7 @@ case "$action" in
     benchmark-report)
         "$@" python3 benchmarks/report.py "$output"
         exit 0 ;;
-    benchmark|benchmark-pool|benchmark-async|benchmark-pmr|benchmark-expressions|benchmark-upsert|benchmark-relationships|benchmark-analytics|benchmark-analytics-compare|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-compile|docs)
+    benchmark|benchmark-pool|benchmark-async|benchmark-pmr|benchmark-expressions|benchmark-upsert|benchmark-relationships|benchmark-analytics|benchmark-analytics-compare|benchmark-lookup|benchmark-change|benchmark-stream|benchmark-oneshot|benchmark-compile|docs)
         tree="$output/$action"
         if [ "$action" = docs ]; then
             "$@" cmake -S . -B "$tree" -G Ninja -DREFQL_BUILD_DOCS=ON -DBUILD_TESTING=OFF \

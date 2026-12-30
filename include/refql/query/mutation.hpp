@@ -415,7 +415,7 @@ private:
     }
 };
 
-template<class DB, executable_mutation Query, class Projection>
+template<bool Once = false, class DB, executable_mutation Query, class Projection>
 auto prepare_mutation(DB& db, const returning_write<Query, Projection>& query)
 {
     auto table = describe_table(db, std::type_identity<typename Query::entity_type>{});
@@ -428,8 +428,9 @@ auto prepare_mutation(DB& db, const returning_write<Query, Projection>& query)
             return prepare_mutation_handle(db, description);
         };
         return prepare().transform([&](auto&& handle) {
-            return prepared_mutation<Query, std::remove_cvref_t<decltype(handle)>, Projection>(
-                std::move(handle), description);
+            auto&& target = write_handle<Once>(handle);
+            return prepared_mutation<Query, std::remove_cvref_t<decltype(target)>, Projection>(
+                std::move(target), description);
         });
     });
 }
@@ -479,7 +480,7 @@ template<table_entity T>
 template<class DB, detail::executable_mutation Q, class P>
 [[nodiscard]] auto execute(DB& db, const detail::returning_write<Q, P>& query)
 {
-    return detail::prepare_mutation(db, query).and_then([&](auto&& plan) { return plan.execute(query); });
+    return detail::prepare_mutation<true>(db, query).and_then([&](auto&& plan) { return plan.execute(query); });
 }
 
 template<class DB, detail::executable_mutation Q, class P> requires (Q::kind == crud_operation::update)

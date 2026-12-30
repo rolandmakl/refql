@@ -302,7 +302,8 @@ auto run_insert(DB& db, const Q& query, auto run)
     return describe_insert(db, query, table, [&](insert_description d) {
         return prepare_insert_handle(db, d).and_then([&](auto&& handle) {
             auto write = query_writer(query, "insert");
-            return run(handle, write);
+            auto&& once = write_handle<true>(handle);
+            return run(once, write);
         });
     });
 }

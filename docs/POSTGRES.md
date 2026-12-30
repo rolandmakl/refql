@@ -116,8 +116,17 @@ object with both connection types in one process.
   parameter types. Cast ambiguous parameters, for example `SELECT $1::bigint`.
   Repeated `stmt.execute(params)` requires the exact count and types. Explicit
   `stmt.close()` reports errors. The destructor releases it best effort.
-  Generated operations use one-shot parameterized execution with explicit
-  types. There is no statement cache.
+  The driver sends preparation and description together, then waits for
+  both replies. There is no statement cache.
+- One-shot record INSERT, UPSERT, INSERT SELECT and UPDATE or DELETE
+  with RETURNING use [two exchanges](DECISIONS.md#d111--postgresql-one-shot-writes).
+  The first obtains the server's type list. After checking every parameter
+  including typed NULLs, the driver sends execution and statement close
+  together. Binding errors issue no write. A server error inside an
+  explicit transaction still requires rollback or savepoint recovery.
+  Repeated commands can use a prepared plan to avoid setup on each call.
+  Ordinary SELECT, direct single-row CRUD and count-only filtered UPDATE
+  and DELETE keep their existing parameterized paths.
 - `begin_transaction()` starts one explicit transaction. Commit and rollback
   return checked results. A failed transaction rejects commit until rollback.
   Guard destruction rolls back unfinished work. Avoid mixing a live guard

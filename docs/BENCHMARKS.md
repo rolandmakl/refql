@@ -112,6 +112,7 @@ Find the results under `build/docker/sqlite-gcc-16.2/tools/` or
 | `benchmark/environment.json` | Compiler, build flags, CPU and operating system |
 | `benchmark/{sqlite-memory,sqlite-file,postgres-server}.json` | Google Benchmark samples, aggregates and driver context for the selected backend |
 | `benchmark/*-memory.json` accompanying each run | Per-process peak RSS and elapsed time for fixture, eager, streaming and first-row runs |
+| `benchmark-oneshot/oneshot.json` | PostgreSQL one-shot writes, prepare and close, and reusable plan control |
 | `benchmark-upsert/upsert.json` | Conditional inserts, updates and skipped conflicts with handwritten SQL controls |
 | `benchmark-expressions/expressions.json` | Computed projections and totals, handwritten SQL and host aggregation |
 | `benchmark-relationships/relationships.json` | Relationship timings and catalog row and text counters |
@@ -143,6 +144,42 @@ The [end-to-end runs](PMR.md#end-to-end-results) compare ordinary SELECT
 with a reserved arena, an arena without a caller hint and a reserved pool.
 It records retained buffers, PMR allocation requests, upstream calls
 and peak upstream bytes with and without vector reservation.
+
+## P8 PostgreSQL one-shot writes
+
+Run `./dev postgres benchmark-oneshot` for seven randomly interleaved
+repetitions on the current checkout. The [fixture](../benchmarks/postgres/oneshot.cpp)
+creates a fresh 100,000-row table per case. It times 1,024 requests in
+one explicit transaction, including command construction, binding and
+result checks. Table setup, stored row verification, checks for leaked
+statements and rollback are outside the timer. UPSERT takes the update
+branch. Prepare and close uses a one-parameter SELECT without execution.
+
+For this comparison we built the same fixture against `71255d8` and P8
+in GCC 16.2 Release. We ran eight pairs on the same PostgreSQL 17.12
+server over isolated Docker loopback, alternating which executable ran
+first. Each executable ran all nine cases once per pair. Values are
+median microseconds per request. Reduction is relative to the old median.
+
+| Operation | Before | P8 | Time reduction |
+|---|---:|---:|---:|
+| INSERT | 172.50 | 111.47 | 35.4% |
+| INSERT RETURNING | 185.87 | 113.38 | 39.0% |
+| INSERT SELECT | 210.51 | 134.54 | 36.1% |
+| UPSERT | 230.89 | 126.34 | 45.3% |
+| UPSERT RETURNING | 200.96 | 136.35 | 32.2% |
+| UPDATE RETURNING | 209.62 | 130.69 | 37.7% |
+| DELETE RETURNING | 200.33 | 110.67 | 44.8% |
+| Prepare and close | 111.47 | 77.54 | 30.4% |
+| Reused UPSERT control | 48.83 | 50.79 | -4.0% |
+
+The seven one-shot writes took less time in 55 of 56 paired comparisons.
+They retain server-inferred parameter checks and reduce the number of
+client waits from four to two. [Preparation](DECISIONS.md#d111--postgresql-one-shot-writes)
+also benefits reusable plans during setup. The reused control excludes
+setup and still issues a single prepared execution. Its samples ranged
+from 42 to 81 µs before and 42 to 97 µs after. The small median difference
+is inconclusive. Latency and commit costs will vary by deployment.
 
 ## M26 conditional upserts
 
@@ -191,21 +228,22 @@ the three outcomes. With one-shot execution the difference was 1.61–2.81 µs.
 
 | Execution | Outcome | SQL | Typed | Dynamic | Direct SQL |
 |---|---|---:|---:|---:|---:|
-| Prepared | Insert | 47.53 | 49.00 | 51.11 | — |
-| Prepared | Update | 51.22 | 54.06 | 50.82 | — |
-| Prepared | Skip | 50.97 | 50.79 | 46.81 | — |
-| One-shot | Insert | 178.52 | 192.49 | 196.89 | 73.54 |
-| One-shot | Update | 186.88 | 195.87 | 217.76 | 88.13 |
-| One-shot | Skip | 183.77 | 192.32 | 191.90 | 73.79 |
+| Prepared | Insert | 61.47 | 60.81 | 58.33 | — |
+| Prepared | Update | 52.81 | 54.31 | 56.64 | — |
+| Prepared | Skip | 51.07 | 48.82 | 45.85 | — |
+| One-shot | Insert | 157.66 | 118.01 | 126.61 | 77.19 |
+| One-shot | Update | 149.22 | 147.13 | 132.45 | 81.13 |
+| One-shot | Skip | 153.79 | 116.68 | 125.48 | 69.45 |
 
-PostgreSQL's SQL, typed and dynamic columns use the same statement
-lifecycle. The direct SQL column sends a parameterized command through
-`PQexecParams` in one call. Preparing a fresh statement for each request
-also requires preparing, describing and closing it on the server. For
-updates that lifecycle took 186.88 µs even with fixed handwritten SQL,
-compared with 88.13 µs for direct execution. Reusing the prepared statement
-brought all three paths to about 51–54 µs. Variation across repetitions
-was substantial, so small differences among prepared paths are inconclusive.
+These PostgreSQL numbers include [P8](#p8-postgresql-one-shot-writes).
+Prepared cases all execute one reusable statement. For one-shot calls,
+the SQL control uses the public driver with a separate statement close
+(three waits). Typed and dynamic commands combine execution and close
+(two waits). All three check the server's parameter types. Direct SQL
+uses `PQexecParams` with client-specified types in one exchange and can
+permit assignment casts. The timings therefore include the cost of
+different protocol choices. See the [paired comparison](#p8-postgresql-one-shot-writes)
+to isolate the effect of P8 on the same commands.
 
 ## M25 composable expressions
 

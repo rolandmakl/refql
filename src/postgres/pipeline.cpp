@@ -1,15 +1,14 @@
 #include "pipeline.hpp"
 #include <refql/postgres/pipeline.hpp>
-#include "state.hpp"
+#include "transport.hpp"
 
 #include <algorithm>
-#include <cerrno>
-#include <system_error>
 
 namespace refql::postgres {
 namespace {
 
-using native_result = std::unique_ptr<PGresult, decltype(&PQclear)>;
+using detail::native_result;
+using detail::pipeline_session;
 constexpr auto operation = "insert_many";
 
 refql::unexpected<error> at_input(std::size_t index, error cause)
@@ -28,129 +27,11 @@ result<void> check_session(PGconn* db)
     return {};
 }
 
-// No user callbacks between the first send and the sync result. On a
-// transport failure an unsynchronized session must never be reused.
-class pipeline_session
+result<void> exchange(pipeline_session& session, const char* name, std::span<const detail::arguments> args,
+                      std::span<native_result> results, std::size_t base,
+                      std::span<const pipeline_command> commands = {})
 {
-    detail::connection_state& state_;
-    bool entered_ = false;
-    bool finished_ = false;
-    bool synchronized_ = true;
-    const int previous_mode_;
-
-public:
-    explicit pipeline_session(detail::connection_state& state)
-        : state_(state), previous_mode_(PQisnonblocking(state.db.get()))
-    {
-        state_.busy = true;
-    }
-
-    REFQL_COPY_PROTECTOR(pipeline_session);
-    REFQL_MOVE_PROTECTOR(pipeline_session);
-
-    result<void> enter()
-    {
-        auto db = state_.db.get();
-        if (PQsetnonblocking(db, 1) || !PQenterPipelineMode(db))
-            return detail::native_error(db, nullptr, operation);
-        entered_ = true;
-        return {};
-    }
-
-    result<void> exchange(const char* name, std::span<const detail::arguments> args,
-                          std::span<native_result> results, std::size_t base,
-                          std::span<const pipeline_command> commands = {});
-
-    // Also called during exception unwinding. Never issue synchronous
-    // cleanup commands on a connection with an unfinished exchange.
-    bool finish(native_result& cleanup) noexcept
-    {
-        finished_ = true;
-        auto db = state_.db.get();
-        if (!synchronized_ || PQstatus(db) != CONNECTION_OK || (entered_ && !PQexitPipelineMode(db))
-            || PQsetnonblocking(db, previous_mode_)) {
-            state_.db.reset();
-            state_.busy = false;
-            return false;
-        }
-        cleanup.reset(state_.finish_busy());
-        return true;
-    }
-
-    ~pipeline_session() noexcept
-    {
-        if (!finished_) {
-            native_result cleanup(nullptr, PQclear);
-            finish(cleanup);
-        }
-    }
-};
-
-// PQsocketPoll chooses the platform wait mechanism. It reports readiness
-// without identifying which direction woke us. Consume any available input
-// on the nonblocking connection before the next flush, even during writes.
-result<void> wait_for_io(PGconn* db, bool writing)
-{
-    const int socket = PQsocket(db);
-    if (socket < 0)
-        return detail::native_error(db, nullptr, operation);
-    int ready;
-    do {
-        ready = PQsocketPoll(socket, 1, writing, -1);
-    } while (ready < 0 && errno == EINTR);
-    if (ready < 0) {
-        const int code = errno;
-        return detail::failure(operation, "pipeline socket wait failed: " + std::generic_category().message(code));
-    }
-    if (!PQconsumeInput(db))
-        return detail::native_error(db, nullptr, operation);
-    return {};
-}
-
-// A null separates individual commands. Only PGRES_PIPELINE_SYNC ends
-// the window. Service reads even when outgoing data is still buffered.
-result<void> drain_window(PGconn* db, std::span<native_result> results)
-{
-    std::size_t index = 0;
-    for (;;) {
-        const int flushing = PQflush(db);
-        if (flushing < 0)
-            return detail::native_error(db, nullptr, operation);
-        if (PQisBusy(db)) {
-            if (auto status = wait_for_io(db, flushing != 0); !status)
-                return status;
-            continue;
-        }
-
-        native_result result(PQgetResult(db), PQclear);
-        if (!result) {
-            if (PQstatus(db) != CONNECTION_OK)
-                return detail::native_error(db, nullptr, operation);
-            if (index >= results.size() || !results[index])
-                return detail::failure(operation, "unexpected pipeline command boundary");
-            ++index;
-            continue;
-        }
-        auto status = PQresultStatus(result.get());
-        if (status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH)
-            return detail::failure(operation, "unexpected COPY in pipeline");
-        if (status == PGRES_PIPELINE_SYNC) {
-            if (index != results.size())
-                return detail::failure(operation, "incomplete pipeline results");
-            return {};
-        }
-        if (index >= results.size() || results[index])
-            return detail::failure(operation, "unexpected pipeline result");
-        results[index] = std::move(result);
-    }
-}
-
-result<void> pipeline_session::exchange(const char* name, std::span<const detail::arguments> args,
-                                        std::span<native_result> results, std::size_t base,
-                                        std::span<const pipeline_command> commands)
-{
-    auto db = state_.db.get();
-    synchronized_ = false;
+    auto db = session.start();
     std::size_t sent = 0;
     for (const auto& a : args) {
         int ok = name ? PQsendQueryPrepared(db, name, a.count(), a.values.data(), a.lengths.data(), a.formats.data(), 1)
@@ -158,17 +39,13 @@ result<void> pipeline_session::exchange(const char* name, std::span<const detail
                                           a.lengths.data(), a.formats.data(), 1);
         if (!ok) {
             auto error = at_input(base + sent, detail::native_error(db, nullptr, operation).error());
-            if (PQstatus(db) == CONNECTION_OK && PQsendPipelineSync(db))
-                synchronized_ = drain_window(db, results.first(sent)).has_value();
+            if (PQstatus(db) == CONNECTION_OK)
+                (void)session.synchronize(results.first(sent));
             return error;
         }
         ++sent;
     }
-    if (!PQsendPipelineSync(db))
-        return detail::native_error(db, nullptr, operation);
-    auto status = drain_window(db, results);
-    synchronized_ = status.has_value();
-    return status;
+    return session.synchronize(results);
 }
 
 result<void> read_key(detail::connection_state& state, native_result& raw, detail::pipeline::request request)
@@ -225,7 +102,7 @@ result<std::vector<result_buffer>> execute_pipeline(connection& db, std::span<co
     if (commands.empty())
         return output;
     auto state = detail::session::state(db);
-    pipeline_session session(*state);
+    pipeline_session session(*state, operation);
     if (auto status = session.enter(); !status)
         return failed(std::move(status.error()));
     const auto capacity = std::min(policy.window, commands.size());
@@ -239,7 +116,7 @@ result<std::vector<result_buffer>> execute_pipeline(connection& db, std::span<co
             args[i].assign(group[i].params);
             results.emplace_back(nullptr, PQclear);
         }
-        auto drained = session.exchange(nullptr, std::span(args).first(group.size()), results, base, group);
+        auto drained = exchange(session, nullptr, std::span(args).first(group.size()), results, base, group);
         for (std::size_t i = 0; i < group.size() && results[i]; ++i) {
             auto rows = state->receive(results[i].release(), "pipeline");
             if (!rows)
@@ -287,7 +164,7 @@ result<void> detail::pipeline::run(prepared_statement& stmt, request batch, std:
     if (auto status = check_session(db); !status)
         return status;
 
-    pipeline_session session(*state);
+    pipeline_session session(*state, operation);
     if (auto status = session.enter(); !status)
         return status;
 
@@ -316,7 +193,7 @@ result<void> detail::pipeline::run(prepared_statement& stmt, request batch, std:
 
         if (state->pending_rollback)
             return failure(operation, "transaction guard released during binding");
-        auto drained = session.exchange(stmt.name_.c_str(), std::span(args).first(count), results, base);
+        auto drained = exchange(session, stmt.name_.c_str(), std::span(args).first(count), results, base);
         // Examine in input order after draining. A skipped command must never
         // mask the first SQLSTATE, even if a later transport error occurred.
         for (std::size_t i = 0; i < count && results[i]; ++i) {

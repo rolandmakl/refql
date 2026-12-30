@@ -85,12 +85,13 @@ if(REFQL_BUILD_POSTGRES)
     refql_benchmarks(postgres)
 
     # These sweeps vary the entire fixture independently of the standard suite.
-    foreach(sweep IN ITEMS lookup change stream)
+    foreach(sweep IN ITEMS lookup change stream oneshot)
         add_executable(bench_postgres_${sweep} EXCLUDE_FROM_ALL)
         target_link_libraries(bench_postgres_${sweep} PRIVATE
             refql::postgres_mapping benchmark::benchmark PostgreSQL::PostgreSQL)
         target_compile_options(bench_postgres_${sweep} PRIVATE -Wall -Wextra -Wpedantic)
     endforeach()
+    target_sources(bench_postgres_oneshot PRIVATE postgres/oneshot.cpp)
     target_sources(bench_postgres_lookup PRIVATE postgres/lookups.cpp)
     target_sources(bench_postgres_change PRIVATE postgres/changes.cpp)
     target_sources(bench_postgres_stream PRIVATE postgres/stream.cpp)
