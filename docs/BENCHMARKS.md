@@ -112,6 +112,7 @@ Find the results under `build/docker/sqlite-gcc-16.2/tools/` or
 | `benchmark/environment.json` | Compiler, build flags, CPU and operating system |
 | `benchmark/{sqlite-memory,sqlite-file,postgres-server}.json` | Google Benchmark samples, aggregates and driver context for the selected backend |
 | `benchmark/*-memory.json` accompanying each run | Per-process peak RSS and elapsed time for fixture, eager, streaming and first-row runs |
+| `benchmark-upsert/upsert.json` | Conditional inserts, updates and skipped conflicts with handwritten SQL controls |
 | `benchmark-expressions/expressions.json` | Computed projections and totals, handwritten SQL and host aggregation |
 | `benchmark-relationships/relationships.json` | Relationship timings and catalog row and text counters |
 | `benchmark-compile/compilation.json` | Time, memory and sizes for 19 separate consumer probes |
@@ -142,6 +143,69 @@ The [end-to-end runs](PMR.md#end-to-end-results) compare ordinary SELECT
 with a reserved arena, an arena without a caller hint and a reserved pool.
 It records retained buffers, PMR allocation requests, upstream calls
 and peak upstream bytes with and without vector reservation.
+
+## M26 conditional upserts
+
+Run `./dev sqlite benchmark-upsert` and `./dev postgres benchmark-upsert`.
+The [benchmark](../benchmarks/upsert.cpp) compares [M26](RELATIONAL_QUERIES.md#conditional-upserts)
+with handwritten parameterized SQL through the same low-level refql driver.
+Each request binds a key, quantity and revision. A newer revision adds
+the incoming quantity to the stored quantity and replaces the revision.
+RETURNING yields one quantity on insert or update and no row on a stale
+revision. Each path builds the same owning vector and checks every result.
+
+Each repetition starts a transaction and creates a fresh 100,000-row
+table. The timer covers 4,096 single-row requests with distinct keys.
+Insert requests use new keys. Update and skip requests use the same
+existing keys with newer and older revisions respectively. Setup, final
+verification of both stored columns for every key and rollback are outside
+timing. The numbers exclude durable commit costs.
+
+Prepared cases build the SQL or mapped commands in advance and reuse one
+statement. They include binding, execution, decoding and the mapped plan's
+shape checks. One-shot cases prepare, execute and close each statement.
+The SQL text is fixed. Refql builds each command inside the timer, including
+name resolution for the dynamic builder. Both mapped paths return a typed
+quantity.
+
+Times are **median microseconds per request** in a GCC 16.2 Release
+build over seven randomly interleaved repetitions. Lower is better.
+
+**SQLite 3.46.1 in memory**
+
+| Execution | Outcome | SQL | Typed | Dynamic | Checked SQL |
+|---|---|---:|---:|---:|---:|
+| Prepared | Insert | 2.28 | 2.54 | 2.51 | 2.34 |
+| Prepared | Update | 2.16 | 2.45 | 2.38 | 2.10 |
+| Prepared | Skip | 1.52 | 1.66 | 1.67 | 1.51 |
+| One-shot | Insert | 6.54 | 9.35 | 9.31 | 7.23 |
+| One-shot | Update | 6.68 | 8.29 | 8.98 | 7.69 |
+| One-shot | Skip | 5.86 | 8.04 | 7.84 | 7.83 |
+
+Checked SQL uses the same `refql_i32` checks on the two operands and
+the sum as the mapped operation. Plain SQL uses the fixture's safe input
+range. Prepared mapped calls took 0.14–0.29 µs more than plain SQL across
+the three outcomes. With one-shot execution the difference was 1.61–2.81 µs.
+
+**PostgreSQL 17.12 on isolated loopback**
+
+| Execution | Outcome | SQL | Typed | Dynamic | Direct SQL |
+|---|---|---:|---:|---:|---:|
+| Prepared | Insert | 47.53 | 49.00 | 51.11 | — |
+| Prepared | Update | 51.22 | 54.06 | 50.82 | — |
+| Prepared | Skip | 50.97 | 50.79 | 46.81 | — |
+| One-shot | Insert | 178.52 | 192.49 | 196.89 | 73.54 |
+| One-shot | Update | 186.88 | 195.87 | 217.76 | 88.13 |
+| One-shot | Skip | 183.77 | 192.32 | 191.90 | 73.79 |
+
+PostgreSQL's SQL, typed and dynamic columns use the same statement
+lifecycle. The direct SQL column sends a parameterized command through
+`PQexecParams` in one call. Preparing a fresh statement for each request
+also requires preparing, describing and closing it on the server. For
+updates that lifecycle took 186.88 µs even with fixed handwritten SQL,
+compared with 88.13 µs for direct execution. Reusing the prepared statement
+brought all three paths to about 51–54 µs. Variation across repetitions
+was substantial, so small differences among prepared paths are inconclusive.
 
 ## M25 composable expressions
 

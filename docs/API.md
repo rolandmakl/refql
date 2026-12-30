@@ -93,6 +93,7 @@ no database work. [Walk through the syntax](QUERY_TOUR.md) or choose a task.
 | Check cardinality | `exists`, `first`, `one` | [Cardinality](RELATIONAL_QUERIES.md#cardinality-and-composition) |
 | Compose queries | `where_in`, `where_exists`, `where_not_exists`, `union_all`, `union_distinct`, `intersect`, `except` | [Composition](RELATIONAL_QUERIES.md#cardinality-and-composition) |
 | Prepare an insert command or calculate returned values | `prepare_insert(db, command)`, `returning(expression, ...)`, `returning<R>(into<...>(...), ...)` | [Computed writes](RELATIONAL_QUERIES.md#computed-writes) |
+| Update on conflict | `upsert`, `dynamic_upsert`, `excluded`, `resolve_excluded`, `resolve_excluded_as`, `set`, `where` | [Conditional upserts](RELATIONAL_QUERIES.md#conditional-upserts) |
 | Write and project changes | `insert(record)`, `insert_select`, `dynamic_insert_select`, `upsert`, `dynamic_upsert`, `do_nothing`, `returning` | [Writing rows](RELATIONAL_QUERIES.md#writing-rows) |
 | Select output | `project`, `project<R>`, `into` | [Typed](PROJECTIONS.md) and [runtime](DYNAMIC_PROJECTIONS.md) projections |
 | Identify a table occurrence | `source<T, Role>`, `tag<>`, `column` | [Sources](SOURCES.md) |

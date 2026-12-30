@@ -156,6 +156,8 @@ struct list_request
     row_reservation reserve{};
 };
 
+struct mutation_description;
+
 struct insert_description
 {
     table_metadata table;
@@ -166,6 +168,8 @@ struct insert_description
     std::span<const projection_term> returning{};
     std::span<const std::size_t> conflict_columns{};
     std::span<const relationship_condition> returning_expressions{};
+    // Borrowed during dispatch. Source 0 is the stored row, 1 the incoming row.
+    const mutation_description* on_conflict = nullptr;
 };
 
 // Assignments bind first, in builder order. Predicate slots are local to WHERE.

@@ -13,20 +13,25 @@ namespace refql {
 
 namespace detail {
 
-template<class T, class F, class V>
+template<class T, class F, class V, class Scope = single_scope<T, void>>
 concept computed_assignment = row_value<std::remove_cvref_t<V>>
     && std::same_as<typename F::value_type, typename std::remove_cvref_t<V>::value_type>
-    && (std::remove_cvref_t<V>::template accepts<single_scope<T, void>>())
+    && (std::remove_cvref_t<V>::template accepts<Scope>())
     && (is_optional<typename F::member_type>
-        || !std::remove_cvref_t<V>::template nullable<single_scope<T, void>>());
+        || !std::remove_cvref_t<V>::template nullable<Scope>());
 
-template<class T, class F, class V>
+template<class T, class F, class V, class Scope = single_scope<T, void>>
 concept assignable_field = std::same_as<typename F::owner_type, T>
     && std::same_as<F, field_expression<F::member, typename F::role_type>>
     && (single_scope<T, void>::template accepts<T, typename F::role_type>())
     && (!entity_descriptor<T>::columns[F::index].primary_key)
     && (!entity_descriptor<T>::columns[F::index].generated)
-    && (computed_assignment<T, F, V> || compatible_operand<typename F::value_type, V>
+    && (computed_assignment<T, F, V, Scope>
+        || (requires { typename Scope::stored_scope; } && typed_field<std::remove_cvref_t<V>>
+            && in_scope<std::remove_cvref_t<V>, Scope>
+            && std::same_as<typename F::value_type, typename std::remove_cvref_t<V>::value_type>
+            && (is_optional<typename F::member_type> || !is_optional<typename std::remove_cvref_t<V>::member_type>))
+        || compatible_operand<typename F::value_type, V>
         || (is_optional<typename F::member_type>
             && (std::same_as<std::remove_cvref_t<V>, std::nullopt_t>
                 || compatible_operand<typename F::member_type, V>)));
@@ -34,7 +39,7 @@ concept assignable_field = std::same_as<typename F::owner_type, T>
 template<class F, class V>
 auto assignment_value(V&& value)
 {
-    if constexpr (computed<std::remove_cvref_t<V>>)
+    if constexpr (computed<std::remove_cvref_t<V>> || typed_field<std::remove_cvref_t<V>>)
         return std::forward<V>(value);
     else if constexpr (std::same_as<std::remove_cvref_t<V>, std::nullopt_t>
                   || std::same_as<typename F::member_type, std::remove_cvref_t<V>>)
@@ -43,11 +48,13 @@ auto assignment_value(V&& value)
         return typename F::member_type(own_operand<typename F::value_type>(std::forward<V>(value)));
 }
 
-template<class T, class V>
+template<class T, class V, class Scope = single_scope<T, void>>
 consteval calculation assignment_shape()
 {
     if constexpr (computed<V>)
-        return V::template describe<single_scope<T, void>>();
+        return V::template describe<Scope>();
+    else if constexpr (typed_field<V>)
+        return {.operation = arithmetic_op::column, .left = projected_column<Scope, V>()};
     return {};
 }
 
@@ -79,12 +86,14 @@ error mutation_error(std::string message)
     return {-1, -1, std::move(message), Kind == crud_operation::update ? "update" : "erase"};
 }
 
-template<class T, crud_operation Kind>
+template<class T, crud_operation Kind, class Scope = single_scope<T, void>>
 class dynamic_mutation : public mutation_base<T>
 {
     using value_type = decltype(assignment_types<T>(
         std::make_index_sequence<entity_descriptor<T>::members.size()>{}));
-    dynamic_select_query<T> filter_;
+    using filter_type = dynamic_select_query<T, void, join_plan<Scope>>;
+    static constexpr bool conflict = requires { typename Scope::stored_scope; };
+    filter_type filter_;
     std::vector<std::size_t> columns_;
     std::vector<value_type> values_;
     std::vector<calculation> calculations_;
@@ -116,16 +125,16 @@ class dynamic_mutation : public mutation_base<T>
             return;
         }
         columns_.push_back(I);
-        calculations_.push_back(assignment_shape<T, V>());
+        calculations_.push_back(assignment_shape<T, V, Scope>());
         if constexpr (computed<V>) {
             if constexpr (!V::compact) {
-                auto bound = bind_scalar<single_scope<T, void>>(value);
+                auto bound = bind_scalar<Scope>(value);
                 if (bound.shape.issue != relationship_issue::none)
                     error_ = mutation_error<Kind>("unsupported dynamic assignment operand");
                 expressions_.append(std::move(bound));
             } else if constexpr (V::parameter)
                 values_.emplace_back(std::in_place_index<I>, std::move(value.right));
-        } else {
+        } else if constexpr (!typed_field<V>) {
             values_.emplace_back(std::in_place_index<I>, std::move(value));
         }
     }
@@ -147,7 +156,7 @@ public:
         std::apply([&](auto&&... value) { (append<I>(std::move(value)), ...); }, std::move(values));
     }
 
-    decltype(auto) where(this auto&& self, typename dynamic_select_query<T>::predicate_type predicate)
+    decltype(auto) where(this auto&& self, typename filter_type::predicate_type predicate)
     {
         self.filter_.where(std::move(predicate));
         return finish(std::forward<decltype(self)>(self));
@@ -159,7 +168,7 @@ public:
         return finish(std::forward<decltype(self)>(self));
     }
 
-    template<class F, class V> requires (Kind == crud_operation::update) && assignable_field<T, F, V>
+    template<class F, class V> requires (Kind == crud_operation::update) && assignable_field<T, F, V, Scope>
     decltype(auto) set(this auto&& self, F, V&& value)
     {
         self.template append<F::index>(assignment_value<F>(std::forward<V>(value)));
@@ -174,7 +183,7 @@ public:
         template for (constexpr auto member : entity_descriptor<T>::members) {
             using F = field_expression<member>;
             if (field.index() == F::index) {
-                if constexpr (assignable_field<T, F, V>) {
+                if constexpr (assignable_field<T, F, V, Scope>) {
                     append<F::index>(assignment_value<F>(std::forward<V>(value)));
                     if (error_)
                         return refql::unexpected(*error_);
@@ -194,16 +203,22 @@ public:
         return set(*field, std::forward<V>(value));
     }
 
+    result<void> reject_conflict(error cause) requires conflict
+    {
+        cause.operation = "upsert";
+        return reject(std::move(cause));
+    }
+
     result<mutation_description> describe(table_metadata table) const &
     {
         if (error_)
             return refql::unexpected(*error_);
-        if (columns_.size() != calculations_.size() || (Kind == crud_operation::update && columns_.empty()))
+        if (columns_.size() != calculations_.size() || (!conflict && Kind == crud_operation::update && columns_.empty()))
             return refql::unexpected(mutation_error<Kind>("missing or incomplete assignments"));
         auto predicate = filter_.description().predicate;
-        if (predicate.empty() != all_)
+        if (!conflict && predicate.empty() != all_)
             return refql::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
-        return mutation_description{table, Kind, columns_, predicate, all_, calculations_, {},
+        return mutation_description{table, Kind, columns_, predicate, conflict ? predicate.empty() : all_, calculations_, {},
                                     filter_.description().relationships, expressions_.shapes};
     }
 
@@ -316,25 +331,41 @@ result<std::int64_t> dispatch_mutation(DB& db, const Query& query, mutation_desc
     return execute_mutation(db, {description, write});
 }
 
+// A prepared UPDATE or upsert owns its action shape, never its operands.
+struct mutation_shape
+{
+    std::vector<std::size_t> assignments;
+    std::vector<expression_node> predicate;
+    std::vector<relationship_condition> relationships;
+    std::vector<calculation> calculations;
+    std::vector<relationship_condition> expressions;
+
+    explicit mutation_shape(mutation_description d)
+        : assignments(std::from_range, d.assignments), predicate(std::from_range, d.predicate),
+          relationships(std::from_range, d.relationships), calculations(std::from_range, d.calculations),
+          expressions(std::from_range, d.assignment_expressions) {}
+
+    bool matches(mutation_description d) const
+    {
+        return std::ranges::equal(assignments, d.assignments) && std::ranges::equal(predicate, d.predicate)
+            && std::ranges::equal(relationships, d.relationships) && std::ranges::equal(calculations, d.calculations)
+            && std::ranges::equal(expressions, d.assignment_expressions);
+    }
+};
+
 template<class Query, class Handle, class Projection = void>
 class prepared_mutation
 {
     Handle handle_;
     table_metadata table_;
-    std::vector<std::size_t> assignments_;
-    std::vector<expression_node> predicate_;
-    std::vector<relationship_condition> relationships_;
-    std::vector<calculation> calculations_;
+    mutation_shape shape_;
     std::vector<projection_term> returning_;
-    std::vector<relationship_condition> assignment_programs_, returning_programs_;
+    std::vector<relationship_condition> returning_programs_;
 
 public:
     prepared_mutation(Handle&& handle, mutation_description d)
-        : handle_(std::move(handle)), table_(d.table), assignments_(std::from_range, d.assignments),
-          predicate_(std::from_range, d.predicate), relationships_(std::from_range, d.relationships),
-          calculations_(std::from_range, d.calculations),
+        : handle_(std::move(handle)), table_(d.table), shape_(d),
           returning_(std::from_range, d.returning),
-          assignment_programs_(std::from_range, d.assignment_expressions),
           returning_programs_(std::from_range, d.returning_expressions) {}
 
     prepared_mutation(const prepared_mutation&) = delete;
@@ -347,11 +378,7 @@ public:
         auto shape = query.describe(table_);
         if (!shape)
             return refql::unexpected(std::move(shape.error()));
-        if (!std::ranges::equal(assignments_, shape->assignments)
-            || !std::ranges::equal(predicate_, shape->predicate)
-            || !std::ranges::equal(relationships_, shape->relationships)
-            || !std::ranges::equal(calculations_, shape->calculations)
-            || !std::ranges::equal(assignment_programs_, shape->assignment_expressions))
+        if (!shape_.matches(*shape))
             return refql::unexpected(mutation_error<Query::kind>("query shape differs from prepared operation"));
         return shape;
     }

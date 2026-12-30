@@ -48,7 +48,8 @@ inline void append_alias(builder& sql, std::size_t source)
 
 inline void append_column(builder& sql, std::span<const source_description> sources, column_ref column)
 {
-    append_alias(sql, column.source_index);
+    if (sql.conflict) sql.append(column.source_index ? "excluded" : "dest");
+    else append_alias(sql, column.source_index);
     sql.append(".").identifier(sources[column.source_index].table.columns[column.field_index].name);
 }
 
@@ -152,7 +153,8 @@ inline const expression_node* range_boundary(std::span<const expression_node> no
     return nullptr;
 }
 
-inline result<void> validate(select_description query, std::size_t max_slots, int invalid, int too_big)
+inline result<void> validate(select_description query, std::size_t max_slots, int invalid, int too_big,
+                             bool conflict = false)
 {
     using enum expression_op;
     auto invalid_query = [invalid](const char* message) {
@@ -165,7 +167,11 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     for (auto source : sources)
         if (source.cte && source.binding == std::dynamic_extent)
             return invalid_query("unbound CTE source");
-    if (sources.empty() || query.joins.size() < sources.size() - 1)
+    // A conflict action has two row images without a JOIN.
+    if (conflict && sources.size() != 2)
+        return invalid_query("expected stored and proposed rows");
+    const auto source_count = conflict ? 1u : sources.size();
+    if (sources.empty() || query.joins.size() < source_count - 1)
         return invalid_query("expected one join per additional source");
     const bool grouped = !query.grouping.empty();
     if ((!query.joins.empty() || grouped) && query.projection.empty())
@@ -218,7 +224,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 child.joins = query.joins;
                 child.projection = {&count, 1};
                 child.projected_counts = {&relation, 1};
-                if (auto status = validate(child, max_slots, invalid, too_big); !status) return status;
+                if (auto status = validate(child, max_slots, invalid, too_big, conflict); !status) return status;
                 continue;
             }
             if (node.operation != value_operation::predicate && node.operation != value_operation::reduction)
@@ -256,7 +262,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 child.relationships = test.nested;
             }
             child.projection = {&count, 1};
-            if (auto status = validate(child, max_slots, invalid, too_big); !status)
+            if (auto status = validate(child, max_slots, invalid, too_big, conflict); !status)
                 return status;
         }
         return {};
@@ -279,6 +285,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             if (test.scalar.empty()) return invalid_query("empty scalar expression");
             return check_program(check_program, test.expression(), test.scalar.back().domain, in_group, in_group);
         }
+        if (conflict) return invalid_query("expected a row-local conflict expression");
         if (in_group || source >= sources.size() || test.correlation.empty() || test.sources.empty()
             || test.test < relationship_test::exists || test.test > relationship_test::count
             || test.comparison > greater_equal
@@ -420,7 +427,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             return invalid_query("join does not match the foreign key");
 
     }
-    if (next + 1 != sources.size())
+    if (next + 1 != source_count)
         return invalid_query("incomplete joins");
     const std::size_t paging = query.has_limit + query.has_offset;
     if (paging > max_slots)
@@ -566,7 +573,7 @@ inline void append_sources(builder& sql, std::span<const source_description> sou
 inline result<void> validate_scalar(const relationship_condition& shape,
                                     std::span<const source_description> sources,
                                     aggregate_input domain, std::size_t maximum, int invalid, int too_big,
-                                    std::span<const join_term> joins = {})
+                                    std::span<const join_term> joins = {}, bool conflict = false)
 {
     if (shape.test != relationship_test::scalar || shape.issue != relationship_issue::none)
         return refql::unexpected(error{invalid, invalid, "invalid expression", "query"});
@@ -577,7 +584,7 @@ inline result<void> validate_scalar(const relationship_condition& shape,
     description.joins = joins;
     description.projection = {&field, 1};
     description.expressions = {&value, 1};
-    return validate(description, maximum, invalid, too_big);
+    return validate(description, maximum, invalid, too_big, conflict);
 }
 
 inline void append_related(builder&, const relationship_condition&, std::span<const source_description>,

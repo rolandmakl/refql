@@ -333,6 +333,14 @@ operations consume these descriptions synchronously. Prepared handles
 copy the structure before dispatch returns and check it before rebinding.
 See [D107](docs/DECISIONS.md#d107--expressions-in-writes-and-correlations).
 
+**Conditional upserts (M26).** A conflict action adds a second row
+to the assignment and filter scope. Unqualified fields always read the
+stored row. Only `excluded` and its runtime counterparts select the
+incoming row. The insert description borrows a mutation description
+during ADL dispatch. Both drivers share the UPDATE renderer and
+parameter ordering. RETURNING returns to the ordinary one-row scope.
+See [D110](docs/DECISIONS.md#d110--conditional-upserts).
+
 **Execution of computed queries (M25s–M25v).** Projection types select
 the existing decoders for owning, borrowed and PMR results. Async
 preparation snapshots the command and runs the same preparation on

@@ -511,3 +511,19 @@ void foreign_in_expression()
     (void)refql::where_in(refql::select<stock>(), refql::field<^^item::id> + 1,
         refql::select<item>().project(refql::field<^^item::id>));
 }
+
+constexpr auto stock_units = refql::field<^^stock::units>;
+constexpr auto proposed_units = refql::excluded(stock_units);
+
+void excluded_select() { (void)refql::select<stock>().project(proposed_units); }
+void excluded_update() { (void)refql::update<stock>().set(stock_units, stock_units + proposed_units); }
+void excluded_returning() { (void)refql::upsert(stock{}).returning(proposed_units); }
+void excluded_insert() { (void)refql::insert(stock{}).where(proposed_units > 0); }
+void excluded_target() { (void)refql::upsert(stock{}).set(proposed_units, 1); }
+void nullable_upsert()
+{
+    (void)refql::upsert(stock{}).set(stock_units, refql::excluded(refql::field<^^stock::adjustment>));
+}
+void foreign_upsert() { (void)refql::upsert(stock{}).where(refql::excluded(refql::field<^^item::id>) > 0); }
+void wrong_upsert_type() { (void)refql::upsert(stock{}).set(stock_units, "invalid"); }
+void upsert_primary_key() { (void)refql::upsert(stock{}).set(refql::field<^^stock::id>, 1); }

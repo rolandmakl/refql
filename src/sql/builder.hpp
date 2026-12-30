@@ -17,6 +17,7 @@ class builder
 
 public:
     std::size_t scope = 0;
+    bool conflict = false;
 
     explicit builder(std::size_t estimate) { text_.reserve(estimate); }
 

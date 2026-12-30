@@ -184,6 +184,14 @@ int main()
         .where(id == 5).returning(units + 1);
     auto update = require(ra::prepare_update(workers, edit).get());
     CHECK(require(update.execute(edit).get()) == std::vector{19});
+    auto merge = [](int n) {
+        return refql::upsert(m25_line{5, "incoming", n, 0})
+            .set(units, units + refql::excluded(units)).where(refql::excluded(units) > 0)
+            .returning(units);
+    };
+    auto upsert = require(ra::prepare_insert(workers, merge(0)).get());
+    CHECK(require(upsert.execute(merge(3)).get()) == std::vector{21});
+    CHECK(require(ra::execute(workers, merge(-1)).get()).empty());
     auto del = refql::erase<m25_line>().where(id == 5).returning(refql::upper(label));
     CHECK(require(ra::execute(workers, del, memory).get()).front() == "ADDED");
     require(workers.submit([](auto& db) {

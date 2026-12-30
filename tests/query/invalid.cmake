@@ -43,7 +43,9 @@ foreach(example IN ITEMS transient_member wrong_operand foreign_predicate foreig
         nested_computed_aggregate filtered_distinct_window computed_window_wrong_source
         foreign_assignment_expression nullable_assignment_expression wrong_assignment_domain
         aggregate_returning window_returning foreign_returning_expression
-        wrong_correlation_domain foreign_in_expression)
+        wrong_correlation_domain foreign_in_expression
+        excluded_select excluded_update excluded_returning excluded_insert excluded_target
+        nullable_upsert foreign_upsert wrong_upsert_type upsert_primary_key)
     if(NOT diagnostics MATCHES "${example}\\(\\)")
         message(FATAL_ERROR "Missing diagnostic for '${example}'\n${diagnostics}")
     endif()

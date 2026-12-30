@@ -2035,3 +2035,26 @@ operation brings them back into range.
 The [measurements](BENCHMARKS.md#s6-sqlite-checked-arithmetic) compare
 the two changes separately and together. SQLite still performs the
 arithmetic. PostgreSQL rendering and the common expression API are unchanged.
+
+## D110 — Conditional upserts
+
+A record upsert owns the candidate row. Keep the existing automatic
+replacement of non-key, non-target columns until the first explicit SET.
+A conflict predicate applies only to the update. A false or NULL predicate
+skips it and produces no RETURNING row. Reject contradictory actions
+instead of discarding assignments or a condition.
+
+Use the existing field and scalar machinery with two source positions.
+Position zero denotes the stored row and position one the proposed row.
+This keeps unqualified fields unambiguous. Both typed and runtime builders
+lower to the same owned assignments and filters. A plain record insert
+or typed upsert without customization carries no assignment storage.
+
+The existing `prepare_insert_handle` ADL call receives an optional borrowed
+mutation description. C++20 drivers render the assignment and predicate
+using the UPDATE checks, with conflict-specific aliases and restrictions.
+The prepared handle snapshots the action shape. Rebinding may change values
+while preserving source positions, destinations and parameter order.
+No extra read, transaction or retry is implicit. See the
+[guide](RELATIONAL_QUERIES.md#conditional-upserts) and
+[shared tests](../tests/query/upsert.cpp).

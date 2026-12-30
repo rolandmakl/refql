@@ -12,6 +12,31 @@ refql::result<void> bind_value(writer& out, int index, std::int64_t value)
     return {};
 }
 
+// The C++20 driver gets coordinates and bindings independently of SQL.
+refql::result<prepared_merge> prepare_insert_handle(connection&, refql::insert_description query)
+{
+    using namespace refql;
+    auto change = query.on_conflict;
+    if (query.conflict != 0 || !change || change->kind != crud_operation::update
+        || change->assignments.size() != 1 || change->assignments[0] != 1
+        || change->calculations.size() != 1 || change->calculations[0] != calculation{
+            arithmetic_op::add, {0, 1}, {1, 1}, false, aggregate_input::i64}
+        || change->predicate.size() != 1 || change->predicate.front() != expression_node{
+            expression_op::greater, {1, 1}, 1, 1})
+        return refql::unexpected(error{1, 1, "wrong conflict description", "prepare"});
+    return prepared_merge{};
+}
+
+refql::result<std::int64_t> execute_mutation(prepared_merge&, refql::mutation_request<writer> request)
+{
+    writer out;
+    if (auto bound = request.write(out); !bound)
+        return refql::unexpected(std::move(bound.error()));
+    if (out.values != std::vector<std::int64_t>{4, 8, 3})
+        return refql::unexpected(refql::error{1, 1, "wrong conflict bindings", "bind"});
+    return 1;
+}
+
 // Only support "set number = value where number > minimum" in this fixture.
 refql::result<std::int64_t> execute_mutation(connection& db, refql::mutation_request<writer> request)
 {

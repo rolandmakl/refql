@@ -197,5 +197,30 @@ int main()
     if (scalar_sql(nodes) != "(CASE WHEN refql_bool(x) THEN refql_u8(x) END)") return 37;
     nodes = {{op::group_key, domain, key}, {op::parameter, domain}, {op::coalesce, domain, {}, 2}};
     if (scalar_sql(nodes) != "refql_u8(COALESCE(x, refql_u8(?1)))") return 38;
+
+    // INSERT binds two values before the conflict assignment and filter.
+    const std::size_t supplied[]{0, 1};
+    insert_description merge{table, supplied, 0};
+    mutation_description action{table, crud_operation::update, assignments, predicate, false};
+    merge.on_conflict = &action;
+    auto render_merge = [&](char prefix, std::size_t capacity) {
+        return sql::insert_sql(merge, "", prefix, capacity, [](select_description) -> result<std::string> {
+            return std::string{};
+        });
+    };
+    for (auto prefix : {'?', '$'}) {
+        if (!render_merge(prefix, 6) || render_merge(prefix, 5)) return 39;
+        calculation copy{arithmetic_op::column, {1, 1}};
+        action.calculations = {&copy, 1};
+        if (!render_merge(prefix, 5) || render_merge(prefix, 4)) return 40;
+        copy.left.source_index = 2;
+        if (render_merge(prefix, 6)) return 41;
+        action.calculations = {};
+    }
+    merge.ignore = true;
+    if (render_merge('?', 6)) return 42;
+    merge.ignore = false;
+    merge.conflict = std::dynamic_extent;
+    if (render_merge('?', 6)) return 43;
     return 0;
 }

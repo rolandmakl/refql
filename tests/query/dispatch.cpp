@@ -44,6 +44,12 @@ concept has_stream = requires(P& p, Q q) { p.stream(q); };
 int main()
 {
     numbers::connection target{{2, 4, 6}};
+    struct counter { [[=refql::primary_key{}]] std::int64_t id; std::int64_t amount; };
+    auto amount = refql::field<^^counter::amount>;
+    auto merge = refql::upsert(counter{4, 8}).set(amount, amount + refql::excluded(amount))
+        .where(refql::excluded(amount) > 3);
+    if (refql::execute(target, merge).value() != 1 || refql::execute(target, merge.dynamic()).value() != 1)
+        return 4;
     auto assigned = refql::field<^^summary::number>;
     auto change = refql::update<summary>().where(assigned > 3).set(assigned, 8);
     if (refql::execute(target, change.dynamic()).value() != 2

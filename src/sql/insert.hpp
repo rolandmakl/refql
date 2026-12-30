@@ -2,7 +2,7 @@
 #define REFQL_SQL_INSERT_H
 
 #include <refql/operations.hpp>
-#include "contains.hpp"
+#include "assignment.hpp"
 #include "combination.hpp"
 
 namespace refql::sql {
@@ -80,6 +80,10 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
         }
         sql.append(")");
     }
+    auto slots = query.source ? parameter_count(*query.source) : targets.size();
+    if (query.on_conflict && (query.ignore || query.source ||
+        (query.conflict == std::dynamic_extent && query.conflict_columns.empty())))
+        return fail("conflict updates require a record upsert");
     if (query.conflict != std::dynamic_extent || !query.conflict_columns.empty()) {
         auto keys = query.conflict_columns;
         if (keys.empty()) {
@@ -97,18 +101,33 @@ inline result<std::string> insert_sql(insert_description query, std::string_view
             sql.append(key == keys.front() ? " ON CONFLICT (" : ", ").identifier(columns[key].name);
         }
         sql.append(") DO ");
-        bool update = false;
-        for (auto index : targets) {
-            if (query.ignore || sql::contains(keys, index) || columns[index].primary_key)
-                continue;
-            auto name = columns[index].name;
-            sql.append(update ? ", " : "UPDATE SET ").identifier(name).append(" = excluded.").identifier(name);
-            update = true;
+        auto action = query.on_conflict;
+        bool update = action && !action->assignments.empty();
+        if (update) {
+            sql.append("UPDATE");
+        } else if (!query.ignore) {
+            for (auto index : targets) {
+                if (sql::contains(keys, index) || columns[index].primary_key)
+                    continue;
+                auto name = columns[index].name;
+                sql.append(update ? ", " : "UPDATE SET ").identifier(name).append(" = excluded.").identifier(name);
+                update = true;
+            }
+        }
+        if (action) {
+            if (!update || action->kind != crud_operation::update || action->predicate.empty() != action->all_rows
+                || !action->returning.empty() || !action->returning_expressions.empty())
+                return fail("invalid conflict update");
+            auto change = *action;
+            change.table = query.table;
+            sql.conflict = true;
+            if (auto ok = append_change(sql, change, schema, prefix, slots, maximum, -1, -1, keys); !ok)
+                return refql::unexpected(std::move(ok.error()));
+            sql.conflict = false;
         }
         if (!update)
             sql.append("NOTHING");
     }
-    auto slots = query.source ? parameter_count(*query.source) : targets.size();
     if (auto ok = append_returning(sql, query, schema, prefix, slots, maximum, -1, -1); !ok)
         return refql::unexpected(std::move(ok.error()));
     return std::move(sql).finish();

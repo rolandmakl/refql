@@ -2,7 +2,7 @@
 #define REFQL_INSERT_H
 
 #include <refql/query/combination.hpp>
-#include <refql/query/returning.hpp>
+#include <refql/query/mutation.hpp>
 
 namespace refql {
 
@@ -28,7 +28,35 @@ constexpr bool conflict_key(std::size_t i)
         || (fields[i].primary_key && entity_descriptor<T>::key_columns.size() == 1));
 }
 
-template<table_entity T, bool Upsert>
+// Only conflict actions can resolve the proposed row. Unqualified fields
+// always denote the stored row, unlike a self join with ambiguous columns.
+struct excluded_role {};
+
+template<class T>
+struct conflict_scope : query_scope<source_info<T>, source_info<T, excluded_role>>
+{
+    using stored_scope = single_scope<T, void>;
+
+    template<class U, class Role>
+    static consteval bool accepts()
+    {
+        return std::same_as<T, U> && (std::same_as<Role, excluded_role>
+            || stored_scope::template accepts<U, Role>());
+    }
+
+    template<class U, class Role> requires (accepts<U, Role>())
+    static consteval std::size_t source_index() { return std::same_as<Role, excluded_role> ? 1 : 0; }
+
+    template<std::meta::info Member, class Role> requires (accepts<member_owner<Member>, Role>())
+    static consteval column_ref resolve()
+    {
+        return {source_index<T, Role>(), column_index<T, Member>()};
+    }
+};
+
+enum class conflict_mode { standard, custom, dynamic };
+
+template<table_entity T, bool Upsert, conflict_mode Mode = conflict_mode::standard>
 struct insert_values : returnable<T>
 {
     using entity_type = T;
@@ -38,6 +66,106 @@ struct insert_values : returnable<T>
     std::size_t conflict = std::dynamic_extent;
     bool ignore = false;
     std::span<const std::size_t> group{};
+
+    using scope = conflict_scope<T>;
+    using field_type = dynamic_field<T, scope>;
+    using predicate_type = dynamic_predicate<T, void, scope>;
+    static constexpr bool dynamic_mode = Mode == conflict_mode::dynamic;
+    static constexpr bool custom = Mode != conflict_mode::standard;
+    using changes = dynamic_mutation<T, crud_operation::update, scope>;
+    [[no_unique_address]] std::conditional_t<custom, changes, no_operand> action{};
+
+    [[nodiscard]] static auto resolve(std::string_view name) requires Upsert
+    { return field_type::resolve(0, name); }
+
+    [[nodiscard]] static auto resolve_excluded(std::string_view name) requires Upsert
+    { return field_type::resolve(1, name); }
+
+    template<class V>
+    [[nodiscard]] static auto resolve_excluded_as(std::string_view name) requires Upsert
+    {
+        return resolve_excluded(name).and_then([](auto field) { return field.template as<V>(); });
+    }
+
+private:
+    template<conflict_mode Next>
+    auto with_action() &&
+    {
+        insert_values<T, true, Next> next{{}, std::move(object), conflict, ignore, group};
+        if constexpr (custom) next.action = std::move(action);
+        return next;
+    }
+
+    bool key(std::size_t index) const
+    { return index == conflict || std::ranges::contains(group, index); }
+
+    static decltype(auto) finish(auto&& self)
+    {
+        if constexpr (std::is_lvalue_reference_v<decltype(self)>) return (self);
+        else return insert_values(std::move(self));
+    }
+
+public:
+    [[nodiscard]] auto dynamic(this auto self) requires (Upsert && !dynamic_mode)
+    { return std::move(self).template with_action<conflict_mode::dynamic>(); }
+
+    template<class F, class V> requires (Upsert && !dynamic_mode) && assignable_field<T, F, V, scope>
+    [[nodiscard]] auto set(this auto self, F field, V&& value)
+    {
+        const bool forbidden = self.key(F::index);
+        auto next = std::move(self).template with_action<conflict_mode::custom>();
+        if (forbidden) (void)next.action.reject_conflict({-1, -1, "cannot assign a conflict key", "upsert"});
+        else next.action.set(field, std::forward<V>(value));
+        return next;
+    }
+
+    template<class F, class V> requires dynamic_mode && assignable_field<T, F, V, scope>
+    decltype(auto) set(this auto&& self, F field, V&& value)
+    {
+        if (self.key(F::index)) (void)self.action.reject_conflict({-1, -1, "cannot assign a conflict key", "upsert"});
+        else self.action.set(field, std::forward<V>(value));
+        return finish(std::forward<decltype(self)>(self));
+    }
+
+    template<class V>
+    [[nodiscard]] result<void> set(dynamic_field<T> field, V&& value) & requires dynamic_mode
+    {
+        if (key(field.index()))
+            return action.reject_conflict({-1, -1, "cannot assign a conflict key", "upsert"});
+        if constexpr (std::same_as<std::remove_cvref_t<V>, field_type>) {
+            return value.template visit<void>([&](auto source) { return action.set(field, source); });
+        } else
+            return action.set(field, std::forward<V>(value));
+    }
+
+    template<class V>
+    [[nodiscard]] result<void> set(std::string_view name, V&& value) & requires dynamic_mode
+    {
+        auto field = dynamic_field<T>::resolve(name);
+        if (!field) return action.reject_conflict(std::move(field.error()));
+        return set(*field, std::forward<V>(value));
+    }
+
+    template<class V>
+    [[nodiscard]] result<void> set(field_type field, V&& value) & requires dynamic_mode
+    {
+        if (field.column().source_index)
+            return action.reject_conflict({-1, -1, "cannot assign an incoming column", "upsert"});
+        return set(field.name(), std::forward<V>(value));
+    }
+
+    [[nodiscard]] auto where(this auto self, predicate_type predicate) requires (Upsert && !dynamic_mode)
+    {
+        auto next = std::move(self).template with_action<conflict_mode::custom>();
+        next.action.where(std::move(predicate));
+        return next;
+    }
+
+    decltype(auto) where(this auto&& self, predicate_type predicate) requires dynamic_mode
+    {
+        self.action.where(std::move(predicate));
+        return finish(std::forward<decltype(self)>(self));
+    }
 
     auto do_nothing(this auto self) requires Upsert
     {
@@ -49,15 +177,30 @@ struct insert_values : returnable<T>
     {
         template for (constexpr auto i : columns)
             bind(object.[:entity_descriptor<T>::members[i]:]);
+        if constexpr (custom) action.visit(bind);
     }
 
     auto describe(auto&, table_metadata table, auto run) const
     {
         insert_description description{table, columns, conflict, ignore};
         description.conflict_columns = group;
+        if constexpr (custom) {
+            auto update = action.describe(table);
+            if (!update) return decltype(run(description))(refql::unexpected(std::move(update.error())));
+            if (!update->assignments.empty() || !update->predicate.empty()) {
+                if (ignore)
+                    return decltype(run(description))(refql::unexpected(error{-1, -1,
+                        "do_nothing cannot have assignments or a predicate", "upsert"}));
+                description.on_conflict = &*update;
+                return run(description);
+            }
+        }
         return run(description);
     }
 };
+
+template<table_entity T>
+using dynamic_upsert_values = insert_values<T, true, conflict_mode::dynamic>;
 
 template<class Q>
 consteval auto select_types()
@@ -164,6 +307,22 @@ auto run_insert(DB& db, const Q& query, auto run)
     });
 }
 
+// Existing prepared upserts can switch between typed and runtime target
+// selection. Preserve the entity and projection types and check action
+// structure at execution, independently of the builder mode.
+template<class Q>
+struct insert_signature : std::type_identity<Q> {};
+
+template<class T, conflict_mode Mode>
+struct insert_signature<insert_values<T, true, Mode>> : std::type_identity<insert_values<T, true>> {};
+
+template<class Q, class P>
+struct insert_signature<returning_write<Q, P>>
+    : std::type_identity<returning_write<typename insert_signature<Q>::type, P>> {};
+
+template<class Q, class Other>
+concept same_insert = std::same_as<typename insert_signature<Q>::type, typename insert_signature<Other>::type>;
+
 template<class Q, class Handle>
 class prepared_insert_query
 {
@@ -173,10 +332,11 @@ class prepared_insert_query
     std::size_t conflict_;
     bool ignore_;
     std::optional<compound_shape> source_;
+    std::optional<mutation_shape> action_;
     std::vector<projection_term> returning_;
     std::vector<relationship_condition> expressions_;
 
-    auto invoke(const Q& query, auto run)
+    auto invoke(const auto& query, auto run)
     {
         shape_only db;
         return describe_insert(db, query, table_, [&](insert_description d) {
@@ -184,6 +344,7 @@ class prepared_insert_query
             if (ignore_ != d.ignore || conflict_ != d.conflict || !std::ranges::equal(group_, d.conflict_columns)
                 || !std::ranges::equal(columns_, d.columns) || !std::ranges::equal(returning_, d.returning)
                 || !std::ranges::equal(expressions_, d.returning_expressions)
+                || action_.has_value() != bool(d.on_conflict) || (d.on_conflict && !action_->matches(*d.on_conflict))
                 || source_.has_value() != bool(d.source) || (d.source && !source_->matches(*d.source)))
                 return decltype(run(write))(refql::unexpected(error{-1, -1, "query shape differs from prepared INSERT", "insert"}));
             return run(write);
@@ -197,9 +358,10 @@ public:
           returning_(std::from_range, d.returning), expressions_(std::from_range, d.returning_expressions)
     {
         if (d.source) source_.emplace(*d.source);
+        if (d.on_conflict) action_.emplace(*d.on_conflict);
     }
 
-    auto execute(const Q& query)
+    auto execute(const same_insert<Q> auto& query)
     {
         return invoke(query, [&](auto& write) {
             if constexpr (insert_command<Q>) return execute_mutation(handle_, {{}, write});
@@ -208,7 +370,7 @@ public:
     }
 
     template<std::same_as<memory_resource> Memory> requires (!insert_command<Q>)
-    auto execute(const Q& query, Memory memory)
+    auto execute(const same_insert<Q> auto& query, Memory memory)
     {
         return invoke(query, [&](auto& write) {
             return dispatch_pmr<retrieval::pmr_eager>(handle_, query.projection, select_description{}, write, memory);
@@ -252,10 +414,24 @@ template<table_entity T, detail::typed_field... Fields>
     return detail::insert_values<T, true>{{}, std::move(object), std::dynamic_extent, false, group};
 }
 
+/// Reference the proposed row in a conflict SET or WHERE.
+template<detail::typed_field F>
+    requires detail::in_scope<F, detail::single_scope<typename F::owner_type, void>>
+[[nodiscard]] constexpr auto excluded(F)
+{
+    return field_expression<F::member, detail::excluded_role>{};
+}
+
+template<table_entity T> requires requires(T value) { upsert(std::move(value)); }
+[[nodiscard]] auto dynamic_upsert(T object)
+{
+    return upsert(std::move(object)).dynamic();
+}
+
 template<table_entity T, std::ranges::input_range Range>
     requires (std::same_as<std::ranges::range_value_t<Range>, dynamic_field<T>>
               || std::convertible_to<std::ranges::range_reference_t<Range>, std::string_view>)
-[[nodiscard]] auto dynamic_upsert(T object, Range&& keys) -> result<detail::insert_values<T, true>>
+[[nodiscard]] auto dynamic_upsert(T object, Range&& keys) -> result<detail::dynamic_upsert_values<T>>
 {
     std::vector<std::size_t> indices;
     for (auto&& key : keys) {
@@ -269,20 +445,20 @@ template<table_entity T, std::ranges::input_range Range>
         }
     }
     if (indices.size() == 1 && detail::conflict_key<T>(indices.front()))
-        return detail::insert_values<T, true>{{}, std::move(object), indices.front()};
+        return detail::dynamic_upsert_values<T>{{}, std::move(object), indices.front()};
     auto group = entity_descriptor<T>::metadata.conflict_group(indices);
     if (group.empty())
         return refql::unexpected(error{-1, -1, "expected a complete primary or unique key", "upsert"});
-    return detail::insert_values<T, true>{{}, std::move(object), std::dynamic_extent, false, group};
+    return detail::dynamic_upsert_values<T>{{}, std::move(object), std::dynamic_extent, false, group};
 }
 
 template<table_entity T>
-[[nodiscard]] auto dynamic_upsert(T object, dynamic_field<T> key) -> result<detail::insert_values<T, true>>
+[[nodiscard]] auto dynamic_upsert(T object, dynamic_field<T> key) -> result<detail::dynamic_upsert_values<T>>
 {
     auto index = key.column().field_index;
     if (!detail::conflict_key<T>(index))
         return refql::unexpected(error{-1, -1, "expected a supplied primary or unique key", "upsert"});
-    return detail::insert_values<T, true>{{}, std::move(object), index};
+    return detail::dynamic_upsert_values<T>{{}, std::move(object), index};
 }
 
 template<table_entity T>

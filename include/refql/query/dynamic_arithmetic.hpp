@@ -38,6 +38,8 @@ public:
     template<class S>
     static consteval bool accepts()
     {
+        if constexpr (requires { typename S::stored_scope; })
+            if constexpr (accepts<typename S::stored_scope>()) return true;
         return std::derived_from<S, Scope> || (S::size == 1 && Scope::size == 1 &&
             std::same_as<Scope, single_scope<typename S::template source_at<0>::entity_type, unqualified>>);
     }

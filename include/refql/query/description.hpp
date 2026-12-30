@@ -35,7 +35,7 @@ enum class aggregate_input
     none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean
 };
 
-enum class arithmetic_op { none, add, subtract, multiply, divide, expression };
+enum class arithmetic_op { none, add, subtract, multiply, divide, expression, column };
 
 // Postfix value programs are independent of SQL and bound parameter values.
 // Field and parameter leaves push one value. Operators consume their children

@@ -123,7 +123,7 @@ if __name__ == "__main__":
     elif action in ("benchmark-lookup", "benchmark-change"):
         postgres_key_groups(tree, action.removeprefix("benchmark-"))
     elif action in ("benchmark-analytics", "benchmark-analytics-compare", "benchmark-pool", "benchmark-async",
-                    "benchmark-expressions", "benchmark-relationships"):
+                    "benchmark-expressions", "benchmark-upsert", "benchmark-relationships"):
         workload = action.removeprefix("benchmark-").replace("-", "_")
         cases = ("async", "async_stream") if workload == "async" else (workload,)
         for case in cases:

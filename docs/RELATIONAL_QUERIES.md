@@ -306,7 +306,8 @@ key API unchanged. `upsert(record)` targets a supplied primary key.
 Use `upsert(record, name)` or checked `dynamic_upsert(record, "name")` for
 a supplied unique column, including on tables with a generated primary
 key. Conflicts update supplied non-key fields other than the conflict
-target. `.do_nothing()` skips the conflicting row. Other constraint
+target. [Custom conflict actions](#conditional-upserts) can restrict or replace
+that update. `.do_nothing()` skips the conflicting row. Other constraint
 violations propagate normally. NULL uniqueness follows the database.
 For a [composite conflict target](COMPOSITE_KEYS.md#upsert), pass each
 typed field or a range of runtime names or resolved fields in declared order.
@@ -339,6 +340,83 @@ runtime field selection. Results are eager, owning vectors with no
 guaranteed row order. Skipped rows produce no output. Use an explicit
 transaction if a decoding failure must allow rollback. No command opens
 a transaction or retries a failed write.
+
+## Conditional upserts
+
+Suppose a delivery adds to stock. The first delivery inserts a product.
+Later deliveries should add their quantities without replacing the name
+or the reorder threshold. Use the [product mapping](#expressions) above.
+
+```cpp
+auto delivery = [](product incoming) {
+    return refql::upsert(std::move(incoming))
+        .set(units, units + refql::excluded(units))
+        .where(refql::excluded(units) > 0)
+        .returning(id, units);
+};
+auto plan = refql::prepare_insert(db, delivery({7, 5, 2, "A"}));
+if (plan) {
+    auto first = plan->execute(delivery({7, 5, 2, "A"}));
+    auto next = plan->execute(delivery({7, 3, 2, "A"}));
+}
+```
+
+Starting with an empty table, successful executions return `(7, 5)` then
+`(7, 8)`. Each execution uses one statement. The database evaluates the
+addition against the stored value. The application never fetches it first.
+
+- Ordinary fields read the row before the update. `refql::excluded(field)`
+  reads the proposed row in the conflict action. All assignments see the
+  same two inputs. The first `.set()` replaces the automatic assignment
+  list. Only explicitly assigned columns change.
+- With `.where()` alone, the automatic assignments still apply. Multiple
+  filters combine with AND. False or NULL skips the update, yielding an
+  affected count of zero or an empty RETURNING result. **The predicate
+  does not guard a fresh insert.** Validate unconditional requirements
+  separately.
+- A version check should also update the stored version. For example,
+  use `.set(revision, refql::excluded(revision))` together with
+  `.where(revision < refql::excluded(revision))`.
+- Conflict expressions are row-local. RETURNING reads the written row.
+  Primary keys, generated columns and conflict targets cannot be assigned.
+  Duplicate assignments and combining `.do_nothing()` with an update
+  action are errors. An update condition needs at least one writable column.
+
+### Runtime conflict actions
+
+`dynamic_upsert(record)` uses the supplied primary key. For a runtime
+conflict target, check the result of `dynamic_upsert(record, name)` or
+pass a range for a composite key. You can also call `.dynamic()` on a
+typed upsert to keep its existing assignments and conditions.
+
+```cpp
+auto receive(auto& db, product incoming, std::string_view column)
+    -> refql::result<std::int64_t>
+{
+    auto q = refql::dynamic_upsert(std::move(incoming));
+    auto current = q.resolve_as<int>(column);
+    if (!current) return refql::unexpected(current.error());
+    auto proposed = q.resolve_excluded_as<int>(column);
+    if (!proposed) return refql::unexpected(proposed.error());
+    auto assigned = q.set(column, *current + *proposed);
+    if (!assigned) return refql::unexpected(assigned.error());
+    q.where(*proposed > 0);
+    return refql::execute(db, q);
+}
+```
+
+Use the persisted name `"on hand"` for this example. For runtime field
+tokens, `q.resolve(name)` and `q.resolve_excluded(name)` distinguish the
+two rows. Named dynamic builders change in place. Check each runtime
+assignment result. An invalid assignment also prevents subsequent
+execution and preparation. Typed chains return a new command.
+
+Parameters bind in record, assignment, condition and RETURNING order.
+Prepared execution checks the conflict key, destinations, source fields,
+operators and predicate structure before rebinding. Typed and dynamic
+upserts with the same shape and projection type can share a plan. The same commands
+work with async workers and caller-owned PMR results. See the
+[shared tests](../tests/query/upsert.cpp) and the [comparison with handwritten SQL](BENCHMARKS.md#m26-conditional-upserts).
 
 ## Computed writes
 

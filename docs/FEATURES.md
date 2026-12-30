@@ -54,6 +54,7 @@ CMake discovery from versions actually tested.
 | [Nested arithmetic projections](RELATIONAL_QUERIES.md#nested-arithmetic) | Typed and runtime, checked intermediates | Typed and runtime, checked intermediates |
 | [Cardinality, subqueries and set operations](RELATIONAL_QUERIES.md#cardinality-and-composition) | Yes | Yes |
 | [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |
+| [Conditional upserts](RELATIONAL_QUERIES.md#conditional-upserts) | Stored and proposed fields, typed and dynamic SET and WHERE | Same |
 | [Computed assignments and RETURNING](RELATIONAL_QUERIES.md#computed-writes) | Row-local RETURNING, prepared writes | Row-local RETURNING, prepared writes |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [CTEs and recursive queries](ANALYTICS.md#recursive-queries) | Typed, runtime and prepared | Typed, runtime and prepared |

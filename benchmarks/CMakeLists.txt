@@ -30,7 +30,7 @@ function(refql_benchmarks backend)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     target_link_libraries(${target} PRIVATE refql::${backend}_mapping benchmark::benchmark Threads::Threads)
 
-    foreach(workload IN ITEMS analytics analytics_compare expressions)
+    foreach(workload IN ITEMS analytics analytics_compare expressions upsert)
         set(target bench_${backend}_${workload})
         add_executable(${target} EXCLUDE_FROM_ALL ${workload}.cpp)
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${backend})
