@@ -35,7 +35,8 @@ public:
 
 private:
     template<reflected_record, class, class> friend class dynamic_select_query;
-    std::vector<join_term> joins_{std::from_range, Plan::terms};
+    using join_allocator = sql::ast::detail::node_allocator<join_term>;
+    std::vector<join_term, join_allocator> joins_{std::from_range, Plan::terms};
 
     // Adding a source preserves all existing source indexes. Widen only the
     // outer operand variant, including when a self join repeats a record type.
@@ -150,6 +151,10 @@ private:
 
 public:
     dynamic_select_query() = default;
+    explicit dynamic_select_query(std::pmr::memory_resource& resource)
+        : joins_(std::from_range, Plan::terms, join_allocator(&resource)) {}
+
+    [[nodiscard]] auto tree_resource() const noexcept { return joins_.get_allocator().resource; }
 
     template<class P, bool Limit, bool Offset, class... Order>
     explicit dynamic_select_query(select_query<T, P, Limit, Offset, Role, Plan, Order...> source)
@@ -227,8 +232,14 @@ public:
     {
         if (self.predicate_)
             self.predicate_->append(std::move(predicate), expression_op::logical_and);
-        else
+        else {
+            if (auto* resource = self.tree_resource(); resource && predicate.nodes_.resource() != resource) {
+                predicate_tree owned(*resource);
+                owned.assign_range(predicate.nodes_);
+                predicate.nodes_ = std::move(owned);
+            }
             self.predicate_.emplace(std::move(predicate));
+        }
         return finish(std::forward<decltype(self)>(self));
     }
 
@@ -329,6 +340,20 @@ template<reflected_record T, class Role>
 [[nodiscard]] auto dynamic_select(source_token<T, Role>)
 {
     return dynamic_select_query<T, Role>{};
+}
+
+/// Borrow an arena for join, predicate and computed projection nodes.
+/// The resource must outlive the query and any copies or queued executions.
+template<reflected_record T>
+[[nodiscard]] auto dynamic_select(std::pmr::memory_resource& resource)
+{
+    return dynamic_select_query<T>{resource};
+}
+
+template<reflected_record T, class Role>
+[[nodiscard]] auto dynamic_select(source_token<T, Role>, std::pmr::memory_resource& resource)
+{
+    return dynamic_select_query<T, Role>{resource};
 }
 
 } // namespace refql

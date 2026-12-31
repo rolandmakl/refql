@@ -14,7 +14,7 @@ namespace detail {
 template<class P, class Scope>
 consteval auto predicate_nodes()
 {
-    std::vector<expression_node> nodes;
+    predicate_tree nodes;
     std::size_t slot = 0;
     P::template describe<Scope>(nodes, slot);
     return nodes;

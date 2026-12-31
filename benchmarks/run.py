@@ -118,7 +118,23 @@ if __name__ == "__main__":
         flags[str(source)] = line.split(" -o ")[0].replace(str(Path.cwd()), "<src>")
     report(tree / "environment.json", dict(backend=backend, cpu=cpu, system=platform.platform(),
            compiler=subprocess.check_output(["c++", "--version"], text=True).splitlines()[0], flags=flags))
-    if action == "benchmark-compile":
+    if action == "benchmark-renderer":
+        command("cmake", "--build", tree, "--parallel", "3", "--target", f"refql_{backend}_mapping")
+        # As in benchmark-compile, invalidate only the client, keeping refql prebuilt.
+        target = f"bench_{backend}_renderer"
+        directory = tree / "benchmarks"
+        objects = directory / "CMakeFiles"
+        fixture = objects / (target + "_fixture.dir") / "renderer/main.cpp.o"
+        fixture.unlink(missing_ok=True)
+        (objects / (target + ".dir") / "renderer/allocations.cpp.o").unlink(missing_ok=True)
+        build = ["cmake", "--build", tree, "--parallel", "1", "--target", target]
+        clean = measured(tree, *build)
+        fixture.unlink()
+        incremental = measured(tree, *build)
+        report(tree / "compilation.json", dict(clean=clean, incremental=incremental,
+               object_bytes=fixture.stat().st_size, executable_bytes=(directory / target).stat().st_size))
+        command(sys.executable, "benchmarks/renderer/run.py", tree, backend)
+    elif action == "benchmark-compile":
         compilation(tree, backend)
     elif action in ("benchmark-lookup", "benchmark-change"):
         postgres_key_groups(tree, action.removeprefix("benchmark-"))

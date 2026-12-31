@@ -32,7 +32,6 @@ public:
     explicit resolved_scalar(F)
         : nodes_{{value_operation::field, scalar_domain<value_type>(), projected_column<Scope, F>()}} {}
 
-    static constexpr bool compact = false;
     static constexpr bool runtime_shape = true;
 
     template<class S>
@@ -46,12 +45,6 @@ public:
 
     template<class S>
     static consteval bool nullable() { return is_optional<T>; }
-
-    template<class S>
-    static consteval calculation describe()
-    {
-        return {.operation = arithmetic_op::expression, .domain = scalar_domain<value_type>()};
-    }
 
     template<class S>
     void emit(value_storage& output) const { output.nodes.append_range(nodes_); }

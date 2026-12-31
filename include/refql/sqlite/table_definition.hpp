@@ -1,14 +1,11 @@
 #ifndef REFQL_SQLITE_TABLE_DEFINITION_H
 #define REFQL_SQLITE_TABLE_DEFINITION_H
 
-#include <refql/metadata.hpp>
+#include <refql/sql/ast/statement.hpp>
 
 namespace refql::sqlite {
 
-struct table_definition : table_metadata
-{
-    std::span<const std::string_view> types;
-};
+using table_definition = sql::ast::create_table<std::string_view>;
 
 } // namespace refql::sqlite
 

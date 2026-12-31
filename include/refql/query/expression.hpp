@@ -59,7 +59,7 @@ struct comparison : predicate_tag
     }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    static constexpr void describe(predicate_tree& nodes, std::size_t& slot)
     {
         constexpr column_ref column{Scope::template source_index<Owner, Role>(), Index};
         if constexpr (std::same_as<V, no_operand>)
@@ -96,7 +96,7 @@ struct column_comparison : predicate_tag
     }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t&)
+    static constexpr void describe(predicate_tree& nodes, std::size_t&)
     {
         expression_node node{Op, Scope::template resolve<Left::member, typename Left::role_type>()};
         node.other = Scope::template resolve<Right::member, typename Right::role_type>();
@@ -118,7 +118,7 @@ struct binary_predicate : predicate_tag
     static consteval bool accepts() { return predicate_for<L, Scope> && predicate_for<R, Scope>; }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    static constexpr void describe(predicate_tree& nodes, std::size_t& slot)
     {
         L::template describe<Scope>(nodes, slot);
         R::template describe<Scope>(nodes, slot);
@@ -144,7 +144,7 @@ struct negation : predicate_tag
     static consteval bool accepts() { return predicate_for<P, Scope>; }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    static constexpr void describe(predicate_tree& nodes, std::size_t& slot)
     {
         P::template describe<Scope>(nodes, slot);
         nodes.push_back({expression_op::logical_not});

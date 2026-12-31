@@ -17,7 +17,7 @@ namespace detail {
 struct unfiltered
 {
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>&, std::size_t&) {}
+    static constexpr void describe(predicate_tree&, std::size_t&) {}
     template<class Visitor>
     void visit(Visitor&) const {}
 };
@@ -161,7 +161,7 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
     [[no_unique_address]] Group group_;
     [[no_unique_address]] Having filter_;
     std::vector<sort_term> ordering_;
-    std::vector<expression_node> having_nodes_;
+    predicate_tree having_nodes_;
     std::size_t filter_slots_ = 0;
 
     static sort_term sort(runtime_order order) { return order.term(); }
@@ -217,7 +217,7 @@ public:
     using detail::typed_projectable<entity_type, Group>::project;
 
     grouped_query(Base base, Group group, Having filter, std::vector<sort_term> ordering,
-                  std::vector<expression_node> having_nodes, std::size_t filter_slots = 0)
+                  predicate_tree having_nodes, std::size_t filter_slots = 0)
         : base_(std::move(base)), group_(std::move(group)), filter_(std::move(filter)),
           ordering_(std::move(ordering)), having_nodes_(std::move(having_nodes)),
           filter_slots_(filter_slots) {}

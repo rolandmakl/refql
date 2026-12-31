@@ -8,7 +8,7 @@ namespace refql::sql {
 
 // Bind complete branches from left to right. Numbered parameters allow a
 // correlated condition to precede an outer HAVING, LIMIT or OFFSET in SQL.
-inline std::size_t parameter_count(select_description d)
+inline std::size_t parameter_count(ast::select_statement d)
 {
     if (d.combination) {
         auto total = parameter_count(d.combination->left) + parameter_count(d.combination->right);
@@ -26,13 +26,24 @@ inline std::size_t parameter_count(select_description d)
     return n;
 }
 
-inline result<std::string> combination_sql(select_description root, std::string_view schema, char prefix,
+inline result<std::string> combination_sql(ast::select_statement root, std::string_view schema, char prefix,
                                            std::size_t maximum, auto aggregate, auto ordering)
 {
     auto invalid = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "select"}); };
+    // A user-supplied low-level view may even point back to itself. Check
+    // both branches before counting parameters or entering a WITH chain.
+    std::size_t remaining = 65535;
+    auto bounded = [&](auto& self, const ast::select_statement& query, unsigned level) -> bool {
+        if (!query.combination) return true;
+        if (level >= 128 || !remaining) return false;
+        --remaining;
+        return self(self, query.combination->left, level + 1)
+            && self(self, query.combination->right, level + 1);
+    };
+    if (!bounded(bounded, root, 0)) return invalid("compound query limit exceeded");
     std::vector<const void*> bindings;
-    auto resolve = [&](select_description& query, std::vector<source_description>& resolved) {
-        if (!bindings.empty() && std::ranges::any_of(query.sources, &source_description::cte)) {
+    auto resolve = [&](ast::select_statement& query, std::vector<ast::source>& resolved) {
+        if (!bindings.empty() && std::ranges::any_of(query.sources, &ast::source::cte)) {
             resolved.assign(query.sources.begin(), query.sources.end());
             for (auto& source : resolved) {
                 if (!source.cte)
@@ -46,13 +57,13 @@ inline result<std::string> combination_sql(select_description root, std::string_
         }
         return true;
     };
-    auto render = [&](auto& self, select_description query, std::size_t start, std::size_t depth,
+    auto render = [&](auto& self, ast::select_statement query, std::size_t start, std::size_t depth,
                       std::string condition) -> result<std::string> {
         using enum combination_kind;
         if (start > maximum)
             return invalid("too many parameters");
         if (!query.combination) {
-            std::vector<source_description> resolved;
+            std::vector<ast::source> resolved;
             if (!resolve(query, resolved)) return invalid("unbound CTE source");
             if (auto status = validate(query, maximum - start, -1, -1); !status)
                 return refql::unexpected(std::move(status.error()));
@@ -76,7 +87,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 if (!condition.empty())
                     ranges.append(" AND ").append(condition);
                 condition = std::move(ranges).finish();
-                query.predicate = query.predicate.first(query.predicate.size() == 1 ? 0 : query.predicate.size() - 2);
+                query.predicate = ast::child(query.predicate, 0);
             }
             auto text = select_buffer(query);
             text.scope = depth;
@@ -170,15 +181,15 @@ inline result<std::string> combination_sql(select_description root, std::string_
             auto slot = next + parameter_count(right);
             if (slot > maximum) return invalid("too many parameters");
             std::size_t operand = 0;
-            auto field = [&](select_description d, column_ref col, std::size_t scope) -> result<std::string> {
+            auto field = [&](ast::select_statement d, column_ref col, std::size_t scope) -> result<std::string> {
                 builder name(32);
                 name.scope = scope;
-                if (col.source_index == std::dynamic_extent) {
+                if (col.source_index == column_ref::computed) {
                     if (col.field_index != operand || operand >= node.operands.size())
                         return invalid("missing correlation expression");
                     const auto& expr = node.operands[operand++];
                     if (expr.scalar.empty()) return invalid("empty correlation expression");
-                    std::vector<source_description> resolved;
+                    std::vector<ast::source> resolved;
                     if (!resolve(d, resolved)) return invalid("unbound CTE source");
                     if (auto status = validate_scalar(expr, d.sources, expr.scalar.back().domain,
                                                       maximum - slot, -1, -1, d.joins); !status)
@@ -198,7 +209,7 @@ inline result<std::string> combination_sql(select_description root, std::string_
                 if (!lhs) return lhs;
                 predicate = *lhs + " IN (";
             } else {
-                if (outer.source_index != std::dynamic_extent || !node.operands.empty()) {
+                if (outer.source_index != column_ref::computed || !node.operands.empty()) {
                     auto lhs = field(left, outer, depth);
                     if (!lhs) return lhs;
                     auto rhs = field(right, inner, depth + 1);

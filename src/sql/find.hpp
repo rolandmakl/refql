@@ -8,9 +8,11 @@ namespace refql::sql {
 
 // Make the input the preserved side of a LEFT JOIN. The database applies
 // its key equality and collation even for repeated and differently spelled keys.
-inline builder begin_bulk_find(table_metadata table, std::size_t count, char prefix, auto cast,
+inline builder begin_bulk_find(const ast::record_statement& statement, char prefix, auto cast,
                                std::size_t extra = 0)
 {
+    const auto& table = statement.table;
+    auto count = statement.count;
     builder sql(144 + extra + table.columns.size() * 20 + count * 24 * table.key().size());
     sql.append("WITH wanted(pos");
     for (std::size_t j = 0; j < table.key().size(); ++j) {
@@ -63,10 +65,10 @@ struct untyped_key
 };
 
 template<class Cast = untyped_key>
-std::string bulk_find(table_metadata table, std::string_view schema, std::size_t count,
-                             char prefix, Cast cast = {})
+std::string bulk_find(const ast::record_statement& statement, std::string_view schema, char prefix, Cast cast = {})
 {
-    auto sql = begin_bulk_find(table, count, prefix, cast);
+    const auto& table = statement.table;
+    auto sql = begin_bulk_find(statement, prefix, cast);
     sql.append(schema).identifier(table.name).append(" AS t ON ");
     match_wanted(sql, table, "t.");
     sql.append(" ORDER BY wanted.pos");

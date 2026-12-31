@@ -28,15 +28,13 @@ inline std::string_view function_name(window_kind kind)
     }
 }
 
-inline bool valid_window(projection_term t, window_description w, auto valid)
+inline bool valid_window(projection_term t, ast::window_spec w, auto valid)
 {
     using enum window_kind;
-    if (t.arithmetic.operation == arithmetic_op::expression) {
+    if (t.computed()) {
         if (t.window != aggregate && (t.window < lag || function_name(t.window).empty()))
             return false;
-    } else if (t.arithmetic.operation != arithmetic_op::none)
-        return false;
-    else if (t.window == aggregate) {
+    } else if (t.window == aggregate) {
         if (t.aggregate == aggregate_kind::none || t.aggregate == aggregate_kind::count_distinct
             || (t.aggregate != aggregate_kind::count_rows && !valid(t.column)))
             return false;
@@ -45,7 +43,7 @@ inline bool valid_window(projection_term t, window_description w, auto valid)
         return false;
     std::size_t next = 0;
     auto allowed = [&](column_ref c) {
-        return c.source_index == std::dynamic_extent ? c.field_index == next++ : valid(c);
+        return c.source_index == column_ref::computed ? c.field_index == next++ : valid(c);
     };
     for (auto key : w.partition)
         if (!allowed(key) || std::ranges::count(w.partition, key) != 1) REFQL_UNLIKELY
@@ -63,16 +61,16 @@ inline bool valid_window(projection_term t, window_description w, auto valid)
         && w.last >= frame_edge::preceding && w.last <= frame_edge::unbounded_following && w.first <= w.last;
 }
 
-inline std::size_t value_parameters(value_description nodes)
+inline std::size_t value_parameters(ast::scalar_view nodes)
 {
     return nodes.parameters();
 }
 
-inline std::size_t projection_slots(select_description query)
+inline std::size_t projection_slots(ast::select_statement query)
 {
     std::size_t count = 0;
     for (auto term : query.projection)
-        count += term.arithmetic.parameter + has_argument(term.window);
+        count += has_argument(term.window);
     for (const auto& nodes : query.expressions)
         count += value_parameters(nodes);
     for (const auto& test : query.projected_counts)
@@ -100,7 +98,7 @@ inline void append_window_function(builder& sql, projection_term t, char prefix,
     sql.append(")");
 }
 
-inline void append_over(builder& sql, window_description w, char prefix, std::size_t& slot,
+inline void append_over(builder& sql, ast::window_spec w, char prefix, std::size_t& slot,
                         auto column, auto ordering)
 {
     sql.append(" OVER (");

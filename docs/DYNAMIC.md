@@ -134,7 +134,8 @@ typed field. A nonempty list follows SQL three-valued logic. An empty
 list is false even for a NULL column, so its negation is always true.
 Omit the predicate explicitly if an empty application filter means all rows.
 
-The builder stores postfix nodes and a vector of variants generated from
+The builder stores [linked nodes](AST.md#generated-statements) in postorder
+and a vector of variants generated from
 the reflected fields. The alternative index identifies the persisted
 column even when two columns have the same C++ type. Each operand takes
 space for the largest alternative plus variant bookkeeping. A view used

@@ -22,7 +22,6 @@ struct reduction : scalar_tag, programmed_aggregate_tag
 {
     static constexpr auto kind = Kind;
     static constexpr bool runtime_shape = true;
-    static constexpr bool compact = false;
     using basic = aggregate_expression<Kind, Input>;
     using output = typename basic::value_type;
     using value_type = typename basic::operand_type;
@@ -54,7 +53,7 @@ struct reduction : scalar_tag, programmed_aggregate_tag
             t.input = scalar_domain<typename Input::value_type>();
         } else
             t = basic::template term<S>();
-        t.arithmetic = {.operation = arithmetic_op::expression, .domain = scalar_domain<value_type>()};
+        t.domain = scalar_domain<value_type>();
         return t;
     }
 
@@ -74,7 +73,7 @@ struct reduction : scalar_tag, programmed_aggregate_tag
             shape.nested = std::move(tmp.conditions);
         };
         if constexpr (computed<Input>) append(input);
-        else expr.reduction.arithmetic = {};
+        else expr.reduction.domain = aggregate_input::none;
         if constexpr (!std::same_as<Filter, no_operand>) append(test);
         storage.nodes.push_back({value_operation::reduction, scalar_domain<value_type>()});
     }

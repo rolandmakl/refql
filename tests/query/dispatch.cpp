@@ -105,6 +105,25 @@ int main()
     auto runtime_value = dynamic.resolve_as<std::int64_t>("number").value();
     auto calculation = query.project((value + 1) * 4);
     auto runtime_calculation = dynamic.project((runtime_value + 1) * 4);
+    // Node storage comes from the caller's arena. Dispatch must borrow
+    // exactly these buffers again even after copying and moving a query.
+    std::array<std::byte, 16384> bytes;
+    std::pmr::monotonic_buffer_resource arena(bytes.data(), bytes.size(), std::pmr::null_memory_resource());
+    auto local = refql::dynamic_select<sample>(arena);
+    local.where(value >= 3).where(value < 7).limit(2);
+    auto computed = local.project((runtime_value + 1) * 4);
+    auto duplicate = computed;
+    auto moved = std::move(duplicate);
+    auto arena_owned = [&](const void* p) {
+        return !std::less<const void*>{}(p, bytes.data())
+            && std::less<const void*>{}(p, bytes.data() + bytes.size());
+    };
+    auto first = computed.projection.describe_values().front().nodes.data();
+    auto second = moved.projection.describe_values().front().nodes.data();
+    if (first == second || !arena_owned(first) || !arena_owned(second)
+        || !arena_owned(moved.base.description().predicate.data())
+        || moved.projection.describe_values().front().nodes.data() != second) return 5;
+    if (auto executed = refql::execute(db, moved); executed || executed.error().code != 4) return 6;
     auto expression_plan = refql::prepare_select(db, runtime_calculation).value();
     if (auto result = refql::execute(db, calculation); result || result.error().code != 4)
         return 1;

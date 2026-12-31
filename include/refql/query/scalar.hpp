@@ -45,7 +45,7 @@ concept row_condition = predicate<T> || scalar_bool<T> || requires(const T& p, r
     p.describe_condition(c);
 };
 
-// An ordinary predicate keeps its existing postfix shape, including IN,
+// An ordinary predicate keeps its linked predicate tree, including IN,
 // qualified columns and relationships. CASE supplies its own predicate scope.
 template<class P>
 struct condition_value : scalar_tag
@@ -100,7 +100,6 @@ template<value_operation Op, class V, class... A>
 struct scalar_function : scalar_tag
 {
     using value_type = V;
-    static constexpr bool compact = false;
     static constexpr bool runtime_shape = (runtime_scalar<A> || ...);
     std::tuple<A...> args;
 
@@ -122,12 +121,6 @@ struct scalar_function : scalar_tag
             return optional[sizeof...(A) - 1];
         }
         return (nullable_value<S, A>() || ...);
-    }
-
-    template<class S>
-    static consteval calculation describe()
-    {
-        return {.operation = arithmetic_op::expression, .domain = scalar_domain<V>()};
     }
 
     template<class S>

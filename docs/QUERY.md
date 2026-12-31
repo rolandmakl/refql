@@ -126,8 +126,10 @@ stepping or decoding propagate without a partial result. Construction,
 copying and moving perform no database I/O.
 
 For the example above, the compiler resolves the column indexes in the
-persisted descriptor and stores the following postfix sequence in static
-storage using `std::define_static_array`.
+persisted descriptor and stores the following [tree](AST.md#generated-statements)
+in postorder using `std::define_static_array`. The last node is the root.
+It points back two positions to the first comparison. That comparison
+links forward one position to its sibling.
 
 | Node | Source index | Field index | Parameter |
 |---|---|---|---|
@@ -143,7 +145,7 @@ follow left-to-right traversal, then limit and offset in that order, even
 if the caller wrote `offset` first.
 
 [ADL](BACKENDS.md) selects the compiled `execute_select` overload. SQLite
-[interprets the postfix sequence](../src/sqlite/query.cpp) at runtime,
+[traverses the tree](../src/sql/select.hpp) at runtime,
 quotes column names, groups each operation and binds through the existing
 codecs. Calling `leaderboard` again with different values yields the same
 SQL shape. One-shot execution prepares a fresh statement each time.

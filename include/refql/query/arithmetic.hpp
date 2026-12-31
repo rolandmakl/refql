@@ -115,16 +115,11 @@ void visit_value(const Child& child, auto& bind)
         bind(child);
 }
 
-// Preserve the compact M13 representation for a single field-led operation.
-// Larger trees use the same postfix instructions as runtime-selected fields.
 template<class Left, value_operation Op, class Right = no_operand>
 struct arithmetic_expression : scalar_tag
 {
     using value_type = numeric_operand<Left, Right>;
     static constexpr bool runtime_shape = runtime_scalar<Left> || runtime_scalar<Right>;
-    static constexpr bool compact = typed_field<Left> && !computed<Right>
-        && Op >= value_operation::add && Op <= value_operation::divide;
-    static constexpr bool parameter = compact && !typed_field<Right>;
     [[no_unique_address]] Left left;
     [[no_unique_address]] Right right;
 
@@ -132,24 +127,6 @@ struct arithmetic_expression : scalar_tag
     static consteval bool accepts()
     {
         return value_allowed<Scope, Left>() && value_allowed<Scope, Right>();
-    }
-
-    template<class Scope>
-    static consteval calculation describe()
-    {
-        if constexpr (compact) {
-            constexpr auto op = [] {
-                if constexpr (Op == value_operation::add) return arithmetic_op::add;
-                if constexpr (Op == value_operation::subtract) return arithmetic_op::subtract;
-                if constexpr (Op == value_operation::multiply) return arithmetic_op::multiply;
-                return arithmetic_op::divide;
-            }();
-            calculation term{op, projected_column<Scope, Left>(), {}, parameter, input_domain<value_type>()};
-            if constexpr (!parameter)
-                term.right = projected_column<Scope, Right>();
-            return term;
-        } else
-            return {.operation = arithmetic_op::expression, .domain = input_domain<value_type>()};
     }
 
     template<class Scope>

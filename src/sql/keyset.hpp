@@ -14,7 +14,7 @@ struct keyset_range
     bool null_tail;
 };
 
-inline std::vector<keyset_range> keyset_ranges(select_description query, const expression_node& boundary)
+inline std::vector<keyset_range> keyset_ranges(ast::select_statement query, const ast::predicate_node& boundary)
 {
     std::vector<keyset_range> ranges;
     ranges.reserve(query.ordering.size() * 2);
@@ -30,7 +30,7 @@ inline std::vector<keyset_range> keyset_ranges(select_description query, const e
     return ranges;
 }
 
-inline void append_range(builder& out, select_description query, const expression_node& boundary,
+inline void append_range(builder& out, ast::select_statement query, const ast::predicate_node& boundary,
                          keyset_range range, char prefix)
 {
     auto slot = boundary.operand_index;
@@ -55,20 +55,20 @@ enum class range_plan { filter, flat_union, limited_union };
 
 // One statement, one set of numbered parameters. SQLite merges a flat
 // compound SELECT. PostgreSQL also bounds the work inside each branch.
-inline std::string range_statement(select_description query, expression_node boundary,
+inline std::string range_statement(ast::select_statement query, ast::predicate_node boundary,
                                    std::string_view schema, char prefix, auto aggregate, auto ordering,
                                    range_plan plan, std::size_t max_branches = 0)
 {
     boundary.operand_index += projection_slots(query);
     const bool calculated = !query.projected_counts.empty() || !query.windows.empty() || std::ranges::any_of(query.projection,
-        [](auto term) { return term.arithmetic.operation != arithmetic_op::none; });
+        [](auto term) { return term.computed(); });
     const auto ranges = keyset_ranges(query, boundary);
     const bool split = !calculated && !query.distinct && query.has_limit && ranges.size() > 1 && plan != range_plan::filter
         && (!max_branches || ranges.size() <= max_branches);
     const bool limited = split && plan == range_plan::limited_union;
     const auto table = query.sources.front().table;
     auto arm = query;
-    arm.predicate = query.predicate.first(query.predicate.size() == 1 ? 0 : query.predicate.size() - 2);
+    arm.predicate = ast::child(query.predicate, 0);
     arm.ordering = {};
     // Compound ORDER BY needs visible columns. Keep one copy of each
     // inside, then restore the requested output (including duplicates).

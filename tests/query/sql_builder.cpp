@@ -1,5 +1,6 @@
 #include "../../src/sql/find.hpp"
 #include "../../src/sql/mutation.hpp"
+#include "../../src/sql/relationship.hpp"
 
 #include <limits>
 
@@ -17,7 +18,7 @@ int main()
     cols[0].primary_key = true;
     cols[1].name = "x\"y";
     table_metadata table{"items", cols, 0};
-    auto find = sql::bulk_find(table, "public.", 2, '$', "INTEGER");
+    auto find = sql::bulk_find({table, crud_operation::find, 2}, "public.", '$', "INTEGER");
     if (find != R"(WITH wanted(pos, k) AS (VALUES (0, $1::INTEGER), (1, $2::INTEGER)) )"
                R"(SELECT t."id", t."x""y" FROM wanted LEFT JOIN public."items" AS t )"
                R"(ON t."id" = wanted.k ORDER BY wanted.pos)")
@@ -80,7 +81,7 @@ int main()
     using op = value_operation;
     constexpr auto domain = aggregate_input::u8;
     value_program nodes{{op::field, domain, {0, 1}}};
-    const projection_term projection{.arithmetic = {.operation = arithmetic_op::expression, .domain = domain}};
+    const projection_term projection{.domain = domain};
     select_description numbers{};
     numbers.sources = {&source, 1};
     numbers.projection = {&projection, 1};
@@ -122,11 +123,25 @@ int main()
     nodes = {{op::field, domain}, {op::parameter, domain}, {op::coalesce, domain, {}, 2}};
     program = nodes;
     if (!sql::validate(numbers, 1, -1, -2)) return 20;
+    // In-range links in the wrong order would exchange bound operands.
+    auto pair = numbers;
+    projection_term outputs[]{projection, projection};
+    value_description children[]{program, program};
+    pair.projection = outputs;
+    pair.expressions = children;
+    if (sql::validate(pair, 2, -1, -2)) return 46;
+    outputs[1].value_index = 1;
+    if (!sql::validate(pair, 2, -1, -2)) return 47;
+    std::swap(outputs[0], outputs[1]);
+    if (sql::validate(pair, 2, -1, -2)) return 48;
+    outputs[0].value_index = 2;
+    if (sql::validate(pair, 2, -1, -2)) return 49;
     nodes.back().arguments = 3;
     if (sql::validate(numbers, 1, -1, -2)) return 21;
     nodes.back() = {op::conditional, domain, {}, 2};
     if (sql::validate(numbers, 1, -1, -2)) return 22;
     nodes.front() = {op::predicate, aggregate_input::boolean};
+    nodes.relink();
     if (sql::validate(numbers, 1, -1, -2)) return 23;
     relationship_condition test;
     test.predicate = {{expression_op::equal, {0, 0}, 1, 1}};
@@ -162,18 +177,25 @@ int main()
     if (sql::mutation_sql(edit, "main.", '?', 3, -1, -2)) return 30;
 
     // One SET parameter, three WHERE parameters and one RETURNING parameter.
-    edit.calculations = {&projection.arithmetic, 1};
+    const assignment_input input{.operation = assignment_kind::expression, .domain = domain};
+    auto returned = bucket.expression();
+    edit.inputs = {&input, 1};
     edit.assignment_expressions = {&bucket, 1};
     edit.returning = {&projection, 1};
-    edit.returning_expressions = {&bucket, 1};
+    edit.returning_expressions = {&returned, 1};
     for (char prefix : {'?', '$'}) {
         if (!sql::mutation_sql(edit, "", prefix, 5, -1, -2)) return 31;
         auto limited = sql::mutation_sql(edit, "", prefix, 4, -1, -2);
         if (limited || limited.error().code != -2) return 32;
     }
+    auto invalid_input = input;
+    invalid_input.expression_index = 1;
+    edit.inputs = {&invalid_input, 1};
+    if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 50;
+    edit.inputs = {&input, 1};
     edit.returning_expressions = {};
     if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 33;
-    edit.returning_expressions = {&bucket, 1};
+    edit.returning_expressions = {&returned, 1};
     edit.assignment_expressions = {};
     if (sql::mutation_sql(edit, "", '?', 5, -1, -2)) return 34;
 
@@ -210,17 +232,38 @@ int main()
     };
     for (auto prefix : {'?', '$'}) {
         if (!render_merge(prefix, 6) || render_merge(prefix, 5)) return 39;
-        calculation copy{arithmetic_op::column, {1, 1}};
-        action.calculations = {&copy, 1};
+        assignment_input copy{assignment_kind::column, {1, 1}};
+        action.inputs = {&copy, 1};
         if (!render_merge(prefix, 5) || render_merge(prefix, 4)) return 40;
-        copy.left.source_index = 2;
+        copy.column.source_index = 2;
         if (render_merge(prefix, 6)) return 41;
-        action.calculations = {};
+        action.inputs = {};
     }
     merge.ignore = true;
     if (render_merge('?', 6)) return 42;
     merge.ignore = false;
     merge.conflict = std::dynamic_extent;
     if (render_merge('?', 6)) return 43;
+
+    // Low-level callers may supply a cyclic view. Reject it before
+    // computing branch parameter totals or recursively rendering SQL.
+    query_combination cycle{combination_kind::union_all, numbers, numbers};
+    cycle.left.combination = &cycle;
+    auto compound = sql::combination_sql(cycle.left, "", '?', 64,
+        [](auto&, auto, auto, std::string_view, std::string_view) -> std::string_view { return {}; },
+        [](auto&&...) {});
+    if (compound) return 44;
+    predicate_tree malformed{{expression_op::is_null, {0, 0}},
+                             {expression_op::is_null, {0, 1}}, {expression_op::logical_or}};
+    malformed.front().links.parent = 99;
+    select_description broken{malformed, {}, false, false, {}, {&source, 1}};
+    if (sql::validate(broken, 2, -1, -2)) return 45;
+    malformed.back().operation = expression_op::logical_and;
+    malformed.back().links.first = 100;
+    const column_ref match{};
+    auto relationship = sql::relationship_sql({broken, {&match, 1}, 1}, "", '?', 64,
+        [](auto&, auto, auto, std::string_view, std::string_view) -> std::string_view { return {}; },
+        [](auto&&...) {}, [](auto&&...) {});
+    if (relationship) return 51;
     return 0;
 }

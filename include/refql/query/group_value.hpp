@@ -26,6 +26,18 @@ struct computed_keys
         bindings.append(std::move(key));
     }
 
+    // A matched root can have a parent in the larger tree. Its incoming
+    // edge and argument position are contextual, unlike its descendants.
+    static bool matches(const value_program& key, std::span<const value_node> candidate)
+    {
+        if (key.empty() || candidate.back().links.width != key.size()) return false;
+        auto root = candidate.back();
+        root.links.parent = root.links.next = 0;
+        root.odd = false;
+        return root == key.back() && std::ranges::equal(candidate.first(key.size() - 1),
+                                                        std::span(key).first(key.size() - 1));
+    }
+
     // Replace complete key subtrees with references. The drivers render
     // references with the key's original placeholder numbers on every use.
     void reference(bound_relationship& expression) const
@@ -43,7 +55,7 @@ struct computed_keys
                 if (key.issue != relationship_issue::none || key.scalar.size() <= length || key.scalar.size() > nodes.size() - pos
                     || key.nested.size() > tests.size() - test || parameters > values.size() - value)
                     continue;
-                if (std::ranges::equal(key.scalar, std::span(nodes).subspan(pos, key.scalar.size()))
+                if (matches(key.scalar, std::span(nodes).subspan(pos, key.scalar.size()))
                     && std::ranges::equal(key.nested, std::span(tests).subspan(test, key.nested.size()))
                     && std::ranges::equal(std::span(bindings.values).subspan(offsets[i], parameters),
                                           std::span(values).subspan(value, parameters))) {
@@ -71,14 +83,9 @@ struct grouped_value : scalar_tag
 {
     bound_relationship expression;
     using value_type = typename Item::value_type;
-    static constexpr bool compact = false;
     static constexpr bool runtime_shape = true;
     template<class S> static consteval bool accepts() { return value_allowed<S, Item>(); }
     template<class S> static consteval bool nullable() { return Item::template nullable<S>(); }
-    template<class S> static consteval calculation describe()
-    {
-        return {.operation = arithmetic_op::expression, .domain = scalar_domain<value_type>()};
-    }
     template<class S> void emit(value_storage& storage) const
     {
         storage.nodes = expression.shape.scalar;

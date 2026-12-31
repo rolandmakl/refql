@@ -23,7 +23,7 @@ void append_order(sql::builder& out, sort_term sort)
     out.append(sort.direction == sort_direction::ascending ? " ASC" : " DESC");
 }
 
-result<std::string> select_statement(sqlite3* db, select_description query, std::size_t max_slots)
+result<std::string> select_statement(sqlite3* db, sql::ast::select_statement query, std::size_t max_slots)
 {
     if (query.combination)
         return sql::combination_sql(query, "main.", '?', max_slots, detail::append_aggregate,
@@ -61,12 +61,12 @@ result<statement> prepare_relationship(connection& db, table_metadata, relations
     return db.prepare(*text);
 }
 
-result<statement> prepare_insert_handle(connection& db, insert_description description)
+result<statement> prepare_insert_handle(connection& db, sql::ast::insert_statement description)
 {
     if (!db.handle())
         return detail::failure(SQLITE_MISUSE, "insert", "connection is closed");
     auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
-    auto text = sql::insert_sql(description, "main.", '?', maximum, [&](select_description source) {
+    auto text = sql::insert_sql(description, "main.", '?', maximum, [&](sql::ast::select_statement source) {
         return select_statement(db.handle(), source, maximum);
     });
     if (!text)
@@ -75,20 +75,20 @@ result<statement> prepare_insert_handle(connection& db, insert_description descr
 }
 
 result<void> execute_create_view(connection& db, std::string_view name,
-                                 std::span<const std::string_view> columns, select_description query)
+                                 std::span<const std::string_view> columns, sql::ast::select_statement query)
 {
     // The checked aggregates call a SQLITE_DIRECTONLY function. Never
     // persist a definition which would fail later when the view is read.
     auto checked = [](const auto& term) { return term.input != aggregate_input::none; };
-    if (std::ranges::any_of(query.projection, [](auto term) { return term.arithmetic.operation != arithmetic_op::none; })
+    if (std::ranges::any_of(query.projection, [](auto term) { return term.computed(); })
         || std::ranges::any_of(query.projection, checked) || std::ranges::any_of(query.ordering, checked)
         || std::ranges::any_of(query.having, checked))
         return detail::failure(SQLITE_MISUSE, "create_view", "aggregate requires direct execution");
-    return sql::create_view(db, "main.", name, columns, query, detail::append_aggregate,
+    return sql::create_view(db, "main.", {name, columns, query}, detail::append_aggregate,
                             append_order);
 }
 
-static result<statement> prepare_read(connection& db, select_description description, bool explain)
+static result<statement> prepare_read(connection& db, sql::ast::select_statement description, bool explain)
 {
     if (!db.handle())
         return invalid_query("connection is closed");
@@ -101,13 +101,13 @@ static result<statement> prepare_read(connection& db, select_description descrip
     return db.prepare(*sql);
 }
 
-result<statement> prepare_select_handle(connection& db, select_description description)
+result<statement> prepare_select_handle(connection& db, sql::ast::select_statement description)
 {
     return prepare_read(db, description, false);
 }
 
 namespace detail {
-result<statement> prepare_plan(connection& db, select_description description)
+result<statement> prepare_plan(connection& db, sql::ast::select_statement description)
 {
     return prepare_read(db, description, true);
 }

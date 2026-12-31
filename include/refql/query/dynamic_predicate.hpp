@@ -29,7 +29,7 @@ class dynamic_predicate
 {
     using operand = std::conditional_t<Scope::size == 1, detail::operand_t<T>,
                                        decltype(detail::scoped_operands(static_cast<Scope*>(nullptr)))>;
-    std::vector<expression_node> nodes_;
+    predicate_tree nodes_;
     std::vector<operand> operands_;
     detail::relationship_bindings related_;
 

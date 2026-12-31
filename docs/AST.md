@@ -177,3 +177,109 @@ in bound query parameters.
 
 See the [driver tests](../tests/sql/backend.cpp), [reflection tests](../tests/sql/reflection.cpp)
 and [measurements](BENCHMARKS.md#m27-sql-expression-trees).
+
+## Generated statements
+
+A generated query uses the semantic nodes in
+[`<refql/sql/ast/statement.hpp>`](../include/refql/sql/ast/statement.hpp).
+They describe field identities, operations, checked C++ domains and parameter
+positions. The syntax tree above keeps SQL spelling and source locations for
+inspection. The query path never parses user values or formats them into SQL.
+
+### Layout and ownership
+
+- An `ast::select_statement` borrows contiguous ranges for sources, joins,
+  projections, grouping, windows and ordering. The source and field
+  coordinates of an `ast::column_id` select symbols in the reflected table.
+  That table supplies persistent names, column nullability, keys and indexes.
+  Join kinds retain the information about nullable sides of outer joins.
+- WHERE and HAVING each have a predicate tree. Every computed projection,
+  including a single addition, links to an `ast::scalar_view` by index.
+  A projection can also link to a window specification or correlated count.
+  A computed SET input refers to a scalar tree just as a projection does.
+  RETURNING borrows the projection's trees. The driver validates indexes
+  against operand order before rendering.
+- Correlated conditions own their subtrees. Set operations link complete
+  statements. The builder already owns both branches. Dispatch borrows
+  their views on the stack. CTE references use binding identities, so a
+  recursive CTE definition does not need a cyclic object graph.
+- Record operations use an implicit full-row projection or assignment.
+  A bulk group stores its cardinality once. Explicit inserts and mutations
+  can also reference a source SELECT, a conflict action and RETURNING
+  expressions. CREATE VIEW borrows the defining statement. CREATE TABLE
+  adds backend-specific types to the column and constraint symbols.
+- Each expression tree occupies **one contiguous node range**. The full
+  query can own multiple ranges. Keeping them separate lets a static
+  projection coexist with a runtime filter and avoids copying a static
+  tree to assemble a statement. Fixed expressions use
+  `std::define_static_array`. Runtime scalar and window topology belongs
+  to the query. ADL borrows fresh views for the duration of a call.
+  Prepared handles keep their own compatibility checks and bind new values.
+
+### Reading a predicate from a C++20 backend
+
+```cpp
+#include <refql/sql/ast/statement.hpp>
+namespace ast = refql::sql::ast;
+
+bool is_conjunction(const ast::select_statement& query)
+{
+    auto tree = query.predicate;
+    if (tree.empty() || !ast::valid_links(tree))
+        return false;
+    return tree.back().operation == ast::expression_op::logical_and
+        && !ast::child(tree, 0).empty() && !ast::child(tree, 1).empty();
+}
+```
+
+The root is last in postorder. Edges store 32-bit distances. The first
+child lies before its parent. The next sibling and parent lie after the
+child. Each node also stores the size of its subtree. Appending a parent
+links only its direct children. Appending a complete tree preserves its
+internal distances even if the buffer moves.
+
+Validate links on the full tree before following them. `ast::child` returns
+a borrowed subtree. `ast::traverse` calls the supplied functions on entry,
+between siblings and on exit. It needs no scratch allocation or recursive
+calls. Shape validation still checks field scope, domains, operand counts
+and slot numbers separately. SQL drivers limit nested SELECT validation
+and compound branch depth to 128 and compound operations to 65,535.
+Flat Boolean and scalar depth uses the node range itself.
+
+### Using an arena
+
+```cpp
+#include <refql/query.hpp>
+#include <array>
+#include <memory_resource>
+
+struct sale { int units, price; };
+
+auto totals(auto& db, int minimum)
+{
+    std::array<std::byte, 4096> buffer;
+    std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size());
+    auto q = refql::dynamic_select<sale>(arena);
+    auto units = refql::field<^^sale::units>;
+    auto price = refql::field<^^sale::price>;
+    q.where(units >= minimum);
+    auto projected = q.project(refql::case_when(units > 0, units * price).otherwise(0));
+    return refql::execute(db, projected);
+}
+```
+
+`dynamic_select<T>(arena)` and `dynamic_select(source, arena)` borrow the
+resource for the builder's joins, predicate nodes and runtime scalar
+projection nodes. An independently constructed predicate can allocate its
+own temporary storage before the builder takes it. Operand vectors,
+nested conditions, SQL text, driver allocations and result containers
+keep their existing policies. The [result PMR API](PMR.md) remains independent.
+
+The resource must outlive all users of the buffers, including copies,
+moved queries and queued jobs. Use a resource safe for the actual access
+pattern. A monotonic resource works well for a batch of short-lived
+queries on one thread. Destroy the queries before releasing it. Vector
+growth leaves the previous allocation in the arena until release. A
+long-lived mutable builder may benefit from a pool resource instead.
+Omitting the resource keeps ordinary allocation and constant evaluation
+available. No global memory resource is installed.

@@ -26,19 +26,15 @@ struct returning_write
     Write command;
     Projection projection;
 
-    // Keep the program separate from its typed operands. This also expands
-    // compact arithmetic into the same row-local form as other expressions.
-    std::vector<relationship_condition> expressions = [this] {
-        std::vector<relationship_condition> programs;
-        if constexpr (requires { projection.items; }) {
-            auto add = [&]<class I>(const I& item) {
-                if constexpr (row_value<I>)
-                    programs.push_back(scalar_shape<single_scope<entity_type, void>>(item));
-            };
-            std::apply([&](const auto&... items) { (add(items), ...); }, projection.items);
-        }
-        return programs;
-    }();
+    // Borrow the same trees as SELECT. Return views by value so no pointer
+    // into the projection survives a move of the enclosing write.
+    auto expressions() const
+    {
+        if constexpr (requires { projection.describe_values(); })
+            return projection.describe_values();
+        else
+            return std::array<value_description, 0>{};
+    }
 
     auto fields() const { return projection.fields(); }
 

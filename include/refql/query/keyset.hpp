@@ -103,7 +103,7 @@ struct ordered_boundary : predicate_tag
     static consteval bool accepts() { return std::same_as<Scope, typename Query::scope_type>; }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    static constexpr void describe(predicate_tree& nodes, std::size_t& slot)
     {
         constexpr auto op = comparable_order(entity_descriptor<owner_type>::metadata, Query::ordering)
             ? expression_op::after_order : expression_op::after_ranges;

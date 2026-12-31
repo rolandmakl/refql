@@ -181,6 +181,56 @@ setup and still issues a single prepared execution. Its samples ranged
 from 42 to 81 µs before and 42 to 97 µs after. The small median difference
 is inconclusive. Latency and commit costs will vary by deployment.
 
+## M28 query renderer experiment
+
+The [M28 comparison](benchmarks/m28.md) adds joins, grouping with HAVING,
+window functions and a prepared CTE with UNION ALL to the original workloads.
+The [M28a baseline](benchmarks/m28a.md) records the SELECT renderer
+before the [AST experiment](../ROADMAP.md#m28--ast-based-query-renderers).
+Run `./dev sqlite benchmark-renderer` or `./dev postgres benchmark-renderer`
+to repeat the measurements, including simulated cache and branch counters.
+The [M27 benchmark](#m27-sql-expression-trees) measures schema expressions.
+It cannot establish the cost of building and rendering a bound query.
+
+### Baseline and workloads
+
+Capture the current renderer before replacing any descriptions. Keep the
+same fixtures runnable against both revisions. Record commits, compiler,
+Release flags, CPU, database versions and raw samples. Use the same public
+queries, schemas, input values, parameter types and backend policies.
+Check generated SQL, ordered bindings, result shapes, returned values
+and errors against the baseline. Explain any SQL or query plan differences
+before attributing an execution-time change to the renderer.
+
+Run both builders on both backends. Include a single-key lookup and a
+simple filter as controls, nested arithmetic and CASE, balanced and deep
+Boolean trees, empty and variable-length IN lists, and narrow and wide
+projections. Extend coverage as each statement family migrates. Exercise
+one repeatedly reused shape and a rotating set of distinct shapes with a
+reported working-set size. Keep the input sequence identical across runs.
+
+### Measurements
+
+| Question | Report per workload |
+|---|---|
+| What does query generation cost? | CPU and elapsed ns per query for construction, validation, rendering into an owned SQL string and the combined path without database I/O. Time independent stages with prebuilt inputs. Include temporary storage and cleanup in the combined path. |
+| How much space does it use? | Node size and alignment, shape bytes including links and symbol tables, static bytes shared per shape, per-instance inline bytes, owned heap size and capacity, allocation count, total allocated bytes and peak live bytes. Account separately for operands, scratch space and SQL output. |
+| How does it use the cache? | Instructions, cycles, L1 instruction and data misses, last-level cache misses and branch misses where available. Report counts per query and rates with their denominators. Separate hardware counters from simulated cache results and record the simulated cache configuration. Mark unavailable counters explicitly. |
+| Does it matter to applications? | One-shot latency, prepare cost and repeated execution with changed values. Separate client CPU from elapsed time for database calls. Count how often rendering actually runs. |
+| What moved into compilation? | Clean and incremental compile time, peak compiler memory, object and executable sizes, including code and read-only data for typed shapes. |
+
+Use uninstrumented timing runs, separate allocation and cache runs, fixed
+iteration counts for profiling and enough repetitions to report median
+and spread. Alternate baseline and candidate runs. Consume the output so
+the compiler cannot discard the work. Isolate the measured loop from
+fixture setup and database I/O when collecting renderer counters.
+
+M28e and M28j share one [comparison](benchmarks/m28.md) after complex
+query coverage. Review per-case changes alongside the removed reconstruction
+passes, remaining special cases and duplicated code. A static shape should need
+no runtime allocation for its tree. Report regressions in simple queries
+and prepared reuse separately, even if larger queries improve.
+
 ## M27 SQL expression trees
 
 Run `./dev sqlite benchmark-ast` and `./dev postgres benchmark-ast`.

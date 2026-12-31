@@ -606,31 +606,61 @@ and [measurements](docs/BENCHMARKS.md#m27-sql-expression-trees).
 | M27o | Resource limits, malformed inputs and randomized parser testing. | Complete |
 | M27p | Benchmarks, documentation and packaging verification. | Complete |
 
-## M28 — Database defaults, partial inserts and generated columns
+## M28 — AST-based query renderers
+
+SQLite and PostgreSQL use the [generated statement trees](docs/AST.md#generated-statements)
+directly. The typed builders link fixed scalar and predicate trees at
+compile time. Dynamic builders own contiguous node ranges with optional
+caller-provided memory resources. Both expose the same views through
+ADL to C++20 drivers. Reflected table symbols, operand binders and result
+decoders keep their own lifetimes. SQL generation never reconstructs
+a tree from postfix instructions.
+
+M27 keeps the separate spelling and source locations needed for schema
+inspection. See [D115](docs/DECISIONS.md#d115--generated-statement-trees)
+for representation choices and [driver changes](docs/BACKENDS.md#statement-trees-and-binary-compatibility)
+for rebuild and source compatibility requirements. The M28e measurement
+was moved to M28j so the comparison exercises complex statements as well
+as individual expressions.
+
+| Step | Scope | Status |
+|---|---|---|
+| M28a | Inventory renderer inputs and capture the [SQLite and PostgreSQL baseline](docs/benchmarks/m28a.md) for CPU, allocations, working sets, simulated caches and build costs. | Complete |
+| M28b | Define compact semantic nodes, statement roots, symbol and parameter references, ownership and bounded traversal. Measure layouts before committing to one. | Complete |
+| M28c | Build typed and dynamic scalar trees directly. Verify static storage and runtime operand ownership. | Complete |
+| M28d | Render the same scalar projection on both drivers through ADL. Preserve checked arithmetic, quoting, binding order and diagnostics. | Complete |
+| M28e | Compare correctness, CPU, allocations, footprint, cache behavior, build costs and code complexity. Measure alongside M28j after complex query coverage. | Complete |
+| M28f | Move SELECT, joins, predicates, projections, ordering and keyset pagination to statement trees. | Complete |
+| M28g | Cover grouping, aggregates, windows, relationships, correlated subqueries, set operations and CTEs. | Complete |
+| M28h | Cover CRUD, bulk shapes, mutations, upserts, RETURNING and generated SQL for views and schema objects. | Complete |
+| M28i | Verify prepared reuse, streaming, async, PMR and non-SQL ADL consumers. Remove legacy renderer inputs and temporary conversion paths. | Complete |
+| M28j | Run the full comparison on both backends, publish results and document the final renderer contract. | Complete |
+
+## M29 — Database defaults, partial inserts and generated columns
 
 Planned. Distinguish omitted fields from explicit NULL and supplied values. Reflect write restrictions, inspect existing definitions and validate the supported subset.
 
-## M29 — CHECK constraints, partial indexes and expression indexes
+## M30 — CHECK constraints, partial indexes and expression indexes
 
 Planned. Explore a DDL-safe subset of expressions for constraints, index keys and predicates. Reject parameters and unsupported semantics. Cover creation and explicit inspection.
 
-## M30 — Date, time and duration expressions
+## M31 — Date, time and duration expressions
 
 Planned. Define portable chrono operations and precision, range and UTC rules for both engines.
 
-## M31 — Exact decimals and monetary values
+## M32 — Exact decimals and monetary values
 
 Planned. Investigate explicit scale, rounding, overflow and exact comparison and aggregation across storage formats.
 
-## M32 — JSON storage, extraction and manipulation
+## M33 — JSON storage, extraction and manipulation
 
 Planned. Explore checked JSON paths and updates. Distinguish missing paths, JSON null and SQL NULL.
 
-## M33 — Full-text search
+## M34 — Full-text search
 
 Planned. Explore search, ranking and indexing while keeping backend-specific tokenizer and query options explicit.
 
-## M34 — Advanced window frames and ordered set operations
+## M35 — Advanced window frames and ordered set operations
 
 Planned. Extend window framing and investigate ordering and paging the final result of a set operation.
 
@@ -1088,13 +1118,14 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M25 — Composable SQL expressions | M25a–M25v complete ([grouping](docs/GROUPING.md#computed-keys-and-having), [aggregates](docs/AGGREGATES.md#computed-inputs-and-filters), [windows](docs/ANALYTICS.md#computed-window-inputs), [writes and correlations](docs/RELATIONAL_QUERIES.md#computed-writes), [execution](docs/RELATIONAL_QUERIES.md#running-computed-queries) and [benchmarks](docs/BENCHMARKS.md#m25-composable-expressions)). |
 | M26 — Conditional and expression-based upserts | M26a–M26e complete ([guide](docs/RELATIONAL_QUERIES.md#conditional-upserts), [decision](docs/DECISIONS.md#d110--conditional-upserts), [benchmarks](docs/BENCHMARKS.md#m26-conditional-upserts)). |
 | M27 — SQL expression trees and parsing | M27a–M27p complete ([guide](docs/AST.md), [benchmarks](docs/BENCHMARKS.md#m27-sql-expression-trees)). |
-| M28 — Database defaults, partial inserts and generated columns | Planned |
-| M29 — CHECK constraints, partial indexes and expression indexes | Planned |
-| M30 — Date, time and duration expressions | Planned |
-| M31 — Exact decimals and monetary values | Planned |
-| M32 — JSON storage, extraction and manipulation | Planned |
-| M33 — Full-text search | Planned |
-| M34 — Advanced window frames and ordered set operations | Planned |
+| M28 — AST-based query renderers | [M28a–M28j](#m28--ast-based-query-renderers) complete. [Paired renderer measurements](docs/benchmarks/m28.md). |
+| M29 — Database defaults, partial inserts and generated columns | Planned |
+| M30 — CHECK constraints, partial indexes and expression indexes | Planned |
+| M31 — Date, time and duration expressions | Planned |
+| M32 — Exact decimals and monetary values | Planned |
+| M33 — JSON storage, extraction and manipulation | Planned |
+| M34 — Full-text search | Planned |
+| M35 — Advanced window frames and ordered set operations | Planned |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |

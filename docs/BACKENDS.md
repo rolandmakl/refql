@@ -10,7 +10,7 @@ flowchart TD
     subgraph common["refql · common headers"]
         api["insert · find · update · list · erase · select"]
         meta["entity_descriptor&lt;T&gt; · key_type_t&lt;T&gt;"]
-        req["table_metadata + operation callbacks"]
+        req["Statement trees, table symbols and operation callbacks"]
         adl{"ADL at compile time"}
         api --> meta --> req --> adl
     end
@@ -32,6 +32,35 @@ flowchart TD
     adl -. test only .-> memory["memory::execute_insert · execute_list"]
     memory --> data["vector of strings"]
 ```
+
+## Statement trees and binary compatibility
+
+Rebuild drivers and their clients together for M28. The
+[C++20 statement header](../include/refql/sql/ast/statement.hpp) supplies
+the canonical types. The [compatibility header](../include/refql/query/description.hpp)
+keeps the existing request type names as aliases. There is one representation
+on both sides of ADL. Record operations can still accept table symbols and
+a writer or reader. The SQL drivers group these symbols, operation kind,
+row count and key policy in an `ast::record_statement` for rendering.
+
+For a low-level producer, append actions to `refql::predicate_tree` or
+`refql::value_program` to establish the edges. A manually populated array
+of operations with children now needs valid relative links. Call
+`relink()` after directly editing a node's arity. Use `column_ref::computed`
+when testing for an expression reference. The two column coordinates are
+now 32-bit and constructing a reference from `std::dynamic_extent` still
+selects the reserved source. See [generated statements](AST.md#generated-statements)
+for traversal, lifetimes and storage.
+
+Custom drivers that inspect arithmetic need a source change. M28 removes
+`calculation`, `arithmetic_op` and the separate simple arithmetic renderer.
+A computed projection has `term.computed()` and its checked result domain
+in `term.domain`. Read `query.expressions[term.value_index]`. For a related
+count use `query.projected_counts[term.value_index]`. A window reads
+`query.windows[term.window_index]` and can also have a computed input.
+These child indexes are zero-based, local to the corresponding span.
+Validate their bounds and order before following them. Ordinary field
+references still use `term.column`.
 
 ## From a call to a compiled function
 
@@ -358,11 +387,11 @@ unsupported grouping before executing a request.
   A nonempty span requires an explicit projection. Bare fields in that
   projection, HAVING or ordering must belong to the key set.
 - `predicate` filters input rows. `having` filters groups. Evaluate the
-  two postfix sequences independently. Each comparison leaf and sort
+  two linked predicate trees independently. Each comparison leaf and sort
   term exposes `expression()` with the same aggregate and input domain
   as a projection term. Aggregates in predicates or ordering require
   grouping and are forbidden in WHERE.
-- A key with source `std::dynamic_extent` indexes `key_expressions`.
+- A key with source `column_ref::computed` indexes `key_expressions`.
   Render every `group_key` reference with the same numbered parameters.
   Window partition and sort expressions use the same source marker in
   the local window's separate expression list.
@@ -375,16 +404,18 @@ The [C++20 range backend](../tests/query/range.cpp) checks the description
 and bound values before reporting unsupported grouping or calculations.
 The [ADL test](../tests/query/dispatch.cpp) passes the same nested arithmetic
 through a typed query on a connection and a runtime-selected query on a
-prepared handle. Both send the same postfix instructions and bind the
+prepared handle. Both send the same linked scalar nodes and bind the
 projection parameters before the range and limit.
 
 The [SQLite implementation](../src/sqlite/query.cpp) validates key references
 and reuses the aggregate renderer for all three expression positions.
 
-For writes, `mutation_description::assignment_expressions` supplies the
-programs for extended SET calculations in assignment order. Both insert
-and mutation descriptions carry `returning_expressions` for calculated
-outputs. Bind the input or SET values first, then any WHERE operands and
+For writes, `mutation_description::inputs` replaces `calculations`.
+Each `assignment_input` selects a bound parameter, a column of a conflict
+row image, or a scalar tree at `assignment_expressions[expression_index]`.
+An empty input span means every assignment takes a parameter. Both insert
+and mutation statements borrow `returning_expressions` as scalar views.
+Use the RETURNING projection's `value_index` to access them. Bind the input or SET values first, then any WHERE operands and
 finally RETURNING. Async command preparation uses the same ADL operation
 on a worker connection.
 

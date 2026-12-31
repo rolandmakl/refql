@@ -128,9 +128,8 @@ struct window_spec<std::tuple<Keys...>, std::tuple<Orders...>> : window_specific
     }
 
     template<class Scope>
-    window_description describe(window_storage& storage) const
+    void build_window(window_storage& storage) const
     {
-        static constexpr auto keys = terms<Scope>();
         auto add = [&]<class K>(const K& key) {
             if constexpr (computed<K>) storage.expressions.push_back(bind_scalar<Scope>(key).shape);
         };
@@ -143,12 +142,20 @@ struct window_spec<std::tuple<Keys...>, std::tuple<Orders...>> : window_specific
             } else return O::template term<Scope>();
         };
         // Computed directions are runtime values. Keep the terms alive
-        // alongside the window's other dispatch-local descriptions.
+        // alongside the window’s other query-owned nodes.
         if constexpr ((expression_order<Orders, Scope> || ...)) {
             auto& sorts = storage.ordering;
             sorts.reserve(sizeof...(Orders));
             std::apply([&](const auto&... o) { (sorts.push_back(make(o)), ...); }, ordering);
-            return {keys, sorts, rows.first.edge, rows.last.edge, storage.expressions};
+        }
+    }
+
+    template<class Scope>
+    window_description describe(const window_storage& storage) const
+    {
+        static constexpr auto keys = terms<Scope>();
+        if constexpr ((expression_order<Orders, Scope> || ...)) {
+            return {keys, storage.ordering, rows.first.edge, rows.last.edge, storage.expressions};
         } else {
             static constexpr std::array<sort_term, sizeof...(Orders)> sorts{Orders::template term<Scope>()...};
             return {keys, sorts, rows.first.edge, rows.last.edge, storage.expressions};
@@ -225,18 +232,24 @@ public:
     }
 
     template<class S>
-    window_description describe(window_storage& storage) const
+    void build_window(window_storage& storage) const
+    {
+        if (partitions_.shapes.empty() || sorts_.shapes.empty()) return;
+        storage.expressions = partitions_.shapes;
+        storage.expressions.append_range(sorts_.shapes);
+        storage.ordering = order_;
+        for (auto& order : storage.ordering)
+            if (order.column.source_index == column_ref::computed)
+                order.column.field_index += partitions_.shapes.size();
+    }
+
+    template<class S>
+    window_description describe(const window_storage& storage) const
     {
         if (partitions_.shapes.empty())
             return {keys_, order_, rows.first.edge, rows.last.edge, sorts_.shapes};
         if (sorts_.shapes.empty())
             return {keys_, order_, rows.first.edge, rows.last.edge, partitions_.shapes};
-        storage.expressions = partitions_.shapes;
-        storage.expressions.append_range(sorts_.shapes);
-        storage.ordering = order_;
-        for (auto& order : storage.ordering)
-            if (order.column.source_index == std::dynamic_extent)
-                order.column.field_index += partitions_.shapes.size();
         return {keys_, storage.ordering, rows.first.edge, rows.last.edge, storage.expressions};
     }
 };
@@ -251,7 +264,6 @@ struct window_expression : window_tag
     Window spec;
     [[no_unique_address]] Payload payload{};
     static constexpr bool runtime_shape = !std::same_as<Payload, no_operand>;
-    static constexpr bool compact = !runtime_shape;
 
     template<class S>
     void emit(value_storage& storage) const { payload.template emit<S>(storage); }
@@ -281,7 +293,7 @@ struct window_expression : window_tag
         if constexpr (Kind == window_kind::aggregate)
             t = Input::template term<Scope>();
         else if constexpr (computed<Payload>)
-            t.arithmetic = {.operation = arithmetic_op::expression, .domain = scalar_domain<typename Payload::value_type>()};
+            t.domain = scalar_domain<typename Payload::value_type>();
         else if constexpr (!std::is_void_v<Input>)
             t.column = projected_column<Scope, typename Input::field>();
         t.window = Kind;

@@ -15,9 +15,9 @@ namespace {
 
 // A required column can use the index's native ordering. A left join
 // can introduce NULLs even for a required field on the newly added source.
-bool non_null_column(const select_description& query, const sort_term& sort)
+bool non_null_column(const sql::ast::select_statement& query, const sort_term& sort)
 {
-    if (sort.related_count || sort.column.source_index == std::dynamic_extent || sort.aggregate != aggregate_kind::none)
+    if (sort.related_count || sort.column.source_index == column_ref::computed || sort.aggregate != aggregate_kind::none)
         return false;
     const auto [source, field] = sort.column;
     if (query.sources[source].table.columns[field].nullable)
@@ -36,9 +36,9 @@ bool non_null_column(const select_description& query, const sort_term& sort)
     return false;
 }
 
-// Recognize only the complete postfix tree for a > x OR (a = y AND k > z)
+// Recognize only the complete predicate tree for a > x OR (a = y AND k > z)
 // or its descending counterpart. The two bounds on a are independent.
-void append_ordered_guard(sql::builder& out, const select_description& query)
+void append_ordered_guard(sql::builder& out, const sql::ast::select_statement& query)
 {
     using enum expression_op;
     const auto nodes = query.predicate;
@@ -56,11 +56,17 @@ void append_ordered_guard(sql::builder& out, const select_description& query)
 
     const bool ascending = order[0].direction == sort_direction::ascending;
     const auto later = ascending ? greater : less;
-    if (nodes[0].compares_fields() || nodes[1].compares_fields() || nodes[2].compares_fields()
-        || nodes[0].operation != later || nodes[0].column != first
-        || nodes[1].operation != equal || nodes[1].column != first
-        || nodes[2].operation != later || nodes[2].column != key
-        || nodes[3].operation != logical_and || nodes[4].operation != logical_or)
+    if (nodes.back().operation != logical_or) return;
+    auto left = sql::ast::child(nodes, 0);
+    auto right = sql::ast::child(nodes, 1);
+    if (right.back().operation != logical_and) return;
+    auto matches = [](auto tree, expression_op op, column_ref column) {
+        return tree.size() == 1 && !tree.front().compares_fields()
+            && tree.front().operation == op && tree.front().column == column;
+    };
+    if (!matches(left, later, first)
+        || !matches(sql::ast::child(right, 0), equal, first)
+        || !matches(sql::ast::child(right, 1), later, key))
         return;
 
     // Both branches imply (a, k) > (min(x, y), z). Give the planner an
@@ -73,7 +79,7 @@ void append_ordered_guard(sql::builder& out, const select_description& query)
     out.append(ascending ? ") > (LEAST($1, $2), $3)" : ") < (GREATEST($1, $2), $3)");
 }
 
-void append_order(sql::builder& out, sort_term sort, const select_description& query)
+void append_order(sql::builder& out, sort_term sort, const sql::ast::select_statement& query)
 {
     bool ascending = sort.direction == sort_direction::ascending;
     out.append(ascending ? " ASC" : " DESC");
@@ -99,9 +105,9 @@ result<prepared_statement> prepare_relationship(connection& db, table_definition
     return db.prepare(*text);
 }
 
-result<prepared_statement> prepare_insert_handle(connection& db, insert_description description)
+result<prepared_statement> prepare_insert_handle(connection& db, sql::ast::insert_statement description)
 {
-    auto text = sql::insert_sql(description, db.schema_prefix(), '$', 65535, [&](select_description source) {
+    auto text = sql::insert_sql(description, db.schema_prefix(), '$', 65535, [&](sql::ast::select_statement source) {
         parameter_list params;
         return detail::select_statement(source, params, db.schema_prefix());
     });
@@ -111,13 +117,13 @@ result<prepared_statement> prepare_insert_handle(connection& db, insert_descript
 }
 
 result<void> execute_create_view(connection& db, std::string_view name,
-                                 std::span<const std::string_view> columns, select_description query)
+                                 std::span<const std::string_view> columns, sql::ast::select_statement query)
 {
-    return sql::create_view(db, db.schema_prefix(), name, columns, query, detail::append_aggregate,
+    return sql::create_view(db, db.schema_prefix(), {name, columns, query}, detail::append_aggregate,
                             [&](sql::builder& out, sort_term sort) { append_order(out, sort, query); });
 }
 
-result<std::string> detail::select_statement(select_description query, parameter_list& params, std::string_view schema)
+result<std::string> detail::select_statement(sql::ast::select_statement query, parameter_list& params, std::string_view schema)
 {
     if (query.combination)
         return sql::combination_sql(query, schema, '$', 65535, detail::append_aggregate, append_order);
@@ -156,7 +162,7 @@ result<void> execute_select(connection& db, select_request<parameter_list, row_v
     return detail::read_all(*rows, request.read, request.reserve);
 }
 
-result<prepared_statement> prepare_select_handle(connection& db, select_description query)
+result<prepared_statement> prepare_select_handle(connection& db, sql::ast::select_statement query)
 {
     parameter_list params;
     auto sql = detail::select_statement(query, params, db.schema_prefix());

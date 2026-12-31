@@ -16,6 +16,12 @@ function(ast_test standard)
     add_test(NAME sql.ast_${standard} COMMAND ${target})
 endfunction()
 
+add_executable(sql_ast_statement statement.cpp)
+refql_use_cxx20(sql_ast_statement)
+target_include_directories(sql_ast_statement PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(sql_ast_statement PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME sql.ast_statement COMMAND sql_ast_statement)
+
 ast_test(20)
 if(REFQL_BUILD_MAPPING)
     ast_test(26)

@@ -8,7 +8,7 @@
 
 namespace refql::sql {
 
-inline result<std::string> mutation_sql(mutation_description query, std::string_view schema,
+inline result<std::string> mutation_sql(ast::mutation_statement query, std::string_view schema,
                                         char prefix, std::size_t maximum, int invalid, int too_big)
 {
     const bool update = query.kind == crud_operation::update;

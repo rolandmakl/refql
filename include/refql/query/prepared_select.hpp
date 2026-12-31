@@ -75,9 +75,7 @@ struct runtime_selection
     explicit runtime_selection(select_description d)
         : fields(std::from_range, d.projection), counts(std::from_range, d.projected_counts)
     {
-        expressions.reserve(d.expressions.size());
-        for (auto program : d.expressions)
-            expressions.push_back({{std::from_range, program.nodes}, {std::from_range, program.conditions}});
+        expressions = snapshot_values(d.expressions);
         windows.reserve(d.windows.size());
         for (auto spec : d.windows)
             windows.emplace_back(spec);

@@ -9,50 +9,10 @@
 namespace refql::postgres {
 namespace {
 
-std::string insert_sql(connection& db, table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
-{
-    return sql::insert(table, db.schema_prefix(), count,
-        [](sql::builder& out, std::size_t slot) { out.parameter('$', slot); },
-        [&](sql::builder& out) {
-            if (output == bulk_output::keys)
-                sql::returning_key(out, table, false);
-        });
-}
-
-std::string crud_sql(connection& db, table_metadata table, crud_operation kind)
-{
-    switch (kind) {
-    case crud_operation::insert: return insert_sql(db, table);
-    case crud_operation::find: return sql::select_record(table, db.schema_prefix(), false, "$1");
-    case crud_operation::list: return sql::select_record(table, db.schema_prefix(), false, {});
-    case crud_operation::update:
-    case crud_operation::erase: break;
-    default: return {};
-    }
-    sql::builder out(80 + 24 * table.columns.size());
-    std::size_t slot = 0;
-    if (kind == crud_operation::update) {
-        out.append("UPDATE ").append(db.schema_prefix()).identifier(table.name);
-        for (const auto& column : table.columns) {
-            if (column.primary_key)
-                continue;
-            out.append(slot ? ", " : " SET ").identifier(column.name).append(" = ");
-            out.parameter('$', ++slot);
-        }
-    } else {
-        out.append("DELETE FROM ").append(db.schema_prefix()).identifier(table.name);
-    }
-    for (auto i : table.key()) {
-        out.append(i == table.key_index ? " WHERE " : " AND ").identifier(table.columns[i].name).append(" = ");
-        out.parameter('$', ++slot);
-    }
-    return std::move(out).finish();
-}
-
 result<result_buffer> submit(connection& db, table_metadata table, crud_operation kind,
                              const parameter_list& params)
 {
-    return db.execute(crud_sql(db, table, kind), params);
+    return db.execute(sql::record_sql({table, kind}, db.schema_prefix(), '$'), params);
 }
 
 result<result_buffer> submit(prepared_statement& stmt, table_metadata, crud_operation,
@@ -136,7 +96,7 @@ result<void> run_bulk(bulk_insert_request<parameter_list, row_view> request, aut
 
 } // namespace
 
-result<prepared_statement> prepare_mutation_handle(connection& db, mutation_description query)
+result<prepared_statement> prepare_mutation_handle(connection& db, sql::ast::mutation_statement query)
 {
     auto text = sql::mutation_sql(query, db.schema_prefix(), '$', 65535, -1, -1);
     if (!text)
@@ -178,9 +138,10 @@ change_limits bulk_change_limits(connection&, table_metadata table, crud_operati
 
 namespace {
 
-std::string lateral_find(connection& db, table_metadata table, std::size_t count, auto type)
+std::string lateral_find(connection& db, const sql::ast::record_statement& statement, auto type)
 {
-    auto out = sql::begin_bulk_find(table, count, '$', type, 80 + table.columns.size() * 24);
+    const auto& table = statement.table;
+    auto out = sql::begin_bulk_find(statement, '$', type, 80 + table.columns.size() * 24);
     out.append("LATERAL (SELECT ");
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
         if (i)
@@ -195,23 +156,27 @@ std::string lateral_find(connection& db, table_metadata table, std::size_t count
     return std::move(out).finish();
 }
 
-result<std::string> change_statement(connection& db, table_definition table, crud_operation kind,
-                                     std::size_t count, detail::group_method method = detail::group_method::ordinary)
+result<std::string> change_statement(connection& db, const sql::ast::record_statement& statement,
+                                     std::span<const data_type> types,
+                                     detail::group_method method = detail::group_method::ordinary)
 {
-    if (table.key_index >= table.columns.size() || table.types.size() != table.columns.size())
+    const auto& table = statement.table;
+    const auto kind = statement.kind;
+    const auto count = statement.count;
+    if (table.key_index >= table.columns.size() || types.size() != table.columns.size())
         return detail::failure("prepare", "invalid bulk table definition");
     if (!count || count > bulk_change_limits(db, table, kind).maximum)
         return detail::failure("prepare", "invalid bulk count");
     if (kind == crud_operation::find) {
-        auto type = [&](std::size_t i) { return detail::type_name(table.types[i]); };
+        auto type = [&](std::size_t i) { return detail::type_name(types[i]); };
         if (method == detail::group_method::lateral)
-            return lateral_find(db, table, count, type);
-        return sql::bulk_find(table, db.schema_prefix(), count, '$', type);
+            return lateral_find(db, statement, type);
+        return sql::bulk_find(statement, db.schema_prefix(), '$', type);
     }
     if (kind != crud_operation::update && kind != crud_operation::erase)
         return detail::failure("prepare", "invalid bulk change");
     if (count == 1)
-        return crud_sql(db, table, kind);
+        return sql::record_sql(statement, db.schema_prefix(), '$');
     auto keys = table.key();
     auto key_names = [&](sql::builder& out) {
         for (std::size_t i = 0; i < keys.size(); ++i) {
@@ -260,7 +225,7 @@ result<std::string> change_statement(connection& db, table_definition table, cru
     out.append(" FROM (VALUES ");
     std::size_t slot = 0;
     auto parameter = [&](std::size_t i) {
-        out.parameter('$', ++slot).append("::").append(detail::type_name(table.types[i]));
+        out.parameter('$', ++slot).append("::").append(detail::type_name(types[i]));
     };
     for (std::size_t row = 0; row < count; ++row) {
         out.append(row ? ", (" : "(");
@@ -297,7 +262,7 @@ result<std::string> change_statement(connection& db, table_definition table, cru
 result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
                                    operation_callback<parameter_list> write)
 {
-    auto statement = change_statement(group.db, group.table, kind, group.count, group.method);
+    auto statement = change_statement(group.db, {group.table, kind, group.count}, group.table.types, group.method);
     if (!statement)
         return refql::unexpected(std::move(statement.error()));
     const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : group.table.key().size());
@@ -315,18 +280,18 @@ result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
 result<prepared_statement> prepare_bulk_change(connection& db, table_definition table, crud_operation kind,
                                                 std::size_t count)
 {
-    return change_statement(db, table, kind, count).and_then([&](const auto& text) { return db.prepare(text); });
+    return change_statement(db, {table, kind, count}, table.types).and_then([&](const auto& text) { return db.prepare(text); });
 }
 
 result<prepared_statement> detail::prepare_lateral_find(connection& db, table_definition table, std::size_t count)
 {
-    return change_statement(db, table, crud_operation::find, count, group_method::lateral)
+    return change_statement(db, {table, crud_operation::find, count}, table.types, group_method::lateral)
         .and_then([&](const auto& text) { return db.prepare(text); });
 }
 
 result<prepared_statement> detail::prepare_prefiltered_update(connection& db, table_definition table, std::size_t count)
 {
-    return change_statement(db, table, crud_operation::update, count, group_method::prefilter)
+    return change_statement(db, {table, crud_operation::update, count}, table.types, group_method::prefilter)
         .and_then([&](const auto& text) { return db.prepare(text); });
 }
 
@@ -378,7 +343,7 @@ result<prepared_statement> prepare_bulk_insert(connection& db, table_metadata ta
 {
     if (!count || count > bulk_insert_limit(db, table, output))
         return detail::failure("insert_many", "invalid row count or parameter limit");
-    return db.prepare(insert_sql(db, table, count, output));
+    return db.prepare(sql::record_sql({table, crud_operation::insert, count, output}, db.schema_prefix(), '$'));
 }
 
 result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count_request<parameter_list> request)
@@ -386,7 +351,7 @@ result<std::int64_t> execute_bulk_insert_without_keys(connection& db, bulk_count
     if (!request.count || request.count > bulk_insert_limit(db, request.table, bulk_output::count))
         return detail::failure("insert_many", "invalid row count or parameter limit");
     return submit_bulk(request, [&](const parameter_list& params) {
-        return db.execute(insert_sql(db, request.table, request.count, bulk_output::count), params);
+        return db.execute(sql::record_sql({request.table, crud_operation::insert, request.count, bulk_output::count}, db.schema_prefix(), '$'), params);
     }).and_then(&result_buffer::affected_rows);
 }
 
@@ -402,7 +367,7 @@ result<void> execute_bulk_insert(connection& db, bulk_insert_request<parameter_l
     if (!request.count || request.count > bulk_insert_limit(db, request.table))
         return detail::failure("insert_many", "invalid row count or parameter limit");
     return run_bulk(request, [&](const parameter_list& params) {
-        return db.execute(insert_sql(db, request.table, request.count), params);
+        return db.execute(sql::record_sql({request.table, crud_operation::insert, request.count}, db.schema_prefix(), '$'), params);
     });
 }
 
@@ -413,7 +378,7 @@ result<void> execute_bulk_insert(prepared_statement& stmt, bulk_insert_request<p
 
 result<prepared_statement> prepare_crud(connection& db, table_metadata table, crud_operation kind)
 {
-    return db.prepare(crud_sql(db, table, kind));
+    return db.prepare(sql::record_sql({table, kind}, db.schema_prefix(), '$'));
 }
 
 result<void> execute_insert(connection& db, insert_request<parameter_list, row_view> request)

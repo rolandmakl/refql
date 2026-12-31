@@ -287,11 +287,14 @@ auto describe_insert(auto& db, const Q& q, table_metadata table, auto run)
     return insert_input(q).describe(db, table, [&](insert_description d) {
         if constexpr (!insert_command<Q>) {
             d.returning = q.fields();
-            d.returning_expressions = q.expressions;
+            auto programs = q.expressions();
+            d.returning_expressions = programs;
             if (d.returning.empty())
                 return decltype(run(d))(refql::unexpected(error{-1, -1, "empty RETURNING projection", "insert"}));
+            return run(d);
+        } else {
+            return run(d);
         }
-        return run(d);
     });
 }
 
@@ -335,7 +338,7 @@ class prepared_insert_query
     std::optional<compound_shape> source_;
     std::optional<mutation_shape> action_;
     std::vector<projection_term> returning_;
-    std::vector<relationship_condition> expressions_;
+    std::vector<value_storage> expressions_;
 
     auto invoke(const auto& query, auto run)
     {
@@ -344,7 +347,7 @@ class prepared_insert_query
             auto write = query_writer(query, "insert");
             if (ignore_ != d.ignore || conflict_ != d.conflict || !std::ranges::equal(group_, d.conflict_columns)
                 || !std::ranges::equal(columns_, d.columns) || !std::ranges::equal(returning_, d.returning)
-                || !std::ranges::equal(expressions_, d.returning_expressions)
+                || !std::ranges::equal(expressions_, d.returning_expressions, &value_storage::matches)
                 || action_.has_value() != bool(d.on_conflict) || (d.on_conflict && !action_->matches(*d.on_conflict))
                 || source_.has_value() != bool(d.source) || (d.source && !source_->matches(*d.source)))
                 return decltype(run(write))(refql::unexpected(error{-1, -1, "query shape differs from prepared INSERT", "insert"}));
@@ -356,7 +359,7 @@ public:
     prepared_insert_query(Handle handle, insert_description d)
         : handle_(std::move(handle)), table_(d.table), columns_(std::from_range, d.columns),
           group_(std::from_range, d.conflict_columns), conflict_(d.conflict), ignore_(d.ignore),
-          returning_(std::from_range, d.returning), expressions_(std::from_range, d.returning_expressions)
+          returning_(std::from_range, d.returning), expressions_(snapshot_values(d.returning_expressions))
     {
         if (d.source) source_.emplace(*d.source);
         if (d.on_conflict) action_.emplace(*d.on_conflict);

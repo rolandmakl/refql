@@ -49,12 +49,12 @@ auto assignment_value(V&& value)
 }
 
 template<class T, class V, class Scope = single_scope<T, void>>
-consteval calculation assignment_shape()
+consteval assignment_input assignment_shape()
 {
     if constexpr (computed<V>)
-        return V::template describe<Scope>();
+        return {.operation = assignment_kind::expression, .domain = scalar_domain<typename V::value_type>()};
     else if constexpr (typed_field<V>)
-        return {.operation = arithmetic_op::column, .left = projected_column<Scope, V>()};
+        return {.operation = assignment_kind::column, .column = projected_column<Scope, V>()};
     return {};
 }
 
@@ -96,7 +96,7 @@ class dynamic_mutation : public mutation_base<T>
     filter_type filter_;
     std::vector<std::size_t> columns_;
     std::vector<value_type> values_;
-    std::vector<calculation> calculations_;
+    std::vector<assignment_input> inputs_;
     relationship_bindings expressions_;
     bool all_ = false;
     std::optional<error> error_;
@@ -125,15 +125,13 @@ class dynamic_mutation : public mutation_base<T>
             return;
         }
         columns_.push_back(I);
-        calculations_.push_back(assignment_shape<T, V, Scope>());
+        inputs_.push_back(assignment_shape<T, V, Scope>());
         if constexpr (computed<V>) {
-            if constexpr (!V::compact) {
-                auto bound = bind_scalar<Scope>(value);
-                if (bound.shape.issue != relationship_issue::none)
-                    error_ = mutation_error<Kind>("unsupported dynamic assignment operand");
-                expressions_.append(std::move(bound));
-            } else if constexpr (V::parameter)
-                values_.emplace_back(std::in_place_index<I>, std::move(value.right));
+            inputs_.back().expression_index = sql::ast::index_of(expressions_.shapes.size());
+            auto bound = bind_scalar<Scope>(value);
+            if (bound.shape.issue != relationship_issue::none)
+                error_ = mutation_error<Kind>("unsupported dynamic assignment operand");
+            expressions_.append(std::move(bound));
         } else if constexpr (!typed_field<V>) {
             values_.emplace_back(std::in_place_index<I>, std::move(value));
         }
@@ -152,7 +150,7 @@ public:
     {
         columns_.reserve(sizeof...(I));
         values_.reserve(sizeof...(I));
-        calculations_.reserve(sizeof...(I));
+        inputs_.reserve(sizeof...(I));
         std::apply([&](auto&&... value) { (append<I>(std::move(value)), ...); }, std::move(values));
     }
 
@@ -213,12 +211,12 @@ public:
     {
         if (error_)
             return refql::unexpected(*error_);
-        if (columns_.size() != calculations_.size() || (!conflict && Kind == crud_operation::update && columns_.empty()))
+        if (columns_.size() != inputs_.size() || (!conflict && Kind == crud_operation::update && columns_.empty()))
             return refql::unexpected(mutation_error<Kind>("missing or incomplete assignments"));
         auto predicate = filter_.description().predicate;
         if (!conflict && predicate.empty() != all_)
             return refql::unexpected(mutation_error<Kind>("specify either a predicate or all_rows"));
-        return mutation_description{table, Kind, columns_, predicate, conflict ? predicate.empty() : all_, calculations_, {},
+        return mutation_description{table, Kind, columns_, predicate, conflict ? predicate.empty() : all_, inputs_, {},
                                     filter_.description().relationships, expressions_.shapes};
     }
 
@@ -228,13 +226,12 @@ public:
             for (const auto& value : values_) std::visit(bind, value);
         } else {
             auto field = values_.begin();
-            auto shape = expressions_.shapes.begin();
             auto operand = expressions_.values.begin();
-            for (auto calc : calculations_) {
-                if (calc.operation == arithmetic_op::expression) {
-                    auto n = shape++->parameters();
+            for (auto calc : inputs_) {
+                if (calc.operation == assignment_kind::expression) {
+                    auto n = expressions_.shapes[calc.expression_index].parameters();
                     while (n--) bind(*operand++);
-                } else if (calc.operation == arithmetic_op::none || calc.parameter)
+                } else if (calc.operation == assignment_kind::parameter)
                     std::visit(bind, *field++);
             }
         }
@@ -248,11 +245,17 @@ class mutation : public mutation_base<T>
     Filter filter_;
     std::tuple<typename Entries::type...> values_;
     static constexpr std::array<std::size_t, sizeof...(Entries)> columns_{Entries::index...};
-    static constexpr std::array<calculation, sizeof...(Entries)> calculations_{
-        assignment_shape<T, typename Entries::type>()...};
+    static constexpr auto inputs_ = [] {
+        std::array<assignment_input, sizeof...(Entries)> inputs{assignment_shape<T, typename Entries::type>()...};
+        std::size_t next = 0;
+        for (auto& input : inputs)
+            if (input.operation == assignment_kind::expression)
+                input.expression_index = sql::ast::index_of(next++);
+        return inputs;
+    }();
     static constexpr bool filtered = !Filter::description.predicate.empty();
-    static constexpr auto programs = std::ranges::count(calculations_, arithmetic_op::expression,
-                                                        &calculation::operation);
+    static constexpr auto programs = std::ranges::count(inputs_, assignment_kind::expression,
+                                                        &assignment_input::operation);
     [[no_unique_address]] std::array<relationship_condition, programs> expressions_;
 
 public:
@@ -265,7 +268,7 @@ public:
         if constexpr (programs) {
             std::size_t next = 0;
             auto add = [&]<class V>(const V& value) {
-                if constexpr (assignment_shape<T, V>().operation == arithmetic_op::expression)
+                if constexpr (assignment_shape<T, V>().operation == assignment_kind::expression)
                     expressions_[next++] = scalar_shape<single_scope<T, void>>(value);
             };
             std::apply([&](const auto&... items) { (add(items), ...); }, values_);
@@ -308,7 +311,7 @@ public:
 
     result<mutation_description> describe(table_metadata table) const
     {
-        return mutation_description{table, Kind, columns_, Filter::description.predicate, All, calculations_, {}, {}, expressions_};
+        return mutation_description{table, Kind, columns_, Filter::description.predicate, All, inputs_, {}, {}, expressions_};
     }
 
     void visit(auto& bind) const
@@ -337,18 +340,18 @@ struct mutation_shape
     std::vector<std::size_t> assignments;
     std::vector<expression_node> predicate;
     std::vector<relationship_condition> relationships;
-    std::vector<calculation> calculations;
+    std::vector<assignment_input> inputs;
     std::vector<relationship_condition> expressions;
 
     explicit mutation_shape(mutation_description d)
         : assignments(std::from_range, d.assignments), predicate(std::from_range, d.predicate),
-          relationships(std::from_range, d.relationships), calculations(std::from_range, d.calculations),
+          relationships(std::from_range, d.relationships), inputs(std::from_range, d.inputs),
           expressions(std::from_range, d.assignment_expressions) {}
 
     bool matches(mutation_description d) const
     {
         return std::ranges::equal(assignments, d.assignments) && std::ranges::equal(predicate, d.predicate)
-            && std::ranges::equal(relationships, d.relationships) && std::ranges::equal(calculations, d.calculations)
+            && std::ranges::equal(relationships, d.relationships) && std::ranges::equal(inputs, d.inputs)
             && std::ranges::equal(expressions, d.assignment_expressions);
     }
 };
@@ -360,13 +363,13 @@ class prepared_mutation
     table_metadata table_;
     mutation_shape shape_;
     std::vector<projection_term> returning_;
-    std::vector<relationship_condition> returning_programs_;
+    std::vector<value_storage> returning_programs_;
 
 public:
     prepared_mutation(Handle&& handle, mutation_description d)
         : handle_(std::move(handle)), table_(d.table), shape_(d),
           returning_(std::from_range, d.returning),
-          returning_programs_(std::from_range, d.returning_expressions) {}
+          returning_programs_(snapshot_values(d.returning_expressions)) {}
 
     prepared_mutation(const prepared_mutation&) = delete;
     prepared_mutation& operator=(const prepared_mutation&) = delete;
@@ -408,7 +411,8 @@ private:
     {
         auto write = query_writer(query, "returning");
         return check(query.command).and_then([&](auto) -> decltype(collect(write)) {
-            if (!std::ranges::equal(returning_, query.fields()) || returning_programs_ != query.expressions)
+            if (!std::ranges::equal(returning_, query.fields())
+                || !std::ranges::equal(returning_programs_, query.expressions(), &value_storage::matches))
                 return refql::unexpected(mutation_error<Query::kind>("different RETURNING projection"));
             return collect(write);
         });
@@ -421,7 +425,8 @@ auto prepare_mutation(DB& db, const returning_write<Query, Projection>& query)
     auto table = describe_table(db, std::type_identity<typename Query::entity_type>{});
     return query.command.describe(table).and_then([&](mutation_description description) {
         description.returning = query.fields();
-        description.returning_expressions = query.expressions;
+        auto programs = query.expressions();
+        description.returning_expressions = programs;
         auto prepare = [&]() -> decltype(prepare_mutation_handle(db, description)) {
             if (description.returning.empty())
                 return refql::unexpected(mutation_error<Query::kind>("empty RETURNING projection"));

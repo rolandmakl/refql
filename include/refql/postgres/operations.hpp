@@ -10,10 +10,7 @@ namespace refql::postgres {
 [[nodiscard]] result<void> execute_create_view(connection&, std::string_view name,
     std::span<const std::string_view> columns, select_description);
 
-struct table_definition : table_metadata
-{
-    std::span<const data_type> types;
-};
+using table_definition = sql::ast::create_table<data_type>;
 
 // A reusable COPY plan retains its session and SQL, never an open COPY exchange.
 class copy_insert

@@ -65,7 +65,7 @@ struct aggregate_comparison : predicate_tag
     }
 
     template<class Scope>
-    static constexpr void describe(std::vector<expression_node>& nodes, std::size_t& slot)
+    static constexpr void describe(predicate_tree& nodes, std::size_t& slot)
     {
         constexpr auto expr = Item::template term<Scope>();
         constexpr bool binds = !std::same_as<V, no_operand>;

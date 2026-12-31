@@ -33,7 +33,7 @@ struct relationship_parameter
     }
 };
 
-// Temporary for dynamic projection dispatch and owned by prepared snapshots.
+// Owned by runtime projections and prepared snapshots.
 struct value_storage
 {
     value_program nodes;
@@ -46,6 +46,16 @@ struct value_storage
         return std::ranges::equal(nodes, other.nodes) && std::ranges::equal(conditions, other.conditions);
     }
 };
+
+// Only a prepared handle needs to take ownership of borrowed trees.
+inline std::vector<value_storage> snapshot_values(std::span<const value_description> values)
+{
+    std::vector<value_storage> result;
+    result.reserve(values.size());
+    for (auto program : values)
+        result.push_back({value_program(program.nodes), {std::from_range, program.conditions}});
+    return result;
+}
 
 struct bound_relationship
 {

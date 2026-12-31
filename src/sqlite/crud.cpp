@@ -11,16 +11,6 @@ namespace refql::sqlite {
 
 namespace {
 
-std::string insert_sql(table_metadata table, std::size_t count = 1, bulk_output output = bulk_output::keys)
-{
-    return sql::insert(table, "main.", count,
-        [](sql::builder& out, std::size_t) { out.append("?"); },
-        [&](sql::builder& out) {
-            if (output == bulk_output::keys)
-                sql::returning_key(out, table, true);
-        });
-}
-
 // Consume the statement through SQLITE_DONE. A first RETURNING row alone
 // cannot establish that the statement completed successfully.
 result<void> read_one(statement& stmt, operation_callback<const row_view> read, bool required)
@@ -41,28 +31,6 @@ result<void> read_one(statement& stmt, operation_callback<const row_view> read, 
         return detail::failure(SQLITE_MISMATCH, required ? "insert" : "find",
                                "multiple rows for a single key");
     return decoded;
-}
-
-std::string change_sql(table_metadata table, bool update)
-{
-    sql::builder out(80 + table.columns.size() * 24);
-    out.append(update ? "UPDATE main." : "DELETE FROM main.").identifier(table.name);
-    if (update) {
-        bool first = true;
-        for (const auto& column : table.columns) {
-            if (column.primary_key)
-                continue;
-            out.append(first ? " SET " : ", ").identifier(column.name).append(" = ?");
-            first = false;
-        }
-    }
-    bool first = true;
-    for (auto i : table.key()) {
-        out.append(first ? " WHERE main." : " AND main.").identifier(table.name).append(".");
-        out.identifier(table.columns[i].name).append(" = ?");
-        first = false;
-    }
-    return std::move(out).finish();
 }
 
 result<std::int64_t> modify(statement& stmt, operation_callback<statement> write)
@@ -105,7 +73,7 @@ result<std::int64_t> run(statement& stmt, erase_request<statement> request)
 
 } // namespace
 
-result<statement> prepare_mutation_handle(connection& db, mutation_description query)
+result<statement> prepare_mutation_handle(connection& db, sql::ast::mutation_statement query)
 {
     if (!db.handle())
         return detail::failure(SQLITE_MISUSE, "prepare", "connection is closed");
@@ -149,7 +117,7 @@ result<statement> prepare_bulk_change(connection& db, table_metadata table, crud
 {
     if (kind == crud_operation::find && count && count <= bulk_change_limits(db, table, kind).maximum
         && table.key_index < table.columns.size()) {
-        return db.prepare(sql::bulk_find(table, "main.", count, '?'));
+        return db.prepare(sql::bulk_find({table, kind, count}, "main.", '?'));
     }
     if (count != 1 || (kind != crud_operation::update && kind != crud_operation::erase))
         return detail::failure(SQLITE_MISUSE, "prepare", "invalid bulk change");
@@ -186,7 +154,7 @@ result<statement> prepare_bulk_insert(connection& db, table_metadata table, std:
 {
     if (!count || count > bulk_insert_limit(db, table, output))
         return detail::failure(SQLITE_RANGE, "insert_many", "invalid row count or parameter limit");
-    return db.prepare(insert_sql(table, count, output));
+    return db.prepare(sql::record_sql({table, crud_operation::insert, count, output}, "main.", '?'));
 }
 
 result<std::int64_t> execute_bulk_insert_without_keys(statement& stmt, bulk_count_request<statement> request)
@@ -231,14 +199,9 @@ result<void> execute_bulk_insert(connection& db, bulk_insert_request<statement, 
 
 result<statement> prepare_crud(connection& db, table_metadata table, crud_operation kind)
 {
-    switch (kind) {
-    case crud_operation::insert: return db.prepare(insert_sql(table));
-    case crud_operation::find: return db.prepare(sql::select_record(table, "main.", true, "?"));
-    case crud_operation::list: return db.prepare(sql::select_record(table, "main.", true, {}));
-    case crud_operation::update: return db.prepare(change_sql(table, true));
-    case crud_operation::erase: return db.prepare(change_sql(table, false));
-    }
-    return detail::failure(SQLITE_MISUSE, "prepare", "unknown CRUD operation");
+    auto text = sql::record_sql({table, kind}, "main.", '?');
+    if (text.empty()) return detail::failure(SQLITE_MISUSE, "prepare", "unknown CRUD operation");
+    return db.prepare(text);
 }
 
 result<void> execute_insert(statement& stmt, insert_request<statement, row_view> request)

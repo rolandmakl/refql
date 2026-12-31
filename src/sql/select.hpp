@@ -14,7 +14,7 @@
 #include "value.hpp"
 
 // Private SQL helpers for the two compiled backends. Call validate before
-// indexing any borrowed source or rendering the postfix expression stacks.
+// indexing any borrowed source or traversing any expression tree.
 namespace refql::sql {
 
 inline bool valid_projection(projection_term term)
@@ -46,85 +46,11 @@ inline void append_alias(builder& sql, std::size_t source)
         sql.number(source);
 }
 
-inline void append_column(builder& sql, std::span<const source_description> sources, column_ref column)
+inline void append_column(builder& sql, std::span<const ast::source> sources, column_ref column)
 {
     if (sql.conflict) sql.append(column.source_index ? "excluded" : "dest");
     else append_alias(sql, column.source_index);
     sql.append(".").identifier(sources[column.source_index].table.columns[column.field_index].name);
-}
-
-inline std::string_view arithmetic_sql(arithmetic_op op)
-{
-    switch (op) {
-    case arithmetic_op::add: return " + ";
-    case arithmetic_op::subtract: return " - ";
-    case arithmetic_op::multiply: return " * ";
-    case arithmetic_op::divide: return " / ";
-    default: return {};
-    }
-}
-
-inline bool valid_calculation(calculation c, auto valid)
-{
-    return !arithmetic_sql(c.operation).empty() && c.domain >= aggregate_input::i8
-        && c.domain <= aggregate_input::real64 && valid(c.left) && (c.parameter || valid(c.right));
-}
-
-inline void append_calculation(builder& out, std::span<const source_description> sources,
-                               calculation c, char prefix, std::size_t& slot)
-{
-    if (c.parameter)
-        ++slot;
-    std::string_view bounds, type;
-    auto right = [&] {
-        if (c.parameter) {
-            out.parameter(prefix, slot);
-            // PostgreSQL may encounter a range check before the operation.
-            // Keep binary parameter inference tied to the mapped column.
-            if (!type.empty())
-                out.append("::").append(type);
-        } else
-            append_column(out, sources, c.right);
-    };
-
-    if (prefix == '?') {
-        // SQLite promotes overflowing integers to REAL and divides by zero
-        // to NULL. Check the operands before coercion and the result before SET.
-        auto check = sqlite_check_name(c.domain);
-        out.append(check).append("(").append(check).append("(");
-        append_column(out, sources, c.left);
-        out.append(")").append(arithmetic_sql(c.operation));
-        out.append(sqlite_check_name(c.domain, c.operation == arithmetic_op::divide)).append("(");
-        right();
-        out.append("))");
-        return;
-    }
-
-    const auto mapped = postgres_domain(c.domain);
-    bounds = mapped.bounds;
-    if (!bounds.empty())
-        type = mapped.type;
-    auto left = [&] { append_column(out, sources, c.left); };
-    auto value = [&] {
-        out.append("(");
-        left();
-        out.append(arithmetic_sql(c.operation));
-        right();
-        out.append(")");
-    };
-    if (bounds.empty())
-        return value();
-    out.append("(CASE WHEN NOT (");
-    left();
-    out.append(bounds).append(") OR NOT (");
-    right();
-    out.append(bounds).append(") OR NOT (");
-    value();
-    out.append(bounds).append(") THEN ('invalid arithmetic ' || COALESCE(");
-    left();
-    out.append("::text, 'NULL'))::").append(type).append(" ELSE ");
-    value();
-    out.append(" END)");
 }
 
 inline std::string_view comparison_sql(expression_op op)
@@ -143,18 +69,17 @@ inline std::string_view comparison_sql(expression_op op)
 }
 
 // A frozen keyset contributes the last conjunct, or the entire predicate.
-inline const expression_node* range_boundary(std::span<const expression_node> nodes)
+inline const ast::predicate_node* range_boundary(std::span<const ast::predicate_node> nodes)
 {
-    if (nodes.size() == 1 && nodes.front().operation == expression_op::after_ranges)
-        return &nodes.front();
-    if (nodes.size() >= 3 && nodes.back().operation == expression_op::logical_and
-        && nodes[nodes.size() - 2].operation == expression_op::after_ranges)
-        return &nodes[nodes.size() - 2];
-    return nullptr;
+    if (nodes.empty()) return nullptr;
+    if (nodes.back().operation == expression_op::logical_and)
+        nodes = ast::child(nodes, 1);
+    return nodes.size() == 1 && nodes.front().operation == expression_op::after_ranges
+        ? &nodes.front() : nullptr;
 }
 
-inline result<void> validate(select_description query, std::size_t max_slots, int invalid, int too_big,
-                             bool conflict = false)
+inline result<void> validate(ast::select_statement query, std::size_t max_slots, int invalid, int too_big,
+                             bool conflict = false, unsigned nesting = 0)
 {
     using enum expression_op;
     auto invalid_query = [invalid](const char* message) {
@@ -163,6 +88,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     auto overflow = [too_big] {
         return refql::unexpected(error{too_big, too_big, "too many parameters", "select"});
     };
+    if (nesting >= 128) return invalid_query("nested query limit exceeded");
     const auto sources = query.sources;
     for (auto source : sources)
         if (source.cte && source.binding == std::dynamic_extent)
@@ -185,7 +111,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     if (query.duplicate_key) return invalid_query("duplicate computed grouping key");
     std::size_t next_key = 0;
     for (auto key : query.grouping) {
-        if (key.source_index == std::dynamic_extent) {
+        if (key.source_index == column_ref::computed) {
             if (key.field_index != next_key++) return invalid_query("invalid computed grouping key");
         } else if (!valid(key) || std::ranges::count(query.grouping, key) != 1)
             return invalid_query("unknown or duplicate grouping key");
@@ -201,7 +127,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     };
     // Aggregate inputs and filters are row programs even in grouped queries.
     // Only the surrounding result, HAVING and ORDER BY can refer to keys.
-    auto check_program = [&](auto& self, value_description program, aggregate_input expected,
+    auto check_program = [&](auto& self, ast::scalar_view program, aggregate_input expected,
                              bool after_grouping, bool reductions) -> result<void> {
         if (!valid_program(program, expected, [&](column_ref c) { return valid_expression({c}, after_grouping); }))
             return invalid_query("invalid value expression");
@@ -210,7 +136,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
         for (const auto& node : program.nodes) {
             if (node.operation == value_operation::group_key) {
                 auto i = node.column.field_index;
-                if (!after_grouping || node.column.source_index != std::dynamic_extent
+                if (!after_grouping || node.column.source_index != column_ref::computed
                     || i >= query.key_expressions.size() || query.key_expressions[i].scalar.back().domain != node.domain)
                     return invalid_query("unknown computed key");
                 continue;
@@ -219,12 +145,12 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 if (after_grouping) return invalid_query("ungrouped relationship count");
                 const auto& relation = program.conditions[condition++];
                 const projection_term count{.column = {relation.outer_source, 0}, .related_count = true};
-                select_description child{};
+                ast::select_statement child{};
                 child.sources = sources;
                 child.joins = query.joins;
                 child.projection = {&count, 1};
                 child.projected_counts = {&relation, 1};
-                if (auto status = validate(child, max_slots, invalid, too_big, conflict); !status) return status;
+                if (auto status = validate(child, max_slots, invalid, too_big, conflict, nesting + 1); !status) return status;
                 continue;
             }
             if (node.operation != value_operation::predicate && node.operation != value_operation::reduction)
@@ -232,7 +158,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             const auto& test = program.conditions[condition++];
             if (node.operation == value_operation::reduction) {
                 auto t = test.reduction;
-                bool input = t.arithmetic.operation == arithmetic_op::expression;
+                bool input = t.computed();
                 bool count = t.aggregate == aggregate_kind::count || t.aggregate == aggregate_kind::count_distinct;
                 if (!reductions || t.aggregate == aggregate_kind::none || test.nested.empty()
                     || test.nested.size() > 1u + input
@@ -249,7 +175,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             }
             if (test.predicate.empty()) return invalid_query("invalid conditional expression");
             const projection_term count{{}, aggregate_kind::count_rows};
-            select_description child{};
+            ast::select_statement child{};
             child.sources = sources;
             child.joins = query.joins;
             if (after_grouping) {
@@ -262,7 +188,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 child.relationships = test.nested;
             }
             child.projection = {&count, 1};
-            if (auto status = validate(child, max_slots, invalid, too_big, conflict); !status)
+            if (auto status = validate(child, max_slots, invalid, too_big, conflict, nesting + 1); !status)
                 return status;
         }
         return {};
@@ -274,7 +200,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             return status;
         max_slots -= key.parameters();
     }
-    auto check_relation = [&](const relationship_condition& test, std::size_t source, bool in_group = false) -> result<void> {
+    auto check_relation = [&](const ast::condition& test, std::size_t source, bool in_group = false) -> result<void> {
         if (test.issue == relationship_issue::modifiers)
             return invalid_query("relationship predicates accept only filters");
         if (test.issue == relationship_issue::unsupported_operand)
@@ -298,13 +224,13 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 return invalid_query("invalid relationship correlation");
         }
         const projection_term count{{}, aggregate_kind::count_rows};
-        select_description child{};
+        ast::select_statement child{};
         child.sources = test.sources;
         child.joins = test.joins;
         child.predicate = test.predicate;
         child.relationships = test.nested;
         child.projection = {&count, 1};
-        return validate(child, max_slots, invalid, too_big);
+        return validate(child, max_slots, invalid, too_big, false, nesting + 1);
     };
     const bool aggregated = !query.projection.empty()
         && query.projection.front().window == window_kind::none
@@ -315,10 +241,14 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     std::size_t projected = 0;
     std::size_t program = 0;
     for (auto field : query.projection) {
+        // Explicit child links must agree with the binder's left-to-right order.
+        if (field.value_index != (field.related_count ? projected : field.computed() ? program : 0)
+            || field.window_index != (field.window != window_kind::none ? window : 0))
+            return invalid_query("invalid projection child");
         if (field.related_count) {
             if (grouped || aggregated || projected >= query.projected_counts.size()
                 || field.window != window_kind::none || field.aggregate != aggregate_kind::none
-                || field.arithmetic.operation != arithmetic_op::none)
+                || field.computed())
                 return invalid_query("invalid relationship count projection");
             const auto& test = query.projected_counts[projected++];
             if (test.test != relationship_test::count)
@@ -329,7 +259,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             continue;
         }
         if (field.window != window_kind::none) {
-            bool calculated = field.arithmetic.operation == arithmetic_op::expression;
+            bool calculated = field.computed();
             if (calculated) {
                 bool reduction = field.window == window_kind::aggregate;
                 if (program >= query.expressions.size() || (!reduction && field.window < window_kind::lag)
@@ -339,7 +269,7 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 if (reduction && (nodes.nodes.size() != 1 || nodes.nodes.front().operation != value_operation::reduction
                     || nodes.conditions.empty() || nodes.conditions.front().reduction.aggregate != field.aggregate))
                     return invalid_query("invalid window aggregate");
-                if (auto status = check_program(check_program, nodes, field.arithmetic.domain, grouped, reduction); !status)
+                if (auto status = check_program(check_program, nodes, field.domain, grouped, reduction); !status)
                     return status;
                 max_slots -= nodes.parameters();
             }
@@ -361,30 +291,19 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             max_slots -= count;
             continue;
         }
-        const auto calc = field.arithmetic;
-        if (calc.operation == arithmetic_op::expression) {
+        if (field.computed()) {
             bool reduction = field.aggregate != aggregate_kind::none;
-            if ((!grouped && aggregated != reduction) || calc.parameter
+            if ((!grouped && aggregated != reduction)
                 || program >= query.expressions.size())
                 return invalid_query("invalid expression projection");
             const auto& nodes = query.expressions[program++];
             if (reduction && (nodes.nodes.size() != 1 || nodes.nodes.front().operation != value_operation::reduction
                 || nodes.conditions.empty() || nodes.conditions.front().reduction.aggregate != field.aggregate))
                 return invalid_query("invalid aggregate projection");
-            if (auto status = check_program(check_program, nodes, calc.domain, grouped, grouped || reduction); !status)
+            if (auto status = check_program(check_program, nodes, field.domain, grouped, grouped || reduction); !status)
                 return status;
             max_slots -= value_parameters(nodes);
             continue;
-        }
-        if (calc.operation != arithmetic_op::none) {
-            if (field.aggregate != aggregate_kind::none || field.column != calc.left
-                || !valid_calculation(calc, [&](column_ref c) { return valid_expression({c}, grouped); }))
-                return invalid_query("invalid arithmetic projection");
-            if (calc.parameter) {
-                if (!max_slots)
-                    return overflow();
-                --max_slots;
-            }
         }
         if (!valid_expression(field, grouped)
             || (!grouped && (field.aggregate != aggregate_kind::none) != aggregated))
@@ -434,8 +353,8 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
         return overflow();
     max_slots -= paging;
     std::size_t slot = 0;
-    auto predicate = [&](std::span<const expression_node> nodes, bool having) -> result<void> {
-        std::size_t depth = 0;
+    auto predicate = [&](std::span<const ast::predicate_node> nodes, bool having) -> result<void> {
+        if (!ast::valid_links(nodes)) return invalid_query("invalid predicate tree");
         auto tests = having ? query.having_expressions : query.relationships;
         std::size_t related = 0;
         for (const auto& node : nodes) {
@@ -455,7 +374,6 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
                 if (node.operand_count > max_slots - slot)
                     return overflow();
                 slot += node.operand_count;
-                ++depth;
                 continue;
             }
             const bool logical = op == logical_not || op == logical_and || op == logical_or;
@@ -467,17 +385,10 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             if ((logical || op == is_null || op == is_not_null || (op == in && !node.operand_count))
                 && (node.operand_index || node.operand_count))
                 return invalid_query("unexpected predicate parameter");
-            if (logical) {
-                if (depth < (op == logical_not ? 1u : 2u))
-                    return invalid_query("missing logical operand");
-                if (op != logical_not)
-                    --depth;
-                continue;
-            }
+            if (logical) continue;
             if ((!having && node.aggregate != aggregate_kind::none)
                 || !valid_expression(node.expression(), having))
                 return invalid_query("invalid predicate expression");
-            ++depth;
             if (node.compares_fields() || op == is_null || op == is_not_null || (op == in && !node.operand_count))
                 continue;
             if (op == after_ranges) {
@@ -505,8 +416,6 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
             slot += node.operand_count;
         }
         if (related != tests.size()) return invalid_query("unused predicate expression");
-        if (depth > 1)
-            return invalid_query("uncombined predicates");
         return {};
     };
     if (auto status = predicate(query.predicate, false); !status)
@@ -540,10 +449,10 @@ inline result<void> validate(select_description query, std::size_t max_slots, in
     return {};
 }
 
-inline void append_sources(builder& sql, std::span<const source_description> sources,
+inline void append_sources(builder& sql, std::span<const ast::source> sources,
                            std::span<const join_term> joins, std::string_view schema)
 {
-    auto relation = [&](source_description source) {
+    auto relation = [&](ast::source source) {
         if (source.cte)
             sql.append("c").number(source.binding);
         else
@@ -570,16 +479,13 @@ inline void append_sources(builder& sql, std::span<const source_description> sou
 }
 
 // Validate row programs through the same contract as SELECT.
-inline result<void> validate_scalar(const relationship_condition& shape,
-                                    std::span<const source_description> sources,
+inline result<void> validate_scalar(ast::scalar_view value,
+                                    std::span<const ast::source> sources,
                                     aggregate_input domain, std::size_t maximum, int invalid, int too_big,
                                     std::span<const join_term> joins = {}, bool conflict = false)
 {
-    if (shape.test != relationship_test::scalar || shape.issue != relationship_issue::none)
-        return refql::unexpected(error{invalid, invalid, "invalid expression", "query"});
-    const projection_term field{.arithmetic = {.operation = arithmetic_op::expression, .domain = domain}};
-    const auto value = shape.expression();
-    select_description description{};
+    const projection_term field{.domain = domain};
+    ast::select_statement description{};
     description.sources = sources;
     description.joins = joins;
     description.projection = {&field, 1};
@@ -587,24 +493,32 @@ inline result<void> validate_scalar(const relationship_condition& shape,
     return validate(description, maximum, invalid, too_big, conflict);
 }
 
-inline void append_related(builder&, const relationship_condition&, std::span<const source_description>,
+inline result<void> validate_scalar(const ast::condition& shape, std::span<const ast::source> sources,
+                                    aggregate_input domain, std::size_t maximum, int invalid, int too_big,
+                                    std::span<const join_term> joins = {}, bool conflict = false)
+{
+    if (shape.test != relationship_test::scalar || shape.issue != relationship_issue::none)
+        return refql::unexpected(error{invalid, invalid, "invalid expression", "query"});
+    return validate_scalar(shape.expression(), sources, domain, maximum, invalid, too_big, joins, conflict);
+}
+
+inline void append_related(builder&, const ast::condition&, std::span<const ast::source>,
                            std::size_t, std::string_view, char, std::size_t&);
 
-// The validated postfix tree ends at its root. Index each subtree's first
-// node so we can traverse left-to-right without recursion or copying SQL.
+// Traverse the validated child links in SQL order without a scratch stack.
 template<class Scalar = std::nullptr_t>
-inline void append_predicate(builder& sql, std::span<const expression_node> nodes,
+inline void append_predicate(builder& sql, std::span<const ast::predicate_node> nodes,
                              std::size_t& slot, char prefix, auto expression,
                              std::span<const sort_term> ordering = {},
-                             std::span<const source_description> sources = {},
-                             std::span<const relationship_condition> relationships = {},
+                             std::span<const ast::source> sources = {},
+                             std::span<const ast::condition> relationships = {},
                              std::string_view schema = {}, Scalar scalar = nullptr)
 {
     using enum expression_op;
     auto parameter = [&] {
         sql.parameter(prefix, ++slot);
     };
-    auto leaf = [&](const expression_node& node) {
+    auto leaf = [&](const ast::predicate_node& node) {
         const auto op = node.operation;
         if (op == relationship) {
             const auto& test = relationships[node.column.field_index];
@@ -665,53 +579,24 @@ inline void append_predicate(builder& sql, std::span<const expression_node> node
     if (nodes.size() == 1)
         return leaf(nodes.front());
 
-    std::vector<std::size_t> first;
-    first.reserve(nodes.size());
-    for (auto& node : nodes) {
-        const auto op = node.operation;
-        const auto start = op == logical_not ? first.back()
-            : op == logical_and || op == logical_or ? first[first.back() - 1] : first.size();
-        first.push_back(start);
-    }
-
-    enum class stage { enter, right, close };
-    struct frame { std::size_t index; stage next = stage::enter; };
-    std::vector<frame> stack;
-    stack.reserve(nodes.size());
-    stack.push_back({nodes.size() - 1});
-    while (!stack.empty()) {
-        auto& [i, next] = stack.back();
-        const auto op = nodes[i].operation;
-        if (next == stage::close) {
-            sql.append(")");
-            stack.pop_back();
-        } else if (next == stage::right) {
-            sql.append(op == logical_and ? " AND " : " OR ");
-            next = stage::close;
-            stack.push_back({i - 1});
-        } else if (op == logical_not) {
-            sql.append("(NOT ");
-            next = stage::close;
-            stack.push_back({i - 1});
-        } else if (op == logical_and || op == logical_or) {
-            sql.append("(");
-            next = stage::right;
-            stack.push_back({first[i - 1] - 1});
-        } else {
-            leaf(nodes[i]);
-            stack.pop_back();
-        }
-    }
+    ast::traverse(nodes, [&](const ast::predicate_node& node) {
+        if (node.links.first) sql.append(node.operation == logical_not ? "(NOT " : "(");
+        else leaf(node);
+    }, [&](const ast::predicate_node& parent, const ast::predicate_node&) {
+        sql.append(parent.operation == logical_and ? " AND " : " OR ");
+    }, [&](const ast::predicate_node& node) {
+        if (node.links.first) sql.append(")");
+    });
 }
 
-inline void append_scalar(builder& sql, value_description program, std::span<const source_description> sources,
+inline void append_scalar(builder& sql, ast::scalar_view program, std::span<const ast::source> sources,
                           std::string_view schema, char prefix, std::size_t& slot, bool returning = false)
 {
     auto column = [&](column_ref c) {
         if (returning) sql.identifier(sources.front().table.columns[c.field_index].name);
         else append_column(sql, sources, c);
     };
-    append_program(sql, program, prefix, slot, column, [&](const relationship_condition& test) {
+    append_program(sql, program, prefix, slot, column, [&](const ast::condition& test) {
         if (test.test == relationship_test::count)
             return append_related(sql, test, sources, test.outer_source, schema, prefix, slot);
         sql.append("(");
@@ -719,7 +604,7 @@ inline void append_scalar(builder& sql, value_description program, std::span<con
         if (returning) {
             // A dynamic CASE predicate may itself contain row expressions.
             append_predicate(sql, test.predicate, slot, prefix, field, {}, sources, test.nested, schema,
-                [&](value_description nested) { append_scalar(sql, nested, sources, schema, prefix, slot, true); });
+                [&](ast::scalar_view nested) { append_scalar(sql, nested, sources, schema, prefix, slot, true); });
         } else
             append_predicate(sql, test.predicate, slot, prefix, field, {}, sources, test.nested, schema);
         sql.append(")");
@@ -728,8 +613,8 @@ inline void append_scalar(builder& sql, value_description program, std::span<con
 
 // Each nested SELECT introduces a fresh alias scope. Only the correlation
 // terms refer to the enclosing scope, even for recursive self relationships.
-inline void append_related(builder& sql, const relationship_condition& relation,
-                           std::span<const source_description> outer, std::size_t source,
+inline void append_related(builder& sql, const ast::condition& relation,
+                           std::span<const ast::source> outer, std::size_t source,
                            std::string_view schema, char prefix, std::size_t& slot)
 {
     if (relation.test == relationship_test::scalar)
@@ -761,7 +646,7 @@ inline void append_related(builder& sql, const relationship_condition& relation,
 }
 
 // Hints depend on the statement shape, never on a row limit or an operand value.
-inline std::size_t predicate_size(std::span<const expression_node> nodes)
+inline std::size_t predicate_size(std::span<const ast::predicate_node> nodes)
 {
     std::size_t size = 0;
     for (auto node : nodes)
@@ -769,7 +654,7 @@ inline std::size_t predicate_size(std::span<const expression_node> nodes)
     return size;
 }
 
-inline builder select_buffer(select_description query)
+inline builder select_buffer(ast::select_statement query)
 {
     auto width = query.projection.empty() ? query.sources.front().table.columns.size() : query.projection.size();
     return builder(96 + width * 32 + query.joins.size() * 64
@@ -777,18 +662,17 @@ inline builder select_buffer(select_description query)
 }
 
 template<class Extension = std::nullptr_t>
-inline void append_select(builder& sql, select_description query, std::string_view schema,
+inline void append_select(builder& sql, ast::select_statement query, std::string_view schema,
                           char prefix, std::size_t& slot, auto aggregate, auto ordering,
-                          void (*append_guard)(builder&, const select_description&) = nullptr,
+                          void (*append_guard)(builder&, const ast::select_statement&) = nullptr,
                           std::string_view extra_condition = {}, Extension extension = nullptr)
 {
     auto sources = query.sources;
-    std::size_t window = 0;
     auto column = [&](column_ref c) { append_column(sql, sources, c); };
-    auto over = [&] {
-        auto spec = query.windows[window++];
+    auto over = [&](projection_term term) {
+        auto spec = query.windows[term.window_index];
         append_over(sql, spec, prefix, slot, [&](column_ref c) {
-            if (c.source_index == std::dynamic_extent)
+            if (c.source_index == column_ref::computed)
                 append_scalar(sql, spec.expressions[c.field_index].expression(), sources, schema, prefix, slot);
             else column(c);
         }, ordering);
@@ -799,16 +683,14 @@ inline void append_select(builder& sql, select_description query, std::string_vi
             append_window_function(sql, term, prefix, slot, column);
             if (term.window == window_kind::ntile && prefix == '$')
                 suffix = "::bigint";
-        } else if (term.arithmetic.operation != arithmetic_op::none)
-            append_calculation(sql, sources, term.arithmetic, prefix, slot);
-        else if (term.aggregate == aggregate_kind::none)
+        } else if (term.aggregate == aggregate_kind::none)
             append_column(sql, sources, term.column);
         else if (term.aggregate == aggregate_kind::count_rows)
             sql.append("COUNT(*)");
         else
             suffix = aggregate(sql, sources, term, {}, {});
         if (term.window != window_kind::none)
-            over();
+            over(term);
         sql.append(suffix);
     };
     // PostgreSQL identifies grouping expressions structurally, including
@@ -816,6 +698,7 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     std::vector<std::string> keys;
     std::size_t key_slots = 0;
     if (!query.key_expressions.empty()) {
+        keys.reserve(query.key_expressions.size());
         auto first = slot + projection_slots(query);
         for (auto node : query.predicate) first += node.operand_count;
         auto next = first;
@@ -828,17 +711,18 @@ inline void append_select(builder& sql, select_description query, std::string_vi
         key_slots = next - first;
     }
     auto grouped_column = [&](column_ref c) {
-        if (c.source_index == std::dynamic_extent) sql.append(keys[c.field_index]);
+        if (c.source_index == column_ref::computed) sql.append(keys[c.field_index]);
         else column(c);
     };
-    auto scalar = [&](value_description program, window_kind kind = window_kind::none) {
-        auto subexpression = [&](const relationship_condition& arg) {
+    auto scalar = [&](ast::scalar_view program, projection_term term = {}) {
+        auto kind = term.window;
+        auto subexpression = [&](const ast::condition& arg) {
             builder text(64);
             text.scope = sql.scope;
             append_scalar(text, arg.expression(), sources, schema, prefix, slot);
             return std::move(text).finish();
         };
-        auto leaf = [&](const relationship_condition& test) {
+        auto leaf = [&](const ast::condition& test) {
             if (test.test == relationship_test::count)
                 return append_related(sql, test, sources, test.outer_source, schema, prefix, slot);
             if (test.test != relationship_test::reduction) {
@@ -848,12 +732,12 @@ inline void append_select(builder& sql, select_description query, std::string_vi
                 return;
             }
             auto t = test.reduction;
-            bool computed = t.arithmetic.operation == arithmetic_op::expression;
+            bool computed = t.computed();
             auto input = computed ? subexpression(test.nested.front()) : std::string{};
             auto filter = test.nested.size() > std::size_t(computed) ? subexpression(test.nested.back()) : std::string{};
             auto suffix = aggregate(sql, sources, t, input, filter);
             if (kind == window_kind::aggregate)
-                over();
+                over(term);
             sql.append(suffix);
         };
         if (kind >= window_kind::lag)
@@ -865,23 +749,21 @@ inline void append_select(builder& sql, select_description query, std::string_vi
                 if (prefix == '$') sql.append("::bigint::integer");
             }
             sql.append(")");
-            over();
+            over(term);
         }
     };
     sql.append(query.distinct ? "SELECT DISTINCT " : "SELECT ");
     bool first = true;
-    std::size_t projected = 0;
-    std::size_t program = 0;
     auto project = [&](projection_term term) {
         if (!first)
             sql.append(", ");
         first = false;
         if (term.related_count) {
-            append_related(sql, query.projected_counts[projected++], sources, term.column.source_index, schema, prefix, slot);
+            append_related(sql, query.projected_counts[term.value_index], sources, term.column.source_index, schema, prefix, slot);
             return;
         }
-        if (term.arithmetic.operation == arithmetic_op::expression) {
-            scalar(query.expressions[program++], term.window);
+        if (term.computed()) {
+            scalar(query.expressions[term.value_index], term);
             return;
         }
         expression(term);
@@ -936,10 +818,10 @@ inline void append_select(builder& sql, select_description query, std::string_vi
     }
 }
 
-inline result<void> create_view(auto& db, std::string_view schema, std::string_view name,
-                                std::span<const std::string_view> columns, select_description query,
+inline result<void> create_view(auto& db, std::string_view schema, ast::create_view definition,
                                 auto aggregate, auto ordering)
 {
+    const auto& [name, columns, query] = definition;
     // A stored definition has no parameter slots, including LIMIT/OFFSET.
     if (auto status = validate(query, 0, -1, -1); !status)
         return status;

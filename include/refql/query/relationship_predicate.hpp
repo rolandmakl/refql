@@ -52,19 +52,12 @@ struct count_expression : related_count_tag, scalar_tag
     using parent_type = Parent;
     bound_relationship relation;
     static constexpr bool runtime_shape = true;
-    static constexpr bool compact = false;
 
     template<class S>
     static consteval bool accepts() { return !grouped_scope<S> && S::template accepts<Parent, unqualified>(); }
 
     template<class S>
     static consteval bool nullable() { return false; }
-
-    template<class S>
-    static consteval calculation describe()
-    {
-        return {.operation = arithmetic_op::expression, .domain = aggregate_input::i64};
-    }
 
     template<class S>
     void emit(value_storage& storage) const

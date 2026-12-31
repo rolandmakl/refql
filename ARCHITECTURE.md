@@ -284,20 +284,20 @@ their internal decoder to one execution.
 
 **Static query path (M6a).** The compiler resolves each reflected member to
 its persisted column index and checks its owner. The expression tree holds
-typed runtime operands. Each query type supplies a static postfix sequence,
+typed runtime operands. Each fixed query type supplies a static predicate tree,
 sort terms and paging flags. The description contains no backend syntax or
 application types. Changing a value preserves the shape. Adding a predicate
 changes the type. Repeated `where` calls combine with AND.
 
 For eager execution, ADL selects the backend's compiled `execute_select` overload.
-The SQLite implementation renders the postfix sequence using an expression
-stack, prepares the statement, then invokes the writer in the request.
+Both drivers traverse [linked expression trees](docs/AST.md#generated-statements)
+without a traversal stack. SQLite prepares the statement and invokes the writer.
 The writer visits comparison operands left to right, then limit and offset.
 Full rows are decoded through the M3 mapper. The [range test](tests/query/range.cpp)
 consumes the same request contract in C++20 without SQLite.
 
 **Numeric projections (M25a–M25f).** [Nested expressions](docs/RELATIONAL_QUERIES.md#nested-arithmetic)
-use postfix value nodes alongside the predicate sequence. The compiler
+use linked scalar nodes alongside the predicate tree. The compiler
 builds static descriptions of typed trees with `std::define_static_array`.
 Runtime expressions carry checked source positions and owned parameters.
 A projection lends its descriptions to the usual ADL dispatch. Both
@@ -379,7 +379,7 @@ and the [execution guide](docs/RELATIONAL_QUERIES.md#running-computed-queries).
 **Dynamic query path (M6b).** `dynamic_select<T>()` creates a stable,
 mutable builder. `.dynamic()` on a typed query transfers its clauses and
 values into the same representation. A dynamic predicate owns a vector of
-postfix nodes and a vector of operands. Reflection generates one variant
+contiguous postorder nodes and a vector of operands. Reflection generates one variant
 alternative per persisted column, with optionals unwrapped. Construction
 uses the column index so repeated types remain distinct. Values use the
 same codecs as typed queries.
@@ -584,8 +584,7 @@ Typed grouping keys have static storage. Ordering and HAVING nodes belong
 to the grouped builder. A dynamic WHERE can contain a variable-length
 list, so the builder numbers HAVING operands after the actual WHERE
 operands. It retains typed values in the expression tree. The two
-postfix sequences share a binding order and use separate evaluation
-stacks. Ordering and paging apply to groups. See [grouping](docs/GROUPING.md)
+trees share a binding order and have independent roots. Ordering and paging apply to groups. See [grouping](docs/GROUPING.md)
 and the [backend description](docs/BACKENDS.md#grouping-and-having).
 
 **Runtime grouping (M8b.3).** A runtime grouping scope owns a vector of
@@ -689,8 +688,8 @@ without SQLite. The [PostgreSQL backend](docs/POSTGRES.md) uses exactly the same
 Portable concepts include entity metadata, many query expression nodes, and common value semantics. SQL syntax, type mapping, placeholder spelling, generated keys, migrations, transactions, full-text search, concurrency, error codes, connection handling and extensions differ. Keep capabilities explicit and offer backend-specific escape hatches.
 
 The compiled SQL backends share [private helpers](src/sql/select.hpp) for
-validating SELECT descriptions, rendering quoted fields, joins and postfix
-predicates. The common API has no SQL dependency. Placeholder syntax,
+validating SELECT trees and rendering quoted fields, joins and predicates.
+The common builders generate semantic nodes without SQL text. Placeholder syntax,
 aggregate conversion, paging, execution and cursor lifetime belong to the
 backend. A PostgreSQL stream owns the session's active result exchange until
 drained. SQLite can interleave independent statements on one connection.
@@ -771,7 +770,7 @@ materialization. Row access checks the owner's weak lifetime token before
 using a borrowed address. This relies on serialized access including owner
 destruction. SQLite also checks the statement generation. Field codecs
 continue to validate each value. The SQL backends traverse validated
-postfix descriptions iteratively and append predicates into the final SQL.
+tree edges iteratively and append predicates into the final SQL.
 
 [Prepared CRUD](docs/CRUD.md#preparing-an-operation-for-reuse) keeps the
 backend handle in a move-only typed operation. ADL selects preparation

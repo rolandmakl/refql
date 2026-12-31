@@ -9,7 +9,7 @@ namespace refql::sql {
 template<class Order>
 struct relationship_join
 {
-    relationship_request request;
+    ast::relationship_statement request;
     Order order;
     char prefix;
     std::size_t active;
@@ -55,18 +55,19 @@ struct relationship_join
 
 // A fixed VALUES shape is reusable for the final partial group too. Only
 // positions below the active count participate, even for duplicate keys.
-inline result<std::string> relationship_sql(relationship_request request, std::string_view schema,
+inline result<std::string> relationship_sql(ast::relationship_statement request, std::string_view schema,
     char prefix, std::size_t maximum, auto aggregate, auto order, auto cast)
 {
     auto q = request.query;
     auto invalid = [] { return refql::unexpected(error{-1, -1, "invalid relationship query", "include"}); };
     if (!request.capacity || request.match.empty() || !maximum
         || request.capacity > (maximum - 1) / request.match.size()
-        || q.distinct || q.combination || !q.grouping.empty() || !q.windows.empty() || range_boundary(q.predicate))
+        || q.distinct || q.combination || !q.grouping.empty() || !q.windows.empty())
         return invalid();
     const auto active = request.capacity * request.match.size() + 1;
     if (auto ok = validate(q, maximum - active, -1, -1); !ok)
         return refql::unexpected(std::move(ok.error()));
+    if (range_boundary(q.predicate)) return invalid();
     for (auto c : request.match)
         if (c.source_index >= q.sources.size() || c.field_index >= q.sources[c.source_index].table.columns.size())
             return invalid();

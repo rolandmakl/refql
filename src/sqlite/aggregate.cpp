@@ -175,7 +175,7 @@ result<void> register_aggregate_check(sqlite3* db)
     return check(db, rc, "register arithmetic check");
 }
 
-std::string_view append_aggregate(sql::builder& out, std::span<const source_description> sources, projection_term term,
+std::string_view append_aggregate(sql::builder& out, std::span<const sql::ast::source> sources, projection_term term,
                                   std::string_view input, std::string_view filter)
 {
     using enum aggregate_kind;

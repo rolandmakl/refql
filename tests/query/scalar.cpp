@@ -32,6 +32,27 @@ constexpr auto active = refql::field<^^sale::active>;
 constexpr auto notes = refql::to_many(refql::relationship_of<^^note::sale_id>);
 constexpr auto score = refql::field<^^note::score>;
 
+void query_arena(driver::connection& db)
+{
+    auto build = [](std::pmr::memory_resource& arena, int minimum) {
+        auto q = refql::dynamic_select<sale>(arena);
+        q.where(units >= minimum).order_by(id.ascending());
+        return q.project(refql::case_when(units > 0, units * id).otherwise(0));
+    };
+    // A prepared plan must own its snapshot even when the query's arena
+    // has been released before the first execution.
+    auto plan = [&] {
+        std::pmr::monotonic_buffer_resource initial;
+        return require(refql::prepare_select(db, build(initial, 0)));
+    }();
+    std::pmr::monotonic_buffer_resource query_storage, result_storage;
+    auto q = build(query_storage, 0);
+    CHECK((require(refql::execute(db, q)) == std::vector<int>{2, 20, 0}));
+    auto rows = require(plan.execute(build(query_storage, 1), refql::memory_resource{result_storage}));
+    CHECK(rows.get_allocator().resource() == &result_storage);
+    CHECK((std::ranges::equal(rows, std::array{2, 20})));
+}
+
 void totals(driver::connection& db)
 {
     auto payable = price * refql::cast<double>(units) * (1.0 - refql::coalesce(discount, 0.0));
@@ -197,6 +218,7 @@ int main()
     require(refql::insert(db, sale{2, 10, 10., 0.25, " Pear ", "P", true}));
     require(refql::insert(db, sale{3, 0, 9., {}, "Plum", {}, false}));
     require(refql::insert(db, note{1, 2}));
+    query_arena(db);
     totals(db);
     text(db);
     numbers(db, tx);

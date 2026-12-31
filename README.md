@@ -48,6 +48,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark [computed expressions](docs/BENCHMARKS.md#m25-composable-expressions) | — | `./dev sqlite benchmark-expressions` | `./dev postgres benchmark-expressions` |
 | Benchmark [PostgreSQL one-shot writes](docs/BENCHMARKS.md#p8-postgresql-one-shot-writes) | — | — | `./dev postgres benchmark-oneshot` |
 | Benchmark [SQL expression trees](docs/BENCHMARKS.md#m27-sql-expression-trees) | — | `./dev sqlite benchmark-ast` | `./dev postgres benchmark-ast` |
+| Benchmark [query rendering](docs/benchmarks/m28.md) | — | `./dev sqlite benchmark-renderer` | `./dev postgres benchmark-renderer` |
 | Benchmark [conditional upserts](docs/BENCHMARKS.md#m26-conditional-upserts) | — | `./dev sqlite benchmark-upsert` | `./dev postgres benchmark-upsert` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 

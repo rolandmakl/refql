@@ -1912,7 +1912,8 @@ No extra connection, transaction or child execution is needed.
 
 ## D104 — Composable numeric projections
 
-Keep the compact M13 representation for single field-led operations.
+M25 kept the compact M13 representation for single field-led operations.
+[D115](#d115--generated-statement-trees) supersedes this choice and the dispatch-local storage below.
 Use a postfix program for [nested numeric projections](RELATIONAL_QUERIES.md#nested-arithmetic).
 A field or parameter pushes a value and each operator consumes its inputs.
 This keeps C++26 reflected types out of the C++20 drivers. Typed trees
@@ -1975,8 +1976,8 @@ See the [cross-backend tests](../tests/query/reductions.cpp).
 ## D107 — Expressions in writes and correlations
 
 Use the SELECT expression validator and renderer for computed assignments,
-RETURNING and correlated comparisons. Keep the compact field and single
-arithmetic assignment paths. Programs travel separately from operands,
+RETURNING and correlated comparisons. M25 kept the compact field and single
+arithmetic assignment paths. [D115](#d115--generated-statement-trees) replaces the latter. Programs travel separately from operands,
 so the existing ADL operations and codecs still own execution and binding.
 A nested relationship count keeps its parent source index even after a
 dynamic filter moves into a joined query.
@@ -2146,7 +2147,7 @@ postorder nodes and their spelling in one pass. An explicit field index
 type lets the compiler defer its initializer until the enclosing record
 is complete. A [local annotation probe](../tests/sql/reflection.cpp)
 exercises that property. M25 runtime binding and checked arithmetic
-remain independent of native schema expressions. M28 will address the
+remain independent of native schema expressions. M29 will address the
 public annotations and schema validation policy.
 
 ## D114 — Eager task frame lifetime
@@ -2172,3 +2173,38 @@ The [regression test](../tests/cpp/async_task.cpp) checks both cleanup
 orders and races nested coroutine startup against worker resumption.
 ThreadSanitizer reported the race with the previous implementation.
 Keep this test when evaluating a compiler upgrade.
+
+## D115 — Generated statement trees
+
+Use a [semantic statement AST](AST.md#generated-statements) for generated
+queries. A schema expression needs token spelling and locations. A bound
+query needs resolved column identities, checked C++ domains and references
+to operands. Keeping separate node layouts avoids carrying unused parser
+data through every query. They share the flat, indexed storage model.
+The two SQL engines retain their own quoting, domain checks, execution
+protocols and planning decisions.
+
+The old compound SELECT already branched into child statements. A join
+already linked two resolved columns. Keep those structures, their
+validation and their SQL spelling. In contrast, the old postfix expression
+arrays required render-time reconstruction. Builders now link scalar and
+predicate children directly, including fixed trees at compile time. Each
+subtree is contiguous and can be copied without rebasing internal edges.
+Traversal follows child, sibling and parent distances without a scratch
+stack. A statement borrows separate typed ranges so it can share static
+parts while its dynamic parts grow independently.
+
+Replace the special arithmetic representation from D104 and D107. One
+operator and a nested expression now follow the same checked traversal.
+Projection and assignment nodes reference their children explicitly.
+RETURNING borrows the same views as SELECT. A prepared handle takes its
+own snapshot when needed. This removes a second arithmetic renderer and
+reduces the size of every projection term. It can change SQL spelling for
+a single operation, including explicit PostgreSQL parameter casts.
+
+The caller can supply a memory resource for dynamic query nodes.
+Retaining runtime trees saves work on repeated dispatch but enlarges
+some query objects and can move costs into construction. The
+[paired measurements](benchmarks/m28.md) separate these effects.
+[Low-level drivers](BACKENDS.md#statement-trees-and-binary-compatibility)
+and their clients must be rebuilt together.

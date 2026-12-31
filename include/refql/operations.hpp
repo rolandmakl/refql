@@ -37,8 +37,6 @@ private:
     result<void> (*invoke_)(const void*, Argument&);
 };
 
-enum class crud_operation { insert, find, list, update, erase };
-
 template<class Writer, class Reader>
 struct insert_request
 {
@@ -79,8 +77,6 @@ struct change_limits
     std::size_t maximum;
     std::size_t preferred;
 };
-
-enum class bulk_output { keys, count };
 
 // Count-only inserts have no result reader. The backend reports affected rows.
 template<class Writer>
@@ -156,37 +152,6 @@ struct list_request
     row_reservation reserve{};
 };
 
-struct mutation_description;
-
-struct insert_description
-{
-    table_metadata table;
-    std::span<const std::size_t> columns;
-    std::size_t conflict = std::dynamic_extent;
-    bool ignore = false;
-    const select_description* source = nullptr;
-    std::span<const projection_term> returning{};
-    std::span<const std::size_t> conflict_columns{};
-    std::span<const relationship_condition> returning_expressions{};
-    // Borrowed during dispatch. Source 0 is the stored row, 1 the incoming row.
-    const mutation_description* on_conflict = nullptr;
-};
-
-// Assignments bind first, in builder order. Predicate slots are local to WHERE.
-struct mutation_description
-{
-    table_metadata table;
-    crud_operation kind;
-    std::span<const std::size_t> assignments;
-    std::span<const expression_node> predicate;
-    bool all_rows;
-    std::span<const calculation> calculations{};
-    std::span<const projection_term> returning{};
-    std::span<const relationship_condition> relationships{};
-    std::span<const relationship_condition> assignment_expressions{};
-    std::span<const relationship_condition> returning_expressions{};
-};
-
 template<class Writer>
 struct mutation_request
 {
@@ -225,14 +190,7 @@ struct select_request
     row_reservation reserve{};
 };
 
-// Parent positions are local to a bounded group. The result appends the
-// position after the public projection, preserving its column indexes.
-struct relationship_request
-{
-    select_description query;
-    std::span<const column_ref> match;
-    std::size_t capacity;
-};
+using relationship_request = sql::ast::relationship_statement;
 
 } // namespace refql
 

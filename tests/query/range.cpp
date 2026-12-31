@@ -17,10 +17,14 @@ refql::result<prepared_merge> prepare_insert_handle(connection&, refql::insert_d
 {
     using namespace refql;
     auto change = query.on_conflict;
+    using op = value_operation;
+    constexpr auto domain = aggregate_input::i64;
+    const sql::ast::scalar_tree sum{
+        {op::field, domain, {0, 1}}, {op::field, domain, {1, 1}}, {op::add, domain}};
     if (query.conflict != 0 || !change || change->kind != crud_operation::update
         || change->assignments.size() != 1 || change->assignments[0] != 1
-        || change->calculations.size() != 1 || change->calculations[0] != calculation{
-            arithmetic_op::add, {0, 1}, {1, 1}, false, aggregate_input::i64}
+        || change->inputs.size() != 1 || change->inputs[0].operation != assignment_kind::expression
+        || change->assignment_expressions.size() != 1 || change->assignment_expressions.front().scalar != sum
         || change->predicate.size() != 1 || change->predicate.front() != expression_node{
             expression_op::greater, {1, 1}, 1, 1})
         return refql::unexpected(error{1, 1, "wrong conflict description", "prepare"});
@@ -91,6 +95,9 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
         return refql::unexpected(refql::error{1, 1, "unexpected grouping description", "select"});
     }
     const auto p = query.predicate;
+    if (!refql::sql::ast::valid_links(p) || refql::sql::ast::child(p, 0).size() != 1
+        || refql::sql::ast::child(p, 1).size() != 1)
+        return refql::unexpected(refql::error{1, 1, "invalid filter tree", "select"});
     if (query.sources.size() != 1 || query.sources.front().table.columns.size() != 1
         || query.sources.front().table.columns[0].name != "number"
         || p.size() != 3 || p[0].operation != greater_equal || p[1].operation != less
@@ -112,10 +119,10 @@ refql::result<void> execute_select(connection& db, refql::select_request<writer,
     if (!query.expressions.empty()) {
         using op = refql::value_operation;
         constexpr auto domain = refql::aggregate_input::i64;
-        constexpr refql::value_node expected[] = {
+        const refql::sql::ast::scalar_tree expected{
             {op::field, domain, {0, 0}}, {op::parameter, domain}, {op::add, domain},
             {op::parameter, domain}, {op::multiply, domain}};
-        if (db.projected && query.projection[0].arithmetic.operation == refql::arithmetic_op::expression
+        if (db.projected && query.projection[0].computed()
             && query.expressions.size() == 1 && std::ranges::equal(query.expressions.front().nodes, expected)
             && out.values == std::vector<std::int64_t>{1, 4, 3, 7, 2})
             return refql::unexpected(refql::error{4, 4, "expressions unsupported", "select"});

@@ -62,8 +62,7 @@ result<void> validate_select(const Projection& projection, const select_descript
 
         if constexpr (!static_grouped_scope<Scope>) {
             for (auto field : projection.fields())
-                if (field.arithmetic.operation != arithmetic_op::expression && field.window == window_kind::none && (!allowed(field) || (field.arithmetic.operation != arithmetic_op::none
-                    && !field.arithmetic.parameter && !allowed({field.arithmetic.right}))))
+                if (!field.computed() && field.window == window_kind::none && !allowed(field))
                     return refql::unexpected(error{-1, -1, "projection field is not a grouping key", "select"});
             for (auto node : description.having) {
                 using enum expression_op;
@@ -180,11 +179,8 @@ auto with_description(const Query& query, const Projection& projection, const So
         description.sources = sources;
         description.projection = projection.fields();
         auto dispatch = [&] {
-            if constexpr (requires(typename Projection::window_storage& storage) {
-                              projection.template describe_windows<typename Query::scope_type>(storage);
-                          }) {
-                typename Projection::window_storage storage;
-                auto specs = projection.template describe_windows<typename Query::scope_type>(storage);
+            if constexpr (requires { projection.describe_windows(); }) {
+                auto specs = projection.describe_windows();
                 description.windows = specs;
                 return run(description);
             } else {
@@ -200,11 +196,8 @@ auto with_description(const Query& query, const Projection& projection, const So
                 return dispatch();
             }
         };
-        if constexpr (requires(typename Projection::expression_storage& storage) {
-                          projection.template describe_values<typename Query::scope_type>(storage);
-                      }) {
-            typename Projection::expression_storage storage;
-            auto programs = projection.template describe_values<typename Query::scope_type>(storage);
+        if constexpr (requires { projection.describe_values(); }) {
+            auto programs = projection.describe_values();
             description.expressions = programs;
             return with_counts();
         } else {
