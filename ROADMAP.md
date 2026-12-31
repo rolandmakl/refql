@@ -1,6 +1,6 @@
 # refql — Development roadmap
 
-M0 through M19 and M20a–M20k are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
+M0 through M19, M20a–M20k and M20.1 are complete. Prefer small increments that can be compiled, tested, and reviewed independently. Do not start a later milestone merely because it appears below.
 
 ## M0 — Reproducible C++26 environment
 
@@ -448,6 +448,7 @@ See [D098](docs/DECISIONS.md#d098--worker-owned-asynchronous-execution) and [D09
 | M20i | Complete in M20f. [C++20 tasks and awaitable operations](docs/ASYNC.md#coroutines) also support callback completion and stream reads. |
 | M20j | Complete. [Prepared operations](docs/ASYNC.md#prepared-operations), typed and dynamic mapped queries, and [bounded streaming](docs/ASYNC.md#bounded-streams) with cooperative shutdown. |
 | M20k | Complete. [Delivery, affinity and lifetime tests](tests/cpp/async_delivery.cpp), [native scheduling](benchmarks/async.cpp) and [mapped streaming benchmarks](benchmarks/async_stream.cpp) for both drivers. |
+| M20.1 | Complete. Preserve eager coroutine startup and coordinate frame cleanup across threads. [Lifetime and race tests](tests/cpp/async_task.cpp) cover both cleanup orders, moves, early drops and nested resumption under sanitizers. See [D114](docs/DECISIONS.md#d114--eager-task-frame-lifetime). |
 
 See [D100](docs/DECISIONS.md#d100--completion-affinity-and-bounded-delivery) for lifetime and shutdown decisions.
 
@@ -1079,7 +1080,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M17 — C++20 native drivers | Complete. [Native C++20 builds](docs/PACKAGING.md#standalone-c20-builds) and C++26 mapping |
 | M18 — Composite keys and relationships | Complete ([guide](docs/COMPOSITE_KEYS.md)) |
 | M19 — Connection factories and synchronous pooling | Complete ([factories](docs/CONNECTION_FACTORIES.md), [pools](docs/CONNECTION_POOLS.md), [benchmarks](docs/BENCHMARKS.md#m19-synchronous-pools)). |
-| M20 — Optional asynchronous execution | M20a–M20k complete ([guide](docs/ASYNC.md), [measurements](docs/BENCHMARKS.md#m20-asynchronous-execution)). |
+| M20 — Optional asynchronous execution | M20a–M20k and M20.1 complete ([guide](docs/ASYNC.md), [measurements](docs/BENCHMARKS.md#m20-asynchronous-execution)). |
 | M21 — Optimistic concurrency control | Deferred |
 | M22 — Observability, tracing and runtime statistics | Deferred |
 | M23 — Relationship loading | M23a–M23s complete ([guide](docs/RELATIONSHIP_LOADING.md), [measurements](docs/BENCHMARKS.md#m23-relationship-loading)). |

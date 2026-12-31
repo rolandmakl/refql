@@ -2148,3 +2148,27 @@ is complete. A [local annotation probe](../tests/sql/reflection.cpp)
 exercises that property. M25 runtime binding and checked arithmetic
 remain independent of native schema expressions. M28 will address the
 public annotations and schema validation policy.
+
+## D114 — Eager task frame lifetime
+
+GCC 16.2 can access coroutine frame bookkeeping after a worker has
+already resumed the coroutine and reached its end. This can race with
+frame destruction during the original call ([GCC PR 127320](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=127320)).
+Keep `initial_suspend()` eager so calling a task still starts its work,
+including when the caller never waits for the result.
+
+The task holds a move-only guard pointing into the existing frame.
+The guard and the final awaiter each perform one acquire-release
+`test_and_set` on a flag in the promise. If the task releases first,
+the final awaiter returns false and the coroutine destroys itself.
+If the final awaiter arrives first, the frame remains suspended until
+the guard destroys it. The exchange is the awaiter's last access to the
+frame because another thread can destroy it immediately afterwards.
+This keeps result publication independent of when the caller consumes
+the task and adds no allocation or waiting thread. A retained task can
+extend the lifetime of parameter copies. See [the guide](ASYNC.md#coroutines).
+
+The [regression test](../tests/cpp/async_task.cpp) checks both cleanup
+orders and races nested coroutine startup against worker resumption.
+ThreadSanitizer reported the race with the previous implementation.
+Keep this test when evaluating a compiler upgrade.

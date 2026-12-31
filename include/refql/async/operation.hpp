@@ -241,8 +241,6 @@ operation<void> operation<T>::on_complete(F fn, Executor executor) &&
 template<class T>
 class task : public operation<T>
 {
-    explicit task(operation<T> result) : operation<T>(std::move(result)) {}
-
 public:
     struct promise_type
     {
@@ -250,11 +248,34 @@ public:
         std::optional<result<T>> value;
         std::exception_ptr exception;
 
-        task get_return_object() { return task(completion.consumer()); }
+        // GCC PR 127320: the caller still accesses the frame after the
+        // first suspension. Cleanup needs both final suspension and a
+        // release from the returned task. Only the second arrival cleans up.
+        std::atomic_flag released{};
+
+        bool release() noexcept
+        {
+            return released.test_and_set(std::memory_order_acq_rel);
+        }
+
+        task get_return_object() { return task(completion.consumer(), this); }
         std::suspend_never initial_suspend() noexcept { return {}; }
         void return_value(result<T> answer) { value.emplace(std::move(answer)); }
         void unhandled_exception() noexcept { exception = std::current_exception(); }
-        std::suspend_never final_suspend() noexcept
+
+        struct final_awaiter
+        {
+            bool await_ready() const noexcept { return false; }
+            bool await_suspend(std::coroutine_handle<promise_type> frame) const noexcept
+            {
+                // If we arrive first, the task can destroy the suspended
+                // frame immediately. Do not touch it after this exchange.
+                return !frame.promise().release();
+            }
+            void await_resume() const noexcept {}
+        };
+
+        final_awaiter final_suspend() noexcept
         {
             if (exception)
                 completion.set_exception(exception);
@@ -263,6 +284,45 @@ public:
             return {};
         }
     };
+
+private:
+    struct frame_deleter
+    {
+        void operator()(promise_type* promise) const noexcept
+        {
+            if (promise->release())
+                std::coroutine_handle<promise_type>::from_promise(*promise).destroy();
+        }
+    };
+
+    // Own one release, even across moves or when the caller drops the task.
+    std::unique_ptr<promise_type, frame_deleter> guard_;
+
+    task(operation<T> result, promise_type* promise) noexcept
+        : operation<T>(std::move(result)), guard_(promise) {}
+
+    operation<T>&& consume() noexcept
+    {
+        guard_.reset();
+        return std::move(*this);
+    }
+
+public:
+    [[nodiscard]] result<T> get() { return consume().get(); }
+    [[nodiscard]] std::future<result<T>> future() && { return consume().future(); }
+    auto operator co_await() && { return consume().operator co_await(); }
+
+    template<class F, class Executor = inline_executor>
+    [[nodiscard]] operation<void> on_complete(F fn, Executor executor = {}) &&
+    {
+        return consume().on_complete(std::move(fn), std::move(executor));
+    }
+
+    template<class F, class Executor = inline_executor>
+    [[nodiscard]] operation<void> then(F fn, Executor executor = {}) &&
+    {
+        return consume().then(std::move(fn), std::move(executor));
+    }
 };
 
 } // namespace refql::async

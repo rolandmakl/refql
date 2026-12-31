@@ -225,10 +225,23 @@ exceptions rethrown at the await point. An already-ready operation may
 continue immediately. A suspended coroutine resumes inline on the thread
 publishing completion, possibly a worker, cancelling thread or deadline
 monitor. Keep continuations short and avoid waiting for another job there.
-The task owns its frame through completion even if its handle is dropped.
-Keep referenced objects alive and pass stop tokens to individual jobs for
-cancellation. A task has no independent stop source. When integrating other
-coroutine types keep their suspended frames alive until resumption.
+
+Dropping a task lets its body finish. Keep referenced objects alive and
+pass stop tokens to individual jobs for cancellation. A task has no
+independent stop source.
+
+The result becomes available after the body and its local variables finish.
+A completed task can retain the coroutine frame and its by-value parameters
+until you consume, overwrite or destroy the handle. Waiting alone leaves
+the handle intact. `get()`, `future()`, `co_await`, `then()` and `on_complete()`
+on the task release its guard. Moving the task transfers the guard.
+If you access the underlying `operation<T>` directly, the guard stays with
+the original task. Release thread-affine resources explicitly inside the
+body since parameter destruction can run on either thread.
+
+This [lifetime protocol](DECISIONS.md#d114--eager-task-frame-lifetime)
+protects refql tasks. Other coroutine types awaiting an operation must
+manage their own suspended frames.
 
 ## Completion callbacks
 

@@ -177,6 +177,9 @@ specifies the detailed ownership, threading, error and invalidation contracts.
   Prepared handles route successive jobs to that worker. Async streams
   bound the queue of owning rows and close their cursor on the producer.
   An optional executor can dispatch completion to the application.
+  Eager tasks publish results independently of frame destruction. The
+  returned handle and final awaiter coordinate cleanup through one atomic
+  flag in the promise. See [D114](docs/DECISIONS.md#d114--eager-task-frame-lifetime).
 - Connections and statements are move-only. Statements and transaction guards
   retain internal connection state. Explicit close fails while dependents remain.
 - Transaction guards are move-constructible. Commit is explicit and destruction
