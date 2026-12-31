@@ -24,6 +24,8 @@ and [custom codecs](PMR.md#custom-allocator-aware-codecs).
 | [`refql::record_decoder<T>`](MAPPING.md#reusing-a-raw-record-decoder) | `decoder.decode(row)` returns an owning record and reuses the layout within a raw result |
 | `refql::create_table<T>(db)` | Create the table and annotated indexes. The caller chooses transaction boundaries |
 | `refql::validate_table<T>(db, mode)` | Return a checked schema report. The default mode is exact |
+| [`refql::inspect_expressions<T>(db)`](AST.md) | Read and parse defaults and generated formulas. Driver-only callers can supply a table name |
+| [`refql::make_expression_tree<T>(expr)`](AST.md) | Convert supported typed fields and scalar expressions to an owning schema tree |
 | `refql::validate_schema<A, B>(db, mode)` | Inspect the listed tables and views and collect drift in order |
 | [`tx.make_savepoint()`](RELATIONS.md#savepoints) | Move-only guard with reusable rollback and explicit acceptance via commit |
 | [`refql::sql_name_of(^^T::member)`](RELATIONS.md#names-and-introspection) | Compile-time persisted identifier, also available for types, objects and typed fields |

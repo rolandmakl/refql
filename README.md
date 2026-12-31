@@ -47,6 +47,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark [relationship loading](docs/BENCHMARKS.md#m23-relationship-loading) | — | `./dev sqlite benchmark-relationships` | `./dev postgres benchmark-relationships` |
 | Benchmark [computed expressions](docs/BENCHMARKS.md#m25-composable-expressions) | — | `./dev sqlite benchmark-expressions` | `./dev postgres benchmark-expressions` |
 | Benchmark [PostgreSQL one-shot writes](docs/BENCHMARKS.md#p8-postgresql-one-shot-writes) | — | — | `./dev postgres benchmark-oneshot` |
+| Benchmark [SQL expression trees](docs/BENCHMARKS.md#m27-sql-expression-trees) | — | `./dev sqlite benchmark-ast` | `./dev postgres benchmark-ast` |
 | Benchmark [conditional upserts](docs/BENCHMARKS.md#m26-conditional-upserts) | — | `./dev sqlite benchmark-upsert` | `./dev postgres benchmark-upsert` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
@@ -81,6 +82,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Conditional upserts](docs/RELATIONAL_QUERIES.md#conditional-upserts) using stored and proposed values
 - [Running computed queries](docs/RELATIONAL_QUERIES.md#running-computed-queries) and a [catalog search example](examples/expressions/main.cpp)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
+- [Parsing and comparing defaults and generated expressions](docs/AST.md)
 - [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
 - [Filtering and counting related records](docs/RELATIONSHIP_PREDICATES.md) with direct and junction paths
 - [Borrowed views](docs/BORROWED_VIEWS.md) for processing text and BLOBs inside a callback

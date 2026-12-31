@@ -577,31 +577,59 @@ columns from the stored and proposed rows, subject to a predicate.
 | M26d | Prepared action shape checks, RETURNING, PMR storage and [async execution](tests/query/expression_modes.cpp). | Complete |
 | M26e | [Shared tests](tests/query/upsert.cpp), invalid programs, composite targets, skipped updates and rollback recovery. | Complete |
 
-## M27 — Database defaults, partial inserts and generated columns
+## M27 — SQL expression trees and parsing
+
+Both drivers parse and inspect SQL scalar expressions in C++20. Runtime
+and compile-time storage share one immutable view over postorder nodes.
+The C++26 reflection bridge is independent of M25 execution.
+See the [guide](docs/AST.md), [design](docs/DECISIONS.md#d113--comparing-schema-expressions),
+[parser tests](tests/sql/ast.cpp), [catalog tests](tests/sql/backend.cpp)
+and [measurements](docs/BENCHMARKS.md#m27-sql-expression-trees).
+
+| Step | Scope | Status |
+|---|---|---|
+| M27a | Node vocabulary, indexed tree, fixed-size storage and shared view. | Complete |
+| M27b | Construction invariants and constexpr traversal. | Complete |
+| M27c | Lexer, source ranges, limits and diagnostics. | Complete |
+| M27d | Pratt parser, arithmetic and precedence. | Complete |
+| M27e | Comparisons, Boolean logic, NULL tests, BETWEEN and IN. | Complete |
+| M27f | Functions, casts, CASE and literal forms. | Complete |
+| M27g | SQLite-specific syntax and schema expression extraction. | Complete |
+| M27h | PostgreSQL-specific syntax and catalog expressions. | Complete |
+| M27i | Resolve names, check types and collect dependencies. | Complete |
+| M27j | Structural equality. | Complete |
+| M27k | Normalization and comparison policies. | Complete |
+| M27l | Difference reports and formatting. | Complete |
+| M27m | Convert reflected M25 expressions into schema metadata. | Complete |
+| M27n | Backend rendering and round-trip tests. | Complete |
+| M27o | Resource limits, malformed inputs and randomized parser testing. | Complete |
+| M27p | Benchmarks, documentation and packaging verification. | Complete |
+
+## M28 — Database defaults, partial inserts and generated columns
 
 Planned. Distinguish omitted fields from explicit NULL and supplied values. Reflect write restrictions, inspect existing definitions and validate the supported subset.
 
-## M28 — CHECK constraints, partial indexes and expression indexes
+## M29 — CHECK constraints, partial indexes and expression indexes
 
 Planned. Explore a DDL-safe subset of expressions for constraints, index keys and predicates. Reject parameters and unsupported semantics. Cover creation and explicit inspection.
 
-## M29 — Date, time and duration expressions
+## M30 — Date, time and duration expressions
 
 Planned. Define portable chrono operations and precision, range and UTC rules for both engines.
 
-## M30 — Exact decimals and monetary values
+## M31 — Exact decimals and monetary values
 
 Planned. Investigate explicit scale, rounding, overflow and exact comparison and aggregation across storage formats.
 
-## M31 — JSON storage, extraction and manipulation
+## M32 — JSON storage, extraction and manipulation
 
 Planned. Explore checked JSON paths and updates. Distinguish missing paths, JSON null and SQL NULL.
 
-## M32 — Full-text search
+## M33 — Full-text search
 
 Planned. Explore search, ranking and indexing while keeping backend-specific tokenizer and query options explicit.
 
-## M33 — Advanced window frames and ordered set operations
+## M34 — Advanced window frames and ordered set operations
 
 Planned. Extend window framing and investigate ordering and paging the final result of a set operation.
 
@@ -1058,13 +1086,14 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M24 — Relationship predicates | M24a–M24o complete ([guide](docs/RELATIONSHIP_PREDICATES.md), [measurements](docs/BENCHMARKS.md#m24-relationship-predicates)). |
 | M25 — Composable SQL expressions | M25a–M25v complete ([grouping](docs/GROUPING.md#computed-keys-and-having), [aggregates](docs/AGGREGATES.md#computed-inputs-and-filters), [windows](docs/ANALYTICS.md#computed-window-inputs), [writes and correlations](docs/RELATIONAL_QUERIES.md#computed-writes), [execution](docs/RELATIONAL_QUERIES.md#running-computed-queries) and [benchmarks](docs/BENCHMARKS.md#m25-composable-expressions)). |
 | M26 — Conditional and expression-based upserts | M26a–M26e complete ([guide](docs/RELATIONAL_QUERIES.md#conditional-upserts), [decision](docs/DECISIONS.md#d110--conditional-upserts), [benchmarks](docs/BENCHMARKS.md#m26-conditional-upserts)). |
-| M27 — Database defaults, partial inserts and generated columns | Planned |
-| M28 — CHECK constraints, partial indexes and expression indexes | Planned |
-| M29 — Date, time and duration expressions | Planned |
-| M30 — Exact decimals and monetary values | Planned |
-| M31 — JSON storage, extraction and manipulation | Planned |
-| M32 — Full-text search | Planned |
-| M33 — Advanced window frames and ordered set operations | Planned |
+| M27 — SQL expression trees and parsing | M27a–M27p complete ([guide](docs/AST.md), [benchmarks](docs/BENCHMARKS.md#m27-sql-expression-trees)). |
+| M28 — Database defaults, partial inserts and generated columns | Planned |
+| M29 — CHECK constraints, partial indexes and expression indexes | Planned |
+| M30 — Date, time and duration expressions | Planned |
+| M31 — Exact decimals and monetary values | Planned |
+| M32 — JSON storage, extraction and manipulation | Planned |
+| M33 — Full-text search | Planned |
+| M34 — Advanced window frames and ordered set operations | Planned |
 | C13 — Optional storage | Deferred |
 | C14 — Results and exceptions | C14c complete. [Measurements](docs/BENCHMARKS.md#c14c-diagnostic-storage) |
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |

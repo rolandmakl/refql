@@ -1,0 +1,179 @@
+# SQL expression trees
+
+Use the M27 parser to inspect a column default or a generated expression, find
+the columns it reads, and compare it with a formula in your application.
+Parsing, resolution, comparison and rendering are local operations. Only
+`refql::inspect_expressions` reads the database.
+
+## Start with a single expression
+
+The driver headers work in C++20. Choose the parser for the source database
+because precedence, quoting and accepted syntax differ.
+
+```cpp
+#include <refql/sql/ast.hpp>
+#include <refql/sqlite/parser.hpp>
+
+namespace ast = refql::sql::ast;
+namespace driver = refql::sqlite;
+
+auto parse_total()
+{
+    return driver::parse_expression("qty * price - coalesce(discount, 0)");
+}
+
+inline constexpr auto product = ast::make_static_tree<[] {
+    return driver::parse_expression("qty * price");
+}>();
+static_assert(product.size() == 3);
+```
+
+For PostgreSQL include `<refql/postgres/parser.hpp>` and use
+`namespace driver = refql::postgres;`. No connection is needed.
+
+- A successful `ast::parse_result` contains an owning `ast::tree`. Its source
+  includes the original spelling, comments and spacing. A syntax error owns
+  its message, expected token, bounded excerpt and byte range.
+- `tree.root()` gives an `ast::id` local to this tree. Use `tree.node(id)`,
+  `tree.children(range)` and `tree.text(text_id)` to read it. Children precede
+  their parent. `ast::visit(tree, id, visitor)` dispatches on the node variant.
+  `ast::visit_preorder` and `ast::visit_postorder` pass an ID and a node.
+- An `ast::tree_view`, returned spans, references and string views borrow from
+  the owner. Discard them before moving, replacing or destroying the owner.
+  Copies own independent storage. Concurrent read-only traversal is fine.
+- During constant evaluation the parser can use temporary vectors.
+  `make_static_tree` calls its deterministic factory twice to size and fill
+  fixed arrays. A failed parse prevents creation of a constant tree.
+  At runtime, inspect `result.error()` or use `ast::format(result.error())`.
+
+## Compare a formula with the database
+
+Suppose an application created this table with its own migration.
+
+```sql
+CREATE TABLE ast_stock (
+    qty INTEGER NOT NULL,
+    price INTEGER NOT NULL,
+    discount INTEGER,
+    total INTEGER GENERATED ALWAYS AS (qty * price - coalesce(discount, 0)) STORED
+);
+```
+
+The C++26 mapping layer supplies the persisted names and driver types.
+Include the relevant mapping umbrella, such as `<refql/sqlite.hpp>`, in
+addition to the parser and the following header.
+
+```cpp
+#include <refql/reflection/expression.hpp>
+
+struct ast_stock {
+    int qty;
+    int price;
+    std::optional<int> discount;
+    int total;
+};
+
+auto check_total(driver::connection& db)
+{
+    auto input = refql::make_expression_tree<ast_stock>(
+        refql::field<^^ast_stock::qty> * refql::field<^^ast_stock::price>
+        - refql::coalesce(refql::field<^^ast_stock::discount>, 0));
+    auto table = describe_table(db, std::type_identity<ast_stock>{});
+    ast::resolution_options use{ast::context::generated_column, "total"};
+    auto expected = driver::resolve_expression(input, table, use);
+    if (!expected) return ast::format(expected.error());
+
+    auto rows = refql::inspect_expressions<ast_stock>(db);
+    if (!rows) return rows.error().message;
+    for (const auto& row : *rows) {
+        if (row.column != "total" || row.context != use.context) continue;
+        if (!row.expression) return ast::format(row.expression.error());
+        auto actual = driver::resolve_expression(*row.expression, table, use);
+        if (!actual) return ast::format(actual.error());
+        return ast::format(ast::compare(*expected, *actual));
+    }
+    return std::string("missing generated column total");
+}
+```
+
+A driver-only consumer can supply a `driver::table_definition` and call
+`refql::inspect_expressions(db, "ast_stock")`. The table name is bound as a
+value. The ADL hook returns definitions in column order. SQLite reads
+`main.sqlite_schema` and `pragma_table_xinfo`, scanning balanced delimiters
+in DDL for virtual and stored formulas. PostgreSQL uses `pg_get_expr` on
+`pg_attrdef` in the connection's configured schema and skips identity columns.
+A missing table is an operation error. An unsupported formula carries its
+own parse diagnostic, so other defaults and formulas remain available.
+Inspection never evaluates a formula.
+
+The reflection bridge builds nodes directly. Unqualified fields must belong
+to the same reflected table. Arithmetic, comparisons, NULL tests, Boolean
+composition, CASE, casts and selected scalar functions can contain literal
+schema constants. The bridge owns a snapshot of those values. Use only
+intentional schema constants here. Ordinary queries keep binding their
+runtime operands, including dynamic field selections, without entering
+this path. A non-finite floating point constant or embedded NUL in text
+throws `std::invalid_argument`. Oversized trees throw `std::length_error`.
+
+For persistent compile-time metadata, use a factory whose entire body is
+constant evaluable. Arithmetic on reflected fields works here. Some M25
+functions and floating point conversions require runtime construction.
+
+```cpp
+inline constexpr auto subtotal = refql::describe_expression<ast_stock, [] {
+    return refql::field<^^ast_stock::qty> * refql::field<^^ast_stock::price>;
+}>();
+```
+
+## Choosing a comparison
+
+| API or mode | What counts as equal |
+| --- | --- |
+| `a == b`, `ast::compare(a, b)` on syntax trees, or `structural` | Same operations, ordered children and token spellings. Spacing, comments between tokens, redundant grouping and source positions are ignored. |
+| `normalized` on resolved trees, the default | Same resolved names, supported type aliases, canonical function names, integer spellings, inferred types and nullability. |
+| `compatible` | Also permits a proven identity cast on a PostgreSQL column for eligible types. Index contexts always retain casts. |
+
+Compare trees against the same table contract. Resolution owns the syntax and
+metadata it needs. `dependencies()` lists distinct persisted column indices
+in first-use order. `type(id)` gives the inferred SQL type and possible
+nullability. Analysis checks the selected context, including default column
+references, a generated column's direct self-reference when supplied,
+and Boolean predicate requirements. It does not analyze dependency cycles
+across a whole table or model every database coercion and overload.
+
+`ast::compare` reports `equivalent`, `different` or `indeterminate`.
+Differences include the kind, zero-based child path from the root, source
+ranges and excerpts. `ast::equivalent` returns true only for equivalence.
+Unrecognized standalone functions yield incomplete resolution. Comparing
+incomplete trees or different engines semantically is indeterminate.
+The comparator preserves operand order, casts with observable effects,
+NULL behavior and literal kinds. It never evaluates expressions to prove
+algebraic identities.
+
+## Limits and rendering
+
+The grammar covers one scalar expression, including arithmetic, comparisons,
+AND/OR/NOT, IS NULL, BETWEEN, IN lists, calls, CAST, CASE, literals and
+current date/time keywords. SQLite also accepts bracket and backtick
+identifiers, hex blobs and empty IN lists. PostgreSQL accepts nested block
+comments and postfix casts. Statements, qualified references, subqueries,
+parameters, collations, window clauses and arbitrary operators are outside
+this subset. Backend catalog rewrites can introduce unsupported syntax.
+
+The default `ast::parse_options::limits` allow 1 MiB, 65,536 tokens, 65,536
+nodes and depth 128. Parsing caps depth at 256 even if requested higher.
+Depth checks cover both syntactic nesting and tree height. SQLite applies
+the byte and token limits to its DDL scan as well.
+
+Use `ast::format(tree)` for diagnostics. For SQL, use
+`driver::render_expression(resolved)` with the appropriate resolution
+context. Rendering requires complete resolution for that backend. It
+quotes persisted identifiers, checks literal spellings and restricts
+functions and cast targets. This produces native SQL with database
+arithmetic semantics. Refql's M25 checked runtime arithmetic functions do
+not participate. Database permissions, extension availability, column
+constraints and engine-specific validity still apply. Keep untrusted values
+in bound query parameters.
+
+See the [driver tests](../tests/sql/backend.cpp), [reflection tests](../tests/sql/reflection.cpp)
+and [measurements](BENCHMARKS.md#m27-sql-expression-trees).

@@ -54,7 +54,7 @@ struct field_expression
     static constexpr auto member = Member;
     using member_type = [:std::meta::type_of(Member):];
     using value_type = typename detail::unwrap_optional<member_type>::type;
-    static constexpr auto index = detail::column_index<owner_type, Member>();
+    static constexpr std::size_t index = detail::column_index<owner_type, Member>();
 
     template<class V> requires detail::compatible_operand<value_type, V>
     auto operator==(V&& value) const { return compare<expression_op::equal>(std::forward<V>(value)); }

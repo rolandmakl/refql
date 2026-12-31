@@ -2080,3 +2080,71 @@ This removes two client waits on successful one-shot writes and one
 when setting up a reusable statement. Repeated execution of an existing
 plan is unchanged. See [tests](../tests/postgres/oneshot.cpp) and
 [measurements](BENCHMARKS.md#p8-postgresql-one-shot-writes).
+
+## D112 — Constant evaluation of SQL expressions
+
+Use one header-only C++20 parser for runtime and constant evaluation.
+The backend entry points choose precedence, quoting and syntax options.
+A bounded lexer retains byte ranges. A Pratt parser builds one subtree
+per operand, consuming them in order when it creates a parent. The
+builder checks the order and depth. Children always precede their
+parents, so postorder traversal is a linear scan. Preorder traversal
+uses an explicit stack. Destruction requires no recursive walk.
+
+The owning `refql::sql::ast::tree` stores nodes, variable-length child
+lists and the original source in contiguous containers. Node identifiers
+and text offsets remain valid across deep copies. A `tree_view` borrows
+from one owner and must be discarded when that owner moves, is assigned
+or dies. Access outside a tree's bounds throws `std::out_of_range`.
+Syntax failures return an owning `parse_error` with a byte range and a
+bounded excerpt. Depth limits apply to both parsing and tree height.
+
+A constant evaluation can allocate temporary vectors but cannot retain
+those allocations. For a persistent constant, `make_static_tree` invokes
+a deterministic builder twice, first to measure storage and then to fill
+a `static_tree` with exactly sized arrays. This works for variant nodes
+on GCC 16.2 in both C++20 and C++26.
+
+```cpp
+#include <refql/sqlite/parser.hpp>
+
+namespace ast = refql::sql::ast;
+inline constexpr auto total = ast::make_static_tree<[] {
+    return refql::sqlite::parse_expression("quantity * unit_price");
+}>();
+static_assert(total.size() == 3);
+```
+
+[Tests](../tests/sql/ast.cpp) exercise arithmetic, comparisons, Boolean
+predicates, NULL tests, BETWEEN, IN, calls, CAST, CASE, special values,
+literal spellings, limits and failure locations. This stage accepts a
+subset of expression syntax. It neither executes SQL nor resolves
+columns, types or function semantics. Catalog extraction, semantic
+analysis, comparison and reflection integration remain separate steps.
+
+## D113 — Comparing schema expressions
+
+Keep syntax, resolution and catalog I/O separate. The same spelling can
+refer to different persisted columns under the two engines' quoting
+rules. The same cast can be redundant in PostgreSQL and change a
+SQLite value's runtime storage class. Resolution therefore belongs to
+each driver. A shared implementation records type and nullability hints
+and the dependencies of each expression. It never consults a live
+connection. Inspection is a separate, explicit ADL operation.
+
+Structural equality ignores locations and preserves node order and token
+spelling. Normalized comparison uses the symbols established by resolution.
+Compatible comparison can skip a proven PostgreSQL identity cast on a
+column outside index contexts. Preserve operand order and avoid folding
+values. Overflow, NULLs, overloads and expression-index matching make
+algebraic rewriting unsafe. Semantic comparison returns indeterminate
+when knowledge is incomplete. Keep missing definitions, catalog errors,
+syntax errors and semantic mismatches distinguishable.
+
+The [C++26 bridge](../include/refql/reflection/expression.hpp) builds
+postorder nodes and their spelling in one pass. An explicit field index
+type lets the compiler defer its initializer until the enclosing record
+is complete. A [local annotation probe](../tests/sql/reflection.cpp)
+exercises that property. M25 runtime binding and checked arithmetic
+remain independent of native schema expressions. M28 will address the
+public annotations and schema validation policy.

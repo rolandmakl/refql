@@ -16,6 +16,7 @@ add_library(refql_postgres
         copy.cpp
         crud.cpp
         query.cpp
+        expression.cpp
         aggregate.cpp
 )
 add_library(refql::postgres ALIAS refql_postgres)

@@ -181,6 +181,33 @@ setup and still issues a single prepared execution. Its samples ranged
 from 42 to 81 µs before and 42 to 97 µs after. The small median difference
 is inconclusive. Latency and commit costs will vary by deployment.
 
+## M27 SQL expression trees
+
+Run `./dev sqlite benchmark-ast` and `./dev postgres benchmark-ast`.
+The [fixture](../benchmarks/ast.cpp) creates one table in a transaction
+and checks its generated expression against both hand-written SQL and the
+[reflected expression](AST.md) before timing. Each repetition measures one
+operation on `qty * price - coalesce(discount, 0)`. Setup, transaction
+rollback and correctness checks are outside the timed loops.
+
+Median elapsed microseconds per call across seven randomly interleaved
+repetitions, GCC 16.2 Release, Core i5-12600K, Docker on WSL2.
+
+| Operation | SQLite 3.46.1 in memory | PostgreSQL 17.12 local container |
+| --- | ---: | ---: |
+| Parse and own source | 0.392 | 0.393 |
+| Resolve and normalize a parsed tree | 0.486 | 0.381 |
+| Compare resolved trees | 0.288 | 0.283 |
+| Render resolved SQL | 0.231 | 0.231 |
+| Inspect catalog and parse its expression | 10.866 | 432.130 |
+
+Inspection includes the catalog query, result decoding and parsing. The
+other four measurements are CPU work with prebuilt inputs and include
+destruction of each result. PostgreSQL inspection spent 28.2 µs of CPU
+time in the client. The elapsed time also includes waiting for the server.
+These figures describe explicit schema inspection. M25 query execution
+does not run these operations.
+
 ## M26 conditional upserts
 
 Run `./dev sqlite benchmark-upsert` and `./dev postgres benchmark-upsert`.

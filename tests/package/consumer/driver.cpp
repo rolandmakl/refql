@@ -8,11 +8,15 @@
 #include <refql/sqlite.hpp>
 #include <refql/sqlite.hpp>
 #include <refql/sqlite/pmr.hpp>
+#include <refql/sqlite/parser.hpp>
+namespace driver = refql::sqlite;
 static_assert(refql::sqlite::codable<std::pmr::string>);
 #else
 #include <refql/postgres.hpp>
 #include <refql/postgres.hpp>
 #include <refql/postgres/pmr.hpp>
+#include <refql/postgres/parser.hpp>
+namespace driver = refql::postgres;
 static_assert(refql::postgres::codable<std::pmr::string>);
 #endif
 
@@ -51,6 +55,10 @@ bool check_pool(auto factory, bool connect)
 
 int main()
 {
+    auto input = driver::parse_expression("1 + 2");
+    if (!input) return 3;
+    auto expression = driver::resolve_expression(*input, driver::table_definition{});
+    if (!expression || !driver::render_expression(*expression)) return 3;
 #ifdef USE_SQLITE
     if (!check_pool(refql::sqlite::connection_factory{":memory:"}, true))
         return 2;

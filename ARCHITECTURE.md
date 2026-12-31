@@ -341,6 +341,24 @@ during ADL dispatch. Both drivers share the UPDATE renderer and
 parameter ordering. RETURNING returns to the ordinary one-row scope.
 See [D110](docs/DECISIONS.md#d110--conditional-upserts).
 
+**Schema expression trees (M27).** The C++20
+[SQLite](include/refql/sqlite/parser.hpp) and
+[PostgreSQL](include/refql/postgres/parser.hpp) entry points parse a single
+SQL expression without a connection. Each supplies its syntax rules to
+a shared Pratt parser. A flat postorder tree owns its source, including
+literal and identifier spellings. Runtime trees and fixed-size constant
+trees expose the same borrowed view and traversal functions. The parser
+is independent of the M25 query programs and their runtime operands.
+Parsing alone does not establish that an expression is safe to place in
+a schema. Backend resolution binds names to a table definition, checks
+the supported operations and collects dependencies. Only resolved,
+complete trees can be rendered by the matching driver. The C++26
+reflection bridge emits nodes from typed expressions without parsing
+intermediate SQL. Catalog inspection dispatches through ADL and preserves
+individual parse failures. See the [guide](docs/AST.md),
+[D112](docs/DECISIONS.md#d112--constant-evaluation-of-sql-expressions)
+and [D113](docs/DECISIONS.md#d113--comparing-schema-expressions).
+
 **One-shot writes (P8).** A backend may consume an ephemeral prepared
 write handle through the optional `consume_write_handle` ADL hook.
 PostgreSQL uses this ownership transfer to queue statement close with

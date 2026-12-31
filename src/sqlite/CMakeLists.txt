@@ -17,6 +17,7 @@ add_library(refql_sqlite
     crud.cpp
     rowid.cpp
     query.cpp
+    expression.cpp
     aggregate.cpp
 )
 add_library(refql::sqlite ALIAS refql_sqlite)
