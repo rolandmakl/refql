@@ -927,3 +927,11 @@ The [workload and results](benchmarks/m29.md) compare one-shot and
 prepared partial inserts against hand-written parameterized SQL using
 the same driver, codecs and computed RETURNING result. Timing and C++
 allocation counts use separate executables.
+
+## M30 CHECK and expression indexes
+
+Run `./dev sqlite benchmark-constraints` or `./dev postgres benchmark-constraints`.
+The [100,000-row comparison](benchmarks/m30.md) measures prepared SQL,
+typed and dynamic lookups with full, partial and absent expression indexes.
+It also records the four query plans, index sizes and native write costs
+with and without a CHECK.

@@ -32,7 +32,7 @@ struct text_array
     std::string_view view;
 
     template<std::size_t N>
-    text_array(const char (&value)[N]) : view(value, N - (value[N - 1] == '\0')) {}
+    constexpr text_array(const char (&value)[N]) : view(value, N - (value[N - 1] == '\0')) {}
 };
 
 template<class V>
@@ -49,7 +49,7 @@ concept compatible_operand =
         && requires(V value) { T{value}; });
 
 template<class T, class V>
-T own_operand(V&& value)
+constexpr T own_operand(V&& value)
 {
     if constexpr (std::same_as<T, std::string> && std::is_array_v<std::remove_reference_t<V>>)
         return std::string(text_array(value).view);

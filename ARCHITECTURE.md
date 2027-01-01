@@ -111,6 +111,14 @@ drivers omit identity and computed fields before allocating parameter
 slots. Explicit validation compares the catalog AST with the declared
 definition. This adds no catalog access to a write.
 
+[M30](docs/CONSTRAINTS.md) discovers optional `schema_of` declarations
+by ADL. The table description borrows static spans of CHECKs and named
+indexes. Each key or predicate refers to an immutable expression tree.
+A `schema_expr` query leaf carries that tree and the positions of its
+field references. The renderer qualifies those fields at the query source
+and keeps runtime parameters in the ordinary binding traversal. Catalog
+syntax is input to explicit inspection and comparison only.
+
 M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
 groups. Each primary component is immutable through updates. The group
 establishes uniqueness. The C++26 layer owns typed key values and maps

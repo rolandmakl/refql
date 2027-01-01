@@ -15,6 +15,7 @@
 #include <refql/sqlite/mapping.hpp>
 
 #include <refql/reflection/column_expression.hpp>
+#include <refql/reflection/schema_definition.hpp>
 
 namespace refql::sqlite {
 
@@ -78,7 +79,8 @@ constexpr table_definition definition()
 {
     check_table_name<T>();
     static constexpr auto types = column_types<T>();
-    return {entity_descriptor<T>::metadata, types, refql::detail::column_expressions<T>()};
+    constexpr auto& objects = refql::detail::schema_objects<T>;
+    return {entity_descriptor<T>::metadata, types, refql::detail::column_expressions<T>(), objects.first, objects.second};
 }
 
 std::vector<std::string> schema_statements(table_definition table);
@@ -100,6 +102,7 @@ template<mappable_record T> requires table_entity<T>
 [[nodiscard]] result<std::vector<std::string>> execute_list_relations(connection&, relation_kind);
 [[nodiscard]] result<std::optional<relation_kind>> execute_relation_kind(connection&, std::string_view);
 [[nodiscard]] result<std::vector<inspected_column>> execute_inspect_columns(connection&, std::string_view);
+[[nodiscard]] result<std::vector<inspected_check>> execute_inspect_checks(connection&, std::string_view);
 [[nodiscard]] result<std::vector<inspected_index>> execute_inspect_indexes(connection&, std::string_view);
 [[nodiscard]] result<std::vector<inspected_foreign_key>> execute_inspect_foreign_keys(connection&, std::string_view);
 [[nodiscard]] result<schema_report> execute_validate_view(connection&, table_definition, validation_mode);

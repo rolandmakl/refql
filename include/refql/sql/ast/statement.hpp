@@ -10,6 +10,8 @@
 #include <refql/sql/ast/branches.hpp>
 #include <refql/sql/ast/tree.hpp>
 
+namespace refql::detail { template<auto> struct schema_token; }
+
 namespace refql::sql::ast {
 
 struct source
@@ -51,7 +53,19 @@ enum class value_operation : std::uint8_t {
     lower, upper, length, trim, concat, substring, replace,
     absolute, round, floor, ceil,
     equal, not_equal, less, less_equal, greater, greater_equal, is_null, is_not_null,
-    logical_not, logical_and, logical_or, reduction, group_key, related_count
+    logical_not, logical_and, logical_or, reduction, group_key, related_count, schema_value
+};
+
+// Only the typed schema builder can publish a native expression. Its
+// immutable spelling and column positions have static storage duration.
+class schema_fragment
+{
+    template<auto> friend struct refql::detail::schema_token;
+    consteval schema_fragment(tree_view input, std::span<const std::size_t> positions)
+        : expression(input), fields(positions) {}
+public:
+    const tree_view expression;
+    const std::span<const std::size_t> fields;
 };
 
 struct scalar_node
@@ -59,18 +73,31 @@ struct scalar_node
     value_operation operation;
     aggregate_input domain;
     bool odd = false; // Alternating CASE arms, set when attached.
-    column_id column{};
-    std::uint32_t arguments = 0;
+    bool native_test = false;
+    std::uint32_t arguments = 0; // Source position for schema_value.
+    union {
+        column_id column{};
+        const schema_fragment* fragment;
+    };
     edges links{};
     constexpr scalar_node() = default;
     constexpr scalar_node(value_operation op, aggregate_input type, column_id field = {}, std::size_t count = 0)
-        : operation(op), domain(type), column(field), arguments(index_of(count)) {}
+        : operation(op), domain(type), arguments(index_of(count)), column(field) { if (op == value_operation::schema_value) fragment = nullptr; }
+    constexpr scalar_node(aggregate_input type, std::size_t source, const schema_fragment& input)
+        : operation(value_operation::schema_value), domain(type), arguments(index_of(source)), fragment(&input) {}
+
+    constexpr void attach_child(const scalar_node& child)
+    {
+        using enum value_operation;
+        if (operation >= equal && operation <= logical_or)
+            native_test |= child.operation == schema_value || child.native_test;
+    }
 
     constexpr std::size_t arity() const
     {
         using enum value_operation;
         switch (operation) {
-        case field: case parameter: case predicate: case reduction: case group_key: case related_count: return 0;
+        case schema_value: case field: case parameter: case predicate: case reduction: case group_key: case related_count: return 0;
         case negate: case convert: case lower: case upper: case length: case trim:
         case absolute: case floor: case ceil: case is_null: case is_not_null: case logical_not:
             return 1;
@@ -79,7 +106,12 @@ struct scalar_node
         default: return 2;
         }
     }
-    constexpr bool operator==(const scalar_node&) const = default;
+    constexpr bool operator==(const scalar_node& other) const
+    {
+        return operation == other.operation && domain == other.domain && odd == other.odd && native_test == other.native_test
+            && arguments == other.arguments && links == other.links
+            && (operation == value_operation::schema_value ? fragment == other.fragment : column == other.column);
+    }
 };
 
 using scalar_tree = branches<scalar_node>;
@@ -401,11 +433,33 @@ struct column_expression
     bool epoch_seconds = false;
 };
 
+struct check_constraint
+{
+    std::string_view name;
+    tree_view predicate;
+};
+
+struct index_term
+{
+    tree_view expression;
+    index_order order{};
+};
+
+struct index_definition
+{
+    std::string_view name;
+    std::span<const index_term> terms;
+    tree_view predicate{};
+    bool unique{};
+};
+
 template<class Type>
 struct create_table : table_metadata
 {
     std::span<const Type> types;
     std::span<const column_expression> expressions{};
+    std::span<const check_constraint> checks{};
+    std::span<const index_definition> indexes{};
 };
 
 } // namespace refql::sql::ast

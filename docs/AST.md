@@ -129,6 +129,9 @@ inline constexpr auto subtotal = refql::describe_expression<ast_stock, [] {
 explicit catalog validation. Generated expressions may only reference
 ordinary or identity columns of the same table. The SQLite schema uses
 native operators independently of checked query arithmetic.
+[CHECK constraints and named indexes](CONSTRAINTS.md) reuse these trees
+for predicates and key terms. `schema_expr` carries a fixed schema
+expression into a query with the correct source qualification.
 
 ## Choosing a comparison
 

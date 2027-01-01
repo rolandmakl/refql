@@ -200,3 +200,21 @@ void invalid_defaults()
     (void)refql::sqlite::schema_sql<nullable_formula>();
     (void)refql::sqlite::schema_sql<foreign_formula>();
 }
+
+struct invalid_check { int id; };
+consteval auto schema_of(std::type_identity<invalid_check>)
+{
+    return refql::schema{refql::check{"number", refql::field<^^invalid_check::id>}};
+}
+
+struct invalid_index { int id; };
+consteval auto schema_of(std::type_identity<invalid_index>)
+{
+    return refql::schema{refql::index{"foreign", refql::field<^^invalid_check::id>}};
+}
+
+void invalid_objects()
+{
+    (void)refql::sqlite::schema_sql<invalid_check>();
+    (void)refql::sqlite::schema_sql<invalid_index>();
+}

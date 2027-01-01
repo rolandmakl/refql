@@ -34,19 +34,25 @@ struct index_row
     std::optional<std::string> column_name;
     std::optional<bool> descending;
     std::optional<bool> nulls_first;
+    bool supported;
+    std::optional<std::string> expression;
+    std::optional<std::string> predicate;
 };
 
 // Both catalog queries order by index name and key position.
-inline auto indexes(std::vector<index_row> rows)
+inline auto indexes(std::vector<index_row> rows, auto parse)
 {
     std::vector<inspected_index> result;
     for (auto& row : rows) {
         if (result.empty() || result.back().name != row.name)
             result.push_back({std::move(row.name), row.unique_key, row.pk, row.partial, {}});
+        result.back().supported &= row.supported;
         auto order = row.descending.transform([](bool desc) {
             return desc ? index_order::descending : index_order::ascending;
         });
         result.back().terms.push_back({std::move(row.column_name), order, row.nulls_first});
+        if (row.expression) result.back().terms.back().expression = parse(*row.expression);
+        if (row.predicate && !result.back().predicate) result.back().predicate = parse(*row.predicate);
     }
     return result;
 }

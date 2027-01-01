@@ -73,6 +73,7 @@ class branches
     {
         auto& root = data_[i];
         root.links = {};
+        if constexpr (requires { root.native_test; }) root.native_test = false;
         if constexpr (requires { root.odd; }) root.odd = false;
         auto start = i;
         std::size_t next = 0;
@@ -84,6 +85,7 @@ class branches
             }
             const auto pos = start - 1;
             auto& child = data_[pos];
+            if constexpr (requires { root.attach_child(child); }) root.attach_child(child);
             child.links.parent = static_cast<std::uint32_t>(i - pos);
             child.links.next = next ? static_cast<std::uint32_t>(next - pos) : 0;
             if constexpr (requires { child.odd; }) child.odd = (n - 1) % 2;

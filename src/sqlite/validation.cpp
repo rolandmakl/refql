@@ -2,7 +2,7 @@
 
 #include "identifier.hpp"
 #include "inspect.hpp"
-#include "../sql/indexes.hpp"
+#include "../sql/schema_validation.hpp"
 #include "rowid.hpp"
 #include "column_expression.hpp"
 
@@ -18,6 +18,7 @@ struct table_info
     bool wr;
     bool strict;
     bool enforced;
+    bool ignored_checks;
 };
 
 struct column_info
@@ -177,7 +178,8 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
     const auto types = definition.types;
     schema_report report{std::string(table), {}};
     auto tables = inspect<table_info>(db, R"(
-        SELECT type, wr, strict, (SELECT foreign_keys FROM pragma_foreign_keys) AS enforced
+        SELECT type, wr, strict, (SELECT foreign_keys FROM pragma_foreign_keys) AS enforced,
+               (SELECT ignore_check_constraints FROM pragma_ignore_check_constraints) AS ignored_checks
         FROM pragma_table_list WHERE schema = 'main' AND name = ? COLLATE NOCASE
     )", table);
     if (!tables)
@@ -206,14 +208,9 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
             return unexpected(std::move(valid.error()));
     }
 
-    auto indexes = inspect<sql::index_column>(db, R"(
-        SELECT i.name, coalesce(x.name, '') AS column_name, i.origin = 'pk' AS pk,
-               i."unique" AS unique_key, (i.partial = 0 AND x.name IS NOT NULL
-               AND x.coll = 'BINARY') AS supported,
-               x."desc" AS descending, NOT x."desc" AS nulls_first
-        FROM pragma_index_list(?, 'main') i JOIN pragma_index_xinfo(i.name, 'main') x
-        WHERE x.key = 1 ORDER BY i.name, x.seqno
-    )", table);
+    if (info.ignored_checks && !definition.checks.empty())
+        report.issues.push_back({issue::enforcement_disabled, "", "CHECK", "ignore_check_constraints"});
+    auto indexes = sql::compare_objects(db, detail::column_expressions, definition, mode, report, false);
     if (!indexes)
         return refql::unexpected(std::move(indexes.error()));
     auto singles = sql::compare_indexes(report, definition, mode, *indexes);

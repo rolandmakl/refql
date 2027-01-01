@@ -59,6 +59,9 @@ class schema_builder
         return field_node<typename F::owner_type, Role, F::index>();
     }
 
+    template<auto Build>
+    constexpr id emit(schema_token<Build>) { return emit(Build()); }
+
     constexpr id emit(clock_value value)
     {
         auto start = position();

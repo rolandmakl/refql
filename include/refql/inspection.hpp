@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <refql/error.hpp>
+#include <refql/sql/ast/diagnostic.hpp>
 #include <refql/reflection/entity.hpp>
 
 namespace refql {
@@ -26,11 +27,19 @@ struct inspected_column
     int primary_key_position; // Zero for non-key columns.
 };
 
+struct inspected_check
+{
+    std::optional<std::string> name;
+    sql::ast::parse_result predicate;
+    bool validated = true;
+};
+
 struct inspected_index_term
 {
     std::optional<std::string> column; // Empty for an expression.
     std::optional<index_order> order;
     std::optional<bool> nulls_first;
+    std::optional<sql::ast::parse_result> expression{};
 };
 
 struct inspected_index
@@ -40,6 +49,8 @@ struct inspected_index
     bool primary;
     bool partial;
     std::vector<inspected_index_term> terms;
+    std::optional<sql::ast::parse_result> predicate{};
+    bool supported = true;
 };
 
 struct inspected_foreign_key
@@ -118,6 +129,15 @@ template<class DB>
         return key;
     });
 }
+
+template<class DB>
+[[nodiscard]] result<std::vector<inspected_check>> inspect_checks(DB& db, std::string_view name)
+{
+    return detail::inspect_relation(db, name, [&] { return execute_inspect_checks(db, name); });
+}
+
+template<reflected_record T, class DB>
+[[nodiscard]] auto inspect_checks(DB& db) { return inspect_checks(db, sql_name_of<T>()); }
 
 template<class DB>
 [[nodiscard]] result<std::vector<inspected_index>> inspect_indexes(DB& db, std::string_view name)

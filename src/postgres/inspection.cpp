@@ -1,5 +1,6 @@
 #include "identifier.hpp"
 #include "inspect.hpp"
+#include <refql/postgres/parser.hpp>
 #include "../sql/inspection.hpp"
 
 namespace refql::postgres {
@@ -43,20 +44,45 @@ result<std::vector<inspected_column>> execute_inspect_columns(connection& db, st
     )", name);
 }
 
+result<std::vector<inspected_check>> execute_inspect_checks(connection& db, std::string_view name)
+{
+    struct entry { std::string name, predicate; bool validated; };
+    return detail::inspect<entry>(db, R"(
+        SELECT c.conname::text AS name, pg_catalog.pg_get_expr(c.conbin, c.conrelid) AS predicate,
+               c.convalidated AS validated
+        FROM tab JOIN pg_catalog.pg_constraint c ON c.conrelid = tab.oid
+        WHERE c.contype = 'c' ORDER BY c.conname
+    )", name).transform([](auto rows) {
+        std::vector<inspected_check> checks;
+        checks.reserve(rows.size());
+        for (auto& row : rows)
+            checks.push_back({std::move(row.name), parse_expression(row.predicate), row.validated});
+        return checks;
+    });
+}
+
 result<std::vector<inspected_index>> execute_inspect_indexes(connection& db, std::string_view name)
 {
     return detail::inspect<sql::index_row>(db, R"(
         SELECT idx.relname::text AS name, i.indisunique AS unique_key, i.indisprimary AS pk,
                i.indpred IS NOT NULL AS partial, a.attname::text AS column_name,
                CASE WHEN m.amname = 'btree' THEN (i.indoption[k.pos] & 1) <> 0 END AS descending,
-               CASE WHEN m.amname = 'btree' THEN (i.indoption[k.pos] & 2) <> 0 END AS nulls_first
+               CASE WHEN m.amname = 'btree' THEN (i.indoption[k.pos] & 2) <> 0 END AS nulls_first,
+               (m.amname = 'btree' AND i.indisvalid AND i.indimmediate AND NOT i.indnullsnotdistinct
+                AND i.indnatts = i.indnkeyatts AND i.indoption[k.pos] BETWEEN 0 AND 3
+                AND op.opcdefault AND i.indcollation[k.pos] = coalesce(a.attcollation, typ.typcollation)) AS supported,
+               CASE WHEN i.indkey[k.pos] = 0 THEN pg_catalog.pg_get_indexdef(i.indexrelid, k.pos+1, false) END AS expression,
+               CASE WHEN k.pos = 0 THEN pg_catalog.pg_get_expr(i.indpred, i.indrelid) END AS predicate
         FROM tab JOIN pg_catalog.pg_index i ON i.indrelid = tab.oid
         JOIN pg_catalog.pg_class idx ON idx.oid = i.indexrelid
         JOIN pg_catalog.pg_am m ON m.oid = idx.relam
         CROSS JOIN LATERAL pg_catalog.generate_series(0, i.indnkeyatts - 1) k(pos)
+        JOIN pg_catalog.pg_opclass op ON op.oid = i.indclass[k.pos]
+        JOIN pg_catalog.pg_attribute key ON key.attrelid = idx.oid AND key.attnum = k.pos + 1
+        JOIN pg_catalog.pg_type typ ON typ.oid = key.atttypid
         LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid AND a.attnum = i.indkey[k.pos]
         ORDER BY idx.relname, k.pos
-    )", name).transform(sql::indexes);
+    )", name).transform([](auto rows) { return sql::indexes(std::move(rows), [](auto s) { return parse_expression(s); }); });
 }
 
 result<std::vector<inspected_foreign_key>> execute_inspect_foreign_keys(connection& db, std::string_view name)

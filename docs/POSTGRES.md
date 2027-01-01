@@ -210,8 +210,9 @@ using bound table names. It compares ordinary tables, persisted columns,
 exact physical types, nullability, identity mode, primary and unique keys,
 ordinary btree indexes including [composite indexes](SCHEMA.md#composite-indexes) and [composite or scalar foreign keys](COMPOSITE_KEYS.md) with update/delete
 actions. It compares [defaults and generated expressions](DEFAULTS.md)
-using the schema parser. It reports unsupported shapes such as partial or
-expression indexes and deferrable or unvalidated references.
+using the schema parser. [CHECKs and named indexes](CONSTRAINTS.md)
+use the same parser for predicates and expression keys. Deferrable or
+unvalidated foreign keys remain unsupported.
 Compatible mode tolerates extra nullable or defaulted columns and extra supported
 nonunique indexes. Composite indexes must match the declared column order,
 directions and NULL placement on nullable columns. Custom operator classes and

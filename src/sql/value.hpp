@@ -80,6 +80,8 @@ inline bool valid_arguments(const ast::scalar_node& node)
         }
         return true;
     };
+    if (node.operation == schema_value)
+        return node.fragment && !node.fragment->fields.empty() && (numeric(type) || type == text || type == boolean);
     if (node.arguments && node.arguments != count) return false;
     switch (node.operation) {
     case related_count: return type == i64;
@@ -128,6 +130,11 @@ inline bool valid_program(ast::scalar_view program, aggregate_input domain, auto
             return false;
         if (node.operation == field) {
             if (!allowed(node.column)) return false;
+            sourced = true;
+        }
+        if (node.operation == schema_value) {
+            for (auto index : node.fragment->fields)
+                if (!allowed(column_ref{node.arguments, index})) return false;
             sourced = true;
         }
         if (node.operation == group_key) sourced = true;
@@ -212,7 +219,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         return parent == divide || parent == modulo;
     };
     auto checked = [&](const ast::scalar_node& node) {
-        if (pg) return false;
+        if (pg || node.native_test || node.operation == schema_value) return false;
         auto op = node.operation;
         if ((op != coalesce && op != nullif && op != conditional) || divisor(node)) return true;
         // A pass-through needs a wrapper when a branch supplies an unchecked value.
@@ -232,7 +239,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         const auto domain = postgres_domain(node.domain);
         if (checked(node))
             out.append(sqlite_check_name(node.domain, divisor(node))).append("(");
-        else if (pg && !domain.bounds.empty()) {
+        else if (pg && op != schema_value && !domain.bounds.empty()) {
             // OFFSET 0 prevents the planner from inlining repeated checks.
             out.append("(SELECT CASE WHEN x.v IS NULL OR x.v").append(domain.bounds)
                 .append(" THEN x.v ELSE ('invalid arithmetic ' || x.v::text)::")
@@ -241,7 +248,21 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         // SQLite ROUND returns a double even for float inputs.
         if (!pg && op == round && node.domain == aggregate_input::real32)
             out.append("refql_convert(");
-        if (op == field)
+        if (op == schema_value) {
+            // Fixed SQL tokens come exclusively from the compile-time schema
+            // builder. Render column leaves with the query source aliases.
+            auto tree = node.fragment->expression;
+            auto fields = node.fragment->fields;
+            std::size_t start = 0;
+            for (auto& part : tree.nodes()) {
+                if (!std::holds_alternative<ast::column>(part.value)) continue;
+                out.append(tree.source().substr(start, part.source.offset - start));
+                column(column_ref{node.arguments, fields.front()});
+                fields = fields.subspan(1);
+                start = part.source.offset + part.source.length;
+            }
+            out.append(tree.source().substr(start));
+        } else if (op == field)
             column(node.column);
         else if (op == predicate)
             condition(program.conditions[test++]);
@@ -262,7 +283,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
     };
     auto leave = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
-        if (external_value(op)) return;
+        if (external_value(op) || op == schema_value) return;
         const auto domain = postgres_domain(node.domain);
         if (node.links.first) {
             if (op == conditional) out.append(" END");

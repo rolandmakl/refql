@@ -155,19 +155,19 @@ struct negation : predicate_tag
 };
 
 template<predicate L, predicate R>
-auto operator&&(L left, R right)
+constexpr auto operator&&(L left, R right)
 {
     return binary_predicate<expression_op::logical_and, L, R>{{}, std::move(left), std::move(right)};
 }
 
 template<predicate L, predicate R>
-auto operator||(L left, R right)
+constexpr auto operator||(L left, R right)
 {
     return binary_predicate<expression_op::logical_or, L, R>{{}, std::move(left), std::move(right)};
 }
 
 template<predicate P>
-auto operator!(P child)
+constexpr auto operator!(P child)
 {
     return negation<P>{{}, std::move(child)};
 }

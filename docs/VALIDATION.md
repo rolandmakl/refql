@@ -48,7 +48,7 @@ comparison rules and transaction behaviour.
 ## Comparison rules
 
 The default `validation_mode::exact` checks the structure described by the
-[entity and its codecs](SCHEMA.md). It ignores column order and index names.
+[entity and its codecs](SCHEMA.md). It ignores column order and the physical names of annotation-generated indexes.
 Persisted column names match exactly, as they do for record decoding.
 A simple unique index satisfies a single-column UNIQUE declaration.
 
@@ -71,11 +71,12 @@ columns. The codec checks on actual database values still apply.
 
 Both modes report unsupported definitions for views, virtual tables, STRICT
 and WITHOUT ROWID tables, hidden virtual-table columns, unmapped generated
-columns, repeated scalar foreign keys on one column, partial indexes,
-expressions and non-BINARY collations. Both modes check the order of
+columns, repeated scalar foreign keys on one column and non-BINARY
+collations. [Named indexes and CHECKs](CONSTRAINTS.md#inspect-and-validate)
+are matched by name and compared using resolved expression trees. Both modes check the order of
 [primary, unique and foreign key groups](COMPOSITE_KEYS.md), including
 each referenced column and the actions of each foreign key.
-Single-column indexes must be ascending. Both modes check the positions
+Single-column `indexed{}` declarations require ascending order. Both modes check the positions
 and directions of all declared [composite indexes](SCHEMA.md#composite-indexes). If a relationship is expected or
 declared, disabled enforcement on the connection is also an issue.
 
@@ -87,7 +88,7 @@ foreign_key_list. Table names are bound parameters. It compares the
 properties above using catalog queries. Mapped [defaults and generated
 columns](DEFAULTS.md#inspect-and-validate) also use the schema expression
 parser. SQLite generation formulas are extracted from the CREATE text. It cannot certify
-equivalence of arbitrary DDL, including CHECK constraints, triggers, unindexed
+equivalence of arbitrary DDL, including triggers, unindexed
 collations, conflict policies or foreign-key deferral. Validate each parent
 table separately. To check for existing orphaned rows, call
 [refql::sqlite::check_foreign_keys(db)](MAINTENANCE.md#scan-foreign-keys-explicitly)

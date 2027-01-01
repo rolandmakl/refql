@@ -2,6 +2,7 @@
 
 #include "identifier.hpp"
 #include "column_expression.hpp"
+#include "../sql/schema_objects.hpp"
 
 namespace refql::sqlite {
 
@@ -10,6 +11,14 @@ namespace detail {
 static result<std::vector<std::string>> build_schema(table_definition table)
 {
     const auto name = table.name;
+    auto same = [](std::string_view a, std::string_view b) {
+        return std::ranges::equal(a, b, {}, fold_ascii, fold_ascii);
+    };
+    for (auto& index : table.indexes) {
+        if (same(index.name.substr(0, 7), "sqlite_") || same(index.name, name)
+            || std::ranges::count_if(table.indexes, [&](auto& i) { return same(i.name, index.name); }) != 1)
+            return unexpected(error{-1, -1, "reserved or conflicting SQLite index name", "create index"});
+    }
     const auto table_sql = detail::quote_identifier(name);
     std::vector<std::string> statements{"CREATE TABLE " + table_sql + " ("};
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
@@ -44,6 +53,8 @@ static result<std::vector<std::string>> build_schema(table_definition table)
         }
     }
     refql::sql::append_constraints(statements.front(), table);
+    if (auto added = refql::sql::append_objects(column_expressions, table, statements.front(), statements, table_sql, false); !added)
+        return unexpected(std::move(added.error()));
     statements.front() += ")";
     std::size_t ordinal = 0;
     for (auto index : table.composite_indexes) {

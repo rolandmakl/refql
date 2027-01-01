@@ -32,7 +32,7 @@ int main()
     require(db.execute("CREATE INDEX ON public.membership (id) WHERE id > 0"));
     report = require(refql::validate_table<membership>(db));
     for (auto kind : {issue::missing_index, issue::type_mismatch, issue::nullability_mismatch,
-                      issue::foreign_key_mismatch, issue::unsupported_definition})
+                      issue::foreign_key_mismatch, issue::unexpected_index})
         CHECK(std::ranges::contains(report.issues, kind, &refql::schema_issue::kind));
     auto broken = db.execute("INSERT INTO public.membership(id, sponsor) VALUES(3, 'missing')");
     CHECK(!broken && broken.error().sqlstate == "23503");

@@ -5,6 +5,7 @@
 #include <refql/query/mutation.hpp>
 #include <refql/query/insert.hpp>
 #include <refql/query/cte.hpp>
+#include <refql/reflection/schema_expression.hpp>
 
 namespace refql {
 

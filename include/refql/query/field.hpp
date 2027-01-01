@@ -57,22 +57,22 @@ struct field_expression
     static constexpr std::size_t index = detail::column_index<owner_type, Member>();
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator==(V&& value) const { return compare<expression_op::equal>(std::forward<V>(value)); }
+    constexpr auto operator==(V&& value) const { return compare<expression_op::equal>(std::forward<V>(value)); }
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator!=(V&& value) const { return compare<expression_op::not_equal>(std::forward<V>(value)); }
+    constexpr auto operator!=(V&& value) const { return compare<expression_op::not_equal>(std::forward<V>(value)); }
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator<(V&& value) const { return compare<expression_op::less>(std::forward<V>(value)); }
+    constexpr auto operator<(V&& value) const { return compare<expression_op::less>(std::forward<V>(value)); }
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator<=(V&& value) const { return compare<expression_op::less_equal>(std::forward<V>(value)); }
+    constexpr auto operator<=(V&& value) const { return compare<expression_op::less_equal>(std::forward<V>(value)); }
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator>(V&& value) const { return compare<expression_op::greater>(std::forward<V>(value)); }
+    constexpr auto operator>(V&& value) const { return compare<expression_op::greater>(std::forward<V>(value)); }
 
     template<class V> requires detail::compatible_operand<value_type, V>
-    auto operator>=(V&& value) const { return compare<expression_op::greater_equal>(std::forward<V>(value)); }
+    constexpr auto operator>=(V&& value) const { return compare<expression_op::greater_equal>(std::forward<V>(value)); }
 
     template<std::meta::info Other, class R>
         requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
@@ -199,7 +199,7 @@ struct field_expression
 
 private:
     template<expression_op Op, class V>
-    static auto compare(V&& value)
+    static constexpr auto compare(V&& value)
     {
         return detail::comparison<owner_type, Role, index, Op, value_type>{
             {}, detail::own_operand<value_type>(std::forward<V>(value))};

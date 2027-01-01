@@ -2258,3 +2258,31 @@ Both partial builders produce the existing ADL statement shape. Their
 writers bind in target order, and prepared plans check that order before
 execution. Bulk record paths derive widths and parameter slots from the
 same write policy. See [the usage guide](DEFAULTS.md).
+
+## D118 — Row-local schema expressions and named indexes
+
+A CHECK or index can reference several fields. Define `schema_of` next
+to the complete entity and find it through ADL on `std::type_identity<T>`.
+This lets authors use reflected fields, including renamed fields, without
+repeating persisted names or trying to reflect an incomplete record.
+Named objects have explicit identity during validation. An index that
+only covers some rows or compares computed values cannot establish the
+whole-table field uniqueness needed by foreign keys and UPSERT.
+
+The compiler builds static expression trees for DDL. Queries can opt into
+the same native semantics with `schema_expr<[] { return ...; }>`. Each
+lambda expression has its own type, so equal-shaped expressions containing
+different literals cannot share the wrong prepared description. The
+renderer substitutes qualified field references into a trusted static
+fragment. Only the schema builder can construct this fragment. Runtime
+values outside the factory remain bound. This distinction preserves
+ordinary checked arithmetic while allowing an indexed expression to
+match the SQL the optimizer sees.
+
+Inspection uses SQLite schema tokens and PostgreSQL catalog functions.
+Comparison preserves key order and casts in index contexts. PostgreSQL's
+deparser adds casts to text and negative integer constants, so validation
+also checks the corresponding spelling of those declared literals.
+Unknown expressions remain diagnosable. Neither schema inspection nor
+validation executes catalog expressions. See the [guide](CONSTRAINTS.md)
+and [measurements](benchmarks/m30.md).

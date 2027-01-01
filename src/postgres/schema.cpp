@@ -1,6 +1,7 @@
 #include <refql/postgres/schema.hpp>
 #include "identifier.hpp"
 #include "column_expression.hpp"
+#include "../sql/schema_objects.hpp"
 
 namespace refql::postgres {
 
@@ -43,6 +44,8 @@ static result<std::vector<std::string>> build_schema(table_definition table, std
     for (auto index : table.composite_indexes)
         statements.push_back("CREATE INDEX ON " + name + " " + refql::sql::index_columns(table, index, true));
     refql::sql::append_constraints(sql, table, prefix);
+    if (auto added = refql::sql::append_objects(column_expressions, table, sql, statements, name, true); !added)
+        return unexpected(std::move(added.error()));
     statements.insert(statements.begin(), sql + ")");
     return statements;
 }

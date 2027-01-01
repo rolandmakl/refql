@@ -96,7 +96,7 @@ struct condition_value : scalar_tag
 };
 
 template<row_condition P>
-auto condition(P p)
+constexpr auto condition(P p)
 {
     if constexpr (scalar_bool<P>) return p;
     else return condition_value<P>{{}, std::move(p)};
@@ -153,7 +153,7 @@ struct scalar_function : scalar_tag
 
     template<row_condition P, class B>
         requires (Op == value_operation::conditional && sizeof...(A) % 2 == 0) && scalar_argument<V, B>
-    auto when(this auto self, P test, B&& branch)
+    constexpr auto when(this auto self, P test, B&& branch)
     {
         auto cond = condition(std::move(test));
         auto value = scalar_operand<V>(std::forward<B>(branch));
@@ -163,7 +163,7 @@ struct scalar_function : scalar_tag
 
     template<class B>
         requires (Op == value_operation::conditional && sizeof...(A) % 2 == 0) && scalar_argument<V, B>
-    auto otherwise(this auto self, B&& fallback)
+    constexpr auto otherwise(this auto self, B&& fallback)
     {
         auto value = scalar_operand<V>(std::forward<B>(fallback));
         return scalar_function<Op, V, A..., decltype(value)>{{},
@@ -192,63 +192,63 @@ concept comparable_values = (computed<std::remove_cvref_t<L>> || computed<std::r
     && scalar_argument<comparison_type<L, R>, L> && scalar_argument<comparison_type<L, R>, R>;
 
 template<value_operation Op, class L, class R>
-auto compare_values(L&& l, R&& r)
+constexpr auto compare_values(L&& l, R&& r)
 {
     using V = comparison_type<L, R>;
     return function<Op, bool>(scalar_operand<V>(std::forward<L>(l)), scalar_operand<V>(std::forward<R>(r)));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator==(L&& left, R&& right)
+constexpr auto operator==(L&& left, R&& right)
 {
     return compare_values<value_operation::equal>(std::forward<L>(left), std::forward<R>(right));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator!=(L&& left, R&& right)
+constexpr auto operator!=(L&& left, R&& right)
 {
     return compare_values<value_operation::not_equal>(std::forward<L>(left), std::forward<R>(right));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator<(L&& left, R&& right)
+constexpr auto operator<(L&& left, R&& right)
 {
     return compare_values<value_operation::less>(std::forward<L>(left), std::forward<R>(right));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator<=(L&& left, R&& right)
+constexpr auto operator<=(L&& left, R&& right)
 {
     return compare_values<value_operation::less_equal>(std::forward<L>(left), std::forward<R>(right));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator>(L&& left, R&& right)
+constexpr auto operator>(L&& left, R&& right)
 {
     return compare_values<value_operation::greater>(std::forward<L>(left), std::forward<R>(right));
 }
 
 template<class L, class R> requires comparable_values<L, R>
-auto operator>=(L&& left, R&& right)
+constexpr auto operator>=(L&& left, R&& right)
 {
     return compare_values<value_operation::greater_equal>(std::forward<L>(left), std::forward<R>(right));
 }
 
-auto scalar_tag::is_null(this auto self)
+constexpr auto scalar_tag::is_null(this auto self)
 { return function<value_operation::is_null, bool>(std::move(self)); }
-auto scalar_tag::is_not_null(this auto self)
+constexpr auto scalar_tag::is_not_null(this auto self)
 { return function<value_operation::is_not_null, bool>(std::move(self)); }
 
 template<row_condition L, row_condition R> requires (scalar_bool<L> || scalar_bool<R>)
-auto operator&&(L l, R r)
+constexpr auto operator&&(L l, R r)
 { return function<value_operation::logical_and, bool>(condition(std::move(l)), condition(std::move(r))); }
 
 template<row_condition L, row_condition R> requires (scalar_bool<L> || scalar_bool<R>)
-auto operator||(L l, R r)
+constexpr auto operator||(L l, R r)
 { return function<value_operation::logical_or, bool>(condition(std::move(l)), condition(std::move(r))); }
 
 template<scalar_bool P>
-auto operator!(P p) { return function<value_operation::logical_not, bool>(std::move(p)); }
+constexpr auto operator!(P p) { return function<value_operation::logical_not, bool>(std::move(p)); }
 
 } // namespace refql::detail
 
@@ -257,7 +257,7 @@ namespace refql {
 template<detail::scalar_item First, class... Rest>
     requires (sizeof...(Rest) > 0) && detail::scalar_type_supported<typename First::value_type>
           && (detail::scalar_argument<typename First::value_type, Rest> && ...)
-[[nodiscard]] auto coalesce(First first, Rest&&... rest)
+[[nodiscard]] constexpr auto coalesce(First first, Rest&&... rest)
 {
     return detail::homogeneous<value_operation::coalesce, typename First::value_type>(
         std::move(first), std::forward<Rest>(rest)...);
@@ -266,14 +266,14 @@ template<detail::scalar_item First, class... Rest>
 template<detail::scalar_item First, class Second>
     requires detail::scalar_type_supported<typename First::value_type>
           && detail::scalar_argument<typename First::value_type, Second>
-[[nodiscard]] auto nullif(First first, Second&& second)
+[[nodiscard]] constexpr auto nullif(First first, Second&& second)
 {
     return detail::homogeneous<value_operation::nullif, typename First::value_type>(
         std::move(first), std::forward<Second>(second));
 }
 
 template<detail::row_condition P, class B> requires detail::scalar_type_supported<detail::scalar_type_t<B>>
-[[nodiscard]] auto case_when(P test, B&& branch)
+[[nodiscard]] constexpr auto case_when(P test, B&& branch)
 {
     using V = detail::scalar_type_t<B>;
     return detail::function<value_operation::conditional, V>(
@@ -281,28 +281,28 @@ template<detail::row_condition P, class B> requires detail::scalar_type_supporte
 }
 
 template<detail::numeric_type V, detail::number A>
-[[nodiscard]] auto cast(A value)
+[[nodiscard]] constexpr auto cast(A value)
 { return detail::function<value_operation::convert, V>(std::move(value)); }
 
 template<class A> concept text_expression = detail::scalar_item<A> && std::same_as<typename A::value_type, std::string>;
 
 template<text_expression A>
-[[nodiscard]] auto lower(A a) { return detail::function<value_operation::lower, std::string>(std::move(a)); }
+[[nodiscard]] constexpr auto lower(A a) { return detail::function<value_operation::lower, std::string>(std::move(a)); }
 template<text_expression A>
-[[nodiscard]] auto upper(A a) { return detail::function<value_operation::upper, std::string>(std::move(a)); }
+[[nodiscard]] constexpr auto upper(A a) { return detail::function<value_operation::upper, std::string>(std::move(a)); }
 template<text_expression A>
-[[nodiscard]] auto length(A a) { return detail::function<value_operation::length, std::int64_t>(std::move(a)); }
+[[nodiscard]] constexpr auto length(A a) { return detail::function<value_operation::length, std::int64_t>(std::move(a)); }
 template<text_expression A>
-[[nodiscard]] auto trim(A a) { return detail::function<value_operation::trim, std::string>(std::move(a)); }
+[[nodiscard]] constexpr auto trim(A a) { return detail::function<value_operation::trim, std::string>(std::move(a)); }
 
 template<class... A> requires (sizeof...(A) >= 2) && (detail::scalar_item<A> || ...)
     && (detail::scalar_argument<std::string, A> && ...)
-[[nodiscard]] auto concat(A&&... a)
+[[nodiscard]] constexpr auto concat(A&&... a)
 { return detail::homogeneous<value_operation::concat, std::string>(std::forward<A>(a)...); }
 
 template<text_expression A, class... I> requires (sizeof...(I) == 1 || sizeof...(I) == 2)
     && (detail::scalar_argument<int, I> && ...)
-[[nodiscard]] auto substring(A a, I&&... offsets)
+[[nodiscard]] constexpr auto substring(A a, I&&... offsets)
 {
     return detail::function<value_operation::substring, std::string>(
         std::move(a), detail::scalar_operand<int>(std::forward<I>(offsets))...);
@@ -310,24 +310,24 @@ template<text_expression A, class... I> requires (sizeof...(I) == 1 || sizeof...
 
 template<text_expression A, class B, class C>
     requires detail::scalar_argument<std::string, B> && detail::scalar_argument<std::string, C>
-[[nodiscard]] auto replace(A a, B&& pattern, C&& replacement)
+[[nodiscard]] constexpr auto replace(A a, B&& pattern, C&& replacement)
 {
     return detail::homogeneous<value_operation::replace, std::string>(
         std::move(a), std::forward<B>(pattern), std::forward<C>(replacement));
 }
 
 template<detail::number A>
-[[nodiscard]] auto abs(A a) { return detail::function<value_operation::absolute, typename A::value_type>(std::move(a)); }
+[[nodiscard]] constexpr auto abs(A a) { return detail::function<value_operation::absolute, typename A::value_type>(std::move(a)); }
 
 template<class A>
 concept real_expression = detail::number<A> && std::floating_point<typename A::value_type>;
 
 template<real_expression A>
-[[nodiscard]] auto floor(A a) { return detail::function<value_operation::floor, typename A::value_type>(std::move(a)); }
+[[nodiscard]] constexpr auto floor(A a) { return detail::function<value_operation::floor, typename A::value_type>(std::move(a)); }
 template<real_expression A>
-[[nodiscard]] auto ceil(A a) { return detail::function<value_operation::ceil, typename A::value_type>(std::move(a)); }
+[[nodiscard]] constexpr auto ceil(A a) { return detail::function<value_operation::ceil, typename A::value_type>(std::move(a)); }
 template<real_expression A, class I = int> requires detail::scalar_argument<int, I>
-[[nodiscard]] auto round(A a, I digits = 0)
+[[nodiscard]] constexpr auto round(A a, I digits = 0)
 {
     return detail::function<value_operation::round, typename A::value_type>(
         std::move(a), detail::scalar_operand<int>(std::move(digits)));

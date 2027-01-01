@@ -15,12 +15,12 @@ template<class T> struct scalar_order
 struct scalar_tag
 {
     using scalar_expression = void;
-    [[nodiscard]] auto ascending(this auto self)
+    [[nodiscard]] constexpr auto ascending(this auto self)
     { return scalar_order<decltype(self)>{std::move(self), sort_direction::ascending}; }
-    [[nodiscard]] auto descending(this auto self)
+    [[nodiscard]] constexpr auto descending(this auto self)
     { return scalar_order<decltype(self)>{std::move(self), sort_direction::descending}; }
-    [[nodiscard]] auto is_null(this auto self);
-    [[nodiscard]] auto is_not_null(this auto self);
+    [[nodiscard]] constexpr auto is_null(this auto self);
+    [[nodiscard]] constexpr auto is_not_null(this auto self);
 };
 
 template<class T>

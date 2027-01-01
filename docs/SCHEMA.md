@@ -149,6 +149,12 @@ For [keyset pagination](KEYSET.md), include the final primary key in the
 index. An index on `(team, id)` supports pages ordered by team then ID.
 Validate the schema of existing tables and apply any DDL explicitly.
 
+## CHECK constraints and named indexes
+
+Use [`schema_of`](CONSTRAINTS.md) after the complete entity for row-local
+checks and named indexes, including expressions, partial predicates and
+unique combinations. These explicit names participate in validation.
+
 ## Foreign keys
 
 With the `user` above, this field points to the renamed table `users`.

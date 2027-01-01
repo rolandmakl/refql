@@ -153,6 +153,10 @@ if __name__ == "__main__":
                 command("cmake", "--build", tree, "--parallel", "3", "--target", target + "_memory")
                 command(tree / "benchmarks" / (target + "_memory"), "--allocations",
                         "--benchmark_out_format=json", f"--benchmark_out={tree / 'defaults_memory.json'}")
+    elif action == "benchmark-constraints":
+        target = f"bench_{backend}_constraints"
+        command("cmake", "--build", tree, "--parallel", "3", "--target", target)
+        command(tree / "benchmarks" / target, tree / "constraints.csv", tree / "plans.txt")
     elif action == "benchmark-pmr":
         target = f"bench_{backend}_pmr"
         command("cmake", "--build", tree, "--parallel", "3", "--target", target)

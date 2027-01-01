@@ -17,6 +17,7 @@ struct column_rules
     ast::parse_result (*parse)(std::string_view, ast::parse_options);
 
     bool (*equivalent_default)(ast::tree_view, ast::tree_view) = nullptr;
+    std::optional<ast::parse_result> (*catalog_literals)(ast::tree_view) = nullptr;
 
     result<std::string> expression(const Definition& table, const ast::column_expression& entry) const
     {

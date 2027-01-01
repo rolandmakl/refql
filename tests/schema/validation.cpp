@@ -101,8 +101,9 @@ void inspect_unsupported()
     require(db.execute("CREATE INDEX insensitive ON item(name COLLATE NOCASE)"));
     auto report = require(validate_table<item>(db, validation_mode::compatible));
     CHECK(has(report, issue::unsupported_definition, "hidden"));
-    for (auto index : {"filtered", "expression", "insensitive"})
-        CHECK(std::ranges::contains(report.issues, index, &schema_issue::actual));
+    CHECK(std::ranges::contains(report.issues, std::string("insensitive"), &schema_issue::actual));
+    for (auto index : {"filtered", "expression"})
+        CHECK(!std::ranges::contains(report.issues, index, &schema_issue::actual));
 }
 
 void inspect_relationships()

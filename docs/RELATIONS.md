@@ -135,7 +135,8 @@ Each operation that takes a name also accepts a record type.
 | `view_exists(db, name)` | `view_exists<T>(db)` | Boolean |
 | `inspect_columns(db, name)` | `inspect_columns<T>(db)` | Ordered `inspected_column` records with one-based positions |
 | `inspect_primary_key(db, name)` | `inspect_primary_key<T>(db)` | Column names in key order |
-| `inspect_indexes(db, name)` | `inspect_indexes<T>(db)` | Physical indexes with ordered key terms, including expression slots |
+| `inspect_checks(db, name)` | `inspect_checks<T>(db)` | Names, parsed CHECK predicates and validation status |
+| `inspect_indexes(db, name)` | `inspect_indexes<T>(db)` | Physical indexes with ordered key terms, including [parsed expressions and partial predicates](CONSTRAINTS.md#inspect-and-validate) |
 | `inspect_foreign_keys(db, name)` | `inspect_foreign_keys<T>(db)` | References with paired columns in constraint order |
 
 The scope is SQLite `main` or the PostgreSQL connection schema (default

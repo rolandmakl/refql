@@ -180,6 +180,8 @@ public:
                 for (auto& node : test.scalar)
                     if (node.operation == value_operation::field)
                         node.column.source_index = source;
+                    else if (node.operation == value_operation::schema_value)
+                        node.arguments = source;
                 for (auto& condition : test.nested) {
                     if (condition.test == relationship_test::count) {
                         condition.outer_source = source;

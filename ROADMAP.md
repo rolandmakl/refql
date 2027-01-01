@@ -667,7 +667,27 @@ and the [equivalent SQL measurements](docs/benchmarks/m29.md).
 
 ## M30 — CHECK constraints, partial indexes and expression indexes
 
-Planned. Explore a DDL-safe subset of expressions for constraints, index keys and predicates. Reject parameters and unsupported semantics. Cover creation and explicit inspection.
+[Usage and limitations](docs/CONSTRAINTS.md) · [SQL comparison and plans](docs/benchmarks/m30.md)
+
+| Step | Scope | Status |
+|---|---|---|
+| M30a | Probe constant evaluation of field, scalar and predicate builders. | Complete |
+| M30b | Discover `schema_of(std::type_identity<T>)` by ADL after the entity is complete. | Complete |
+| M30c | Carry CHECKs, ordered keys and optional predicates in the CREATE TABLE AST. | Complete |
+| M30d | Check row scope, Boolean predicates, duplicate names and repeated terms. | Complete |
+| M30e | Render named CHECKs using native row expressions. | Complete |
+| M30f | Compose simple and mixed-direction index keys. | Complete |
+| M30g | Support partial predicates and unique indexes independently and together. | Complete |
+| M30h | Support computed keys and mixed column and expression indexes. | Complete |
+| M30i | Generate SQLite and PostgreSQL DDL through backend resolution. | Complete |
+| M30j | Keep index definitions separate from relationship and conflict-target keys. | Complete |
+| M30k | Reuse captureless `schema_expr` factories in typed, dynamic, prepared and PMR queries. | Complete |
+| M30l | Extract SQLite CHECKs, partial predicates and expression keys from the catalog. | Complete |
+| M30m | Inspect PostgreSQL catalog expressions, index options and validation status. | Complete |
+| M30n | Compare named definitions in exact and compatible validation modes. | Complete |
+| M30o | Cover compile failures, enforcement, transaction recovery, drift and NULLs. | Complete |
+| M30p | Compare prepared SQL and query builders, plans, index sizes and write costs. | Complete |
+| M30q | Publish the guide, record the decision and verify relocated packages. | Complete |
 
 ## M31 — Date, time and duration expressions
 
@@ -1162,7 +1182,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M27 — SQL expression trees and parsing | M27a–M27p complete ([guide](docs/AST.md), [benchmarks](docs/BENCHMARKS.md#m27-sql-expression-trees)). |
 | M28 — AST-based query renderers | [M28a–M28j](#m28--ast-based-query-renderers) complete. [Paired renderer measurements](docs/benchmarks/m28.md). |
 | M29 — Database defaults, partial inserts and generated columns | [M29a–M29r](#m29--database-defaults-partial-inserts-and-generated-columns) complete. [SQL comparison](docs/benchmarks/m29.md). |
-| M30 — CHECK constraints, partial indexes and expression indexes | Planned |
+| M30 — CHECK constraints, partial indexes and expression indexes | [M30a–M30q](#m30--check-constraints-partial-indexes-and-expression-indexes) complete. [SQL comparison](docs/benchmarks/m30.md). |
 | M31 — Date, time and duration expressions | Planned |
 | M32 — Exact decimals and monetary values | Planned |
 | M33 — JSON storage, extraction and manipulation | Planned |

@@ -39,6 +39,13 @@ enum class schema_issue_kind
     generation_mismatch,
     generation_storage_mismatch,
     expression_indeterminate,
+    missing_check,
+    unexpected_check,
+    check_mismatch,
+    index_expression_mismatch,
+    index_predicate_mismatch,
+    index_order_mismatch,
+    index_uniqueness_mismatch,
 };
 
 struct schema_issue
