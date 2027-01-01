@@ -27,7 +27,8 @@ template<class T>
 consteval aggregate_input input_domain()
 {
     using enum aggregate_input;
-    if constexpr (std::same_as<T, float>)
+    if constexpr (decimal_value<T>) return sql::ast::decimal_domain(T::scale);
+    else if constexpr (std::same_as<T, float>)
         return real32;
     else if constexpr (std::same_as<T, double>)
         return real64;
@@ -104,10 +105,12 @@ struct aggregate_expression
             return std::type_identity<std::int64_t>{};
         } else {
             using value = typename Field::value_type;
-            if constexpr (Kind == aggregate_kind::average)
+            if constexpr (Kind == aggregate_kind::average && requires { typename Field::average_type; })
+                return std::type_identity<std::optional<typename Field::average_type>>{};
+            else if constexpr (Kind == aggregate_kind::average)
                 return std::type_identity<std::optional<double>>{};
             else if constexpr (Kind == aggregate_kind::sum) {
-                using total = std::conditional_t<fixed_duration<value>, value,
+                using total = std::conditional_t<fixed_duration<value> || decimal_value<value>, value,
                     std::conditional_t<std::integral<value>, std::int64_t, double>>;
                 return std::type_identity<std::optional<total>>{};
             } else {
@@ -226,7 +229,7 @@ template<detail::ordered_field Field>
     return detail::aggregate_expression<aggregate_kind::maximum, Field>{};
 }
 
-template<detail::typed_field Field> requires (detail::numeric_field<Field> || detail::fixed_duration<typename Field::value_type>)
+template<detail::typed_field Field> requires (detail::numeric_field<Field> || detail::decimal_value<typename Field::value_type> || detail::fixed_duration<typename Field::value_type>)
 [[nodiscard]] constexpr auto sum(Field)
 {
     return detail::aggregate_expression<aggregate_kind::sum, Field>{};

@@ -39,6 +39,7 @@ accessing its row.
 | C++ type | SQLite storage | Contract |
 |---|---|---|
 | Signed and unsigned integer types, including `int8_t` and `uint8_t` | INTEGER | Values must fit both SQLite's signed 64-bit range on bind and the requested C++ type on read. Plain `char` and Unicode character types have no default codec. |
+| `refql::decimal<S>`, `refql::money<Tag, S>` | INTEGER | Signed coefficient in the [declared scale](DECIMALS.md#storage-and-schema). |
 | `bool` | INTEGER | Only 0 and 1 are valid. |
 | `float`, `double` | REAL | Finite only. A REAL must be exactly representable in the requested type. For example, 0.1 stored as a double fails a float read, while a bound `0.1f` round-trips. |
 | `std::string` | TEXT | Sized UTF-8 bytes including embedded NUL. The caller supplies valid UTF-8. No independent validation or normalization. |

@@ -10,6 +10,22 @@ template<class Scope> class dynamic_number;
 
 namespace detail {
 
+// Currency tags never enter a backend. Preserve their identity while a
+// runtime field is erased, then use an ordinary int64 binding for the value.
+template<class T> inline constexpr char currency_identity{};
+struct decimal_sample
+{
+    unsigned scale;
+    const char* currency;
+    constexpr bool operator==(const decimal_sample&) const = default;
+};
+
+template<decimal_value T>
+constexpr decimal_sample sample_of()
+{
+    return {T::scale, monetary<T> ? &currency_identity<typename T::currency> : nullptr};
+}
+
 using numeric_parameter = std::variant<signed char, unsigned char, short, unsigned short, int, unsigned,
                                        long, unsigned long, long long, unsigned long long, float, double,
                                        std::chrono::sys_days, std::chrono::sys_seconds, time_of_day,
@@ -19,7 +35,7 @@ using numeric_parameter = std::variant<signed char, unsigned char, short, unsign
                                        std::chrono::seconds, std::chrono::milliseconds, std::chrono::microseconds>;
 
 template<class F>
-concept arithmetic_field = numeric_field<F> || (typed_field<F> && temporal<typename F::value_type>);
+concept arithmetic_field = numeric_field<F> || (typed_field<F> && (temporal<typename F::value_type> || decimal_value<typename F::value_type>));
 
 struct numeric_bindings : scalar_tag
 {
@@ -105,8 +121,8 @@ struct numeric_operations
     {
         auto expr = std::move(self).numeric();
         if (!expr) return refql::unexpected(std::move(expr.error()));
-        if (sql::ast::temporal_domain(expr->domain()))
-            return refql::unexpected(error{-1, -1, "use a temporal conversion", "expression"});
+        if (sql::ast::temporal_domain(expr->domain()) || sql::ast::decimal_domain(expr->domain()))
+            return refql::unexpected(error{-1, -1, "use an explicit domain conversion", "expression"});
         return std::move(*expr).template convert<T>();
     }
 
@@ -118,6 +134,31 @@ struct numeric_operations
     { return std::move(self).combine(value_operation::multiply, std::move(rhs)); }
     [[nodiscard]] auto divide(this auto self, auto rhs)
     { return std::move(self).combine(value_operation::divide, std::move(rhs)); }
+    [[nodiscard]] auto multiply(this auto self, auto rhs, unsigned scale, rounding mode = rounding::exact)
+        -> result<dynamic_number<Scope>>
+    {
+        auto expr = std::move(self).numeric();
+        if (!expr) return refql::unexpected(std::move(expr.error()));
+        return std::move(*expr).decimal(value_operation::multiply, std::move(rhs), scale, mode);
+    }
+    [[nodiscard]] auto divide(this auto self, auto rhs, unsigned scale, rounding mode = rounding::exact)
+        -> result<dynamic_number<Scope>>
+    {
+        auto expr = std::move(self).numeric();
+        if (!expr) return refql::unexpected(std::move(expr.error()));
+        return std::move(*expr).decimal(value_operation::divide, std::move(rhs), scale, mode);
+    }
+    [[nodiscard]] auto rescale(this auto self, unsigned scale, rounding mode = rounding::exact)
+        -> result<dynamic_number<Scope>>
+    {
+        auto expr = std::move(self).numeric();
+        if (!expr) return refql::unexpected(std::move(expr.error()));
+        if (!expr->fixed_ || scale > 18 || mode > rounding::half_even) return expr->invalid();
+        expr->fixed_->scale = scale;
+        expr->nodes_.push_back({value_operation::decimal_rescale, expr->domain()});
+        expr->nodes_.back().mode = mode;
+        return expr;
+    }
     [[nodiscard]] auto modulo(this auto self, auto rhs)
     { return std::move(self).combine(value_operation::modulo, std::move(rhs)); }
     [[nodiscard]] auto negate(this auto self) -> result<dynamic_number<Scope>>
@@ -137,7 +178,62 @@ class dynamic_number : public detail::numeric_operations<Scope>
     value_program nodes_;
     std::vector<detail::numeric_parameter> parameters_;
     detail::numeric_parameter sample_;
+    std::optional<detail::decimal_sample> fixed_;
     bool nullable_;
+
+    bool combine_fixed(value_operation& op, std::optional<detail::decimal_sample> right,
+                       aggregate_input rhs, std::optional<unsigned> target)
+    {
+        using enum value_operation;
+        auto integral = [](aggregate_input d) {
+            using enum aggregate_input;
+            return d == i8 || d == i16 || d == i32 || d == i64;
+        };
+        auto a = fixed_.value_or(detail::decimal_sample{});
+        auto b = right.value_or(detail::decimal_sample{});
+        if ((!fixed_ && !integral(domain())) || (!right && !integral(rhs))) return false;
+        if (op == add || op == subtract) {
+            if (!fixed_ || !right || a.currency != b.currency) return false;
+            op = op == add ? decimal_add : decimal_subtract;
+            a.scale = std::max(a.scale, b.scale);
+        } else if (op == multiply) {
+            if (a.currency && b.currency) return false;
+            op = decimal_multiply;
+            if (b.currency) a.currency = b.currency;
+            a.scale = target.value_or(a.scale + b.scale);
+        } else if (op == divide && target && fixed_) {
+            if (b.currency && a.currency != b.currency) return false;
+            op = decimal_divide;
+            if (b.currency) a.currency = nullptr;
+            a.scale = *target;
+        } else return false;
+        fixed_ = a;
+        return a.scale <= 18;
+    }
+
+    result<dynamic_number> decimal(value_operation op, auto rhs, std::optional<unsigned> scale, rounding mode) &&
+    {
+        if (mode > rounding::half_even) return invalid();
+        if constexpr (requires { { std::move(rhs).numeric() } -> std::same_as<result<dynamic_number>>; }) {
+            auto right = std::move(rhs).numeric();
+            if (!right) return refql::unexpected(std::move(right.error()));
+            if ((!fixed_ && !right->fixed_) || !combine_fixed(op, right->fixed_, right->domain(), scale)) return invalid();
+            nodes_.reserve_append(right->nodes_.size() + 1);
+            nodes_.append_range(right->nodes_);
+            parameters_.append_range(right->parameters_);
+            nullable_ |= right->nullable_;
+        } else if constexpr (detail::decimal_factor<decltype(rhs)>) {
+            constexpr auto other = detail::scalar_domain<decltype(rhs)>();
+            std::optional<detail::decimal_sample> sample;
+            if constexpr (detail::decimal_value<decltype(rhs)>) sample = detail::sample_of<decltype(rhs)>();
+            if ((!fixed_ && !sample) || !combine_fixed(op, sample, other, scale)) return invalid();
+            parameters_.emplace_back(detail::coefficient(rhs));
+            nodes_.push_back({value_operation::parameter, other});
+        } else return invalid();
+        nodes_.push_back({op, domain()});
+        nodes_.back().mode = mode;
+        return std::move(*this);
+    }
 
     static auto invalid()
     {
@@ -183,34 +279,48 @@ public:
     explicit dynamic_number(F)
         : nodes_{{value_operation::field, detail::scalar_domain<typename F::value_type>(),
                   detail::projected_column<Scope, F>()}},
-          sample_(std::in_place_type<typename F::value_type>),
-          nullable_(detail::is_optional<detail::projected_type<Scope, F>>) {}
+          nullable_(detail::is_optional<detail::projected_type<Scope, F>>)
+    {
+        using V = typename F::value_type;
+        if constexpr (detail::decimal_value<V>) {
+            fixed_ = detail::sample_of<V>();
+            sample_.template emplace<std::int64_t>();
+        } else sample_.template emplace<V>();
+    }
 
     [[nodiscard]] bool nullable() const noexcept { return nullable_; }
     [[nodiscard]] aggregate_input domain() const
     {
+        if (fixed_) return sql::ast::decimal_domain(fixed_->scale);
         return std::visit([](auto v) { return detail::scalar_domain<decltype(v)>(); }, sample_);
     }
 
     [[nodiscard]] result<dynamic_number> numeric() && { return std::move(*this); }
 
-    template<class T> requires (detail::numeric_type<detail::number_type<T>> || detail::temporal<detail::number_type<T>>)
+    template<class T> requires (detail::decimal_value<detail::number_type<T>> || detail::numeric_type<detail::number_type<T>> || detail::temporal<detail::number_type<T>>)
     [[nodiscard]] auto as(this auto self) -> result<detail::resolved_scalar<Scope, T>>
     {
-        if (!std::holds_alternative<detail::number_type<T>>(self.sample_) || self.nullable_ != detail::is_optional<T>)
-            return invalid();
+        using V = detail::number_type<T>;
+        if (self.nullable_ != detail::is_optional<T>) return invalid();
+        if constexpr (detail::decimal_value<V>) {
+            if (self.fixed_ != detail::sample_of<V>()) return invalid();
+        } else if (self.fixed_ || !std::holds_alternative<V>(self.sample_)) return invalid();
         return detail::resolved_scalar<Scope, T>(std::move(self.nodes_), std::move(self.parameters_));
     }
 
     [[nodiscard]] result<dynamic_number> combine(value_operation op, auto rhs) &&
     {
+        if (fixed_ || detail::decimal_value<decltype(rhs)>)
+            return std::move(*this).decimal(op, std::move(rhs), std::nullopt, rounding::exact);
         if (op < value_operation::add || op > value_operation::modulo
             || (op == value_operation::modulo && domain() >= aggregate_input::real32))
             return invalid();
         if constexpr (requires { { std::move(rhs).numeric() } -> std::same_as<result<dynamic_number>>; }) {
             auto right = std::move(rhs).numeric();
             if (!right) return refql::unexpected(std::move(right.error()));
-            if (sql::ast::temporal_domain(domain()) || sql::ast::temporal_domain(right->domain())) {
+            if (right->fixed_) {
+                if (!combine_fixed(op, right->fixed_, right->domain(), std::nullopt)) return invalid();
+            } else if (sql::ast::temporal_domain(domain()) || sql::ast::temporal_domain(right->domain())) {
                 if (!temporal_combine(op, right->domain())) return invalid();
             } else if (right->sample_.index() != sample_.index()) return invalid();
             nodes_.reserve_append(right->nodes_.size() + 1);

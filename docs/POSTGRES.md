@@ -148,6 +148,7 @@ object with both connection types in one process.
 | Signed 8/16, unsigned 8 bits | `smallint` |
 | Signed 32, unsigned 16 bits | `integer` |
 | Signed 64, unsigned 32/64 bits | `bigint`, through INT64_MAX |
+| `refql::decimal<S>`, `refql::money<Tag, S>` | `bigint` coefficient in the [declared scale](DECIMALS.md#storage-and-schema) |
 | `bool` | `boolean` |
 | `float`, `double` | `real`, `double precision`, finite only |
 | `std::string` | `text`, no embedded NUL |

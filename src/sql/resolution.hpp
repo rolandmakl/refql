@@ -269,6 +269,9 @@ class resolver
             } else if ((text != "'month'" && text != "'year'") || type(args[1]).kind != kind::timestamp)
                 return incompatible();
             result = {kind::timestamp, type(args[1]).nullable};
+        } else if (!rules_.fixed_types && name == "typeof") {
+            if (args.size() != 1) return arity();
+            result = {kind::text, false};
         } else if (!rules_.fixed_types && name == "unixepoch" && args.size() == 3) {
             auto literal = [&](auto id) {
                 auto item = std::get_if<ast::literal>(&tree_.node(id).value);

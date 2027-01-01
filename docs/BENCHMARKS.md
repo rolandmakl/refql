@@ -942,3 +942,11 @@ Run `./dev sqlite benchmark-temporal` or `./dev postgres benchmark-temporal`.
 The [100,000-event comparison](benchmarks/m31.md) reports prepared
 projection and monthly grouping costs for native SQL, SQL with input
 checks, typed queries and runtime-resolved queries.
+
+## M32 Exact decimals and monetary values
+
+Run `./dev sqlite benchmark-decimal` or `./dev postgres benchmark-decimal`.
+The [100,000-invoice comparison](benchmarks/m32.md) measures reads, an
+indexed range, tax calculation, exact sums and means, running balances
+and UPDATE with RETURNING. It also compares summing PostgreSQL BIGINT
+coefficients and native NUMERIC amounts.

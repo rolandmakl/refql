@@ -88,6 +88,8 @@ struct bound_relationship
     {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(operand)>, relationship_parameter>)
             values.push_back(operand);
+        else if constexpr (decimal_value<std::remove_cvref_t<decltype(operand)>>)
+            add_scalar(operand.raw());
         else if constexpr (requires { relationship_operand(operand); })
             add_scalar(relationship_operand(operand));
         else

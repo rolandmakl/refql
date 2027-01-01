@@ -6,6 +6,7 @@
 #include <refql/refql.hpp>
 #include <refql/sqlite/statement.hpp>
 
+#include <refql/decimal.hpp>
 #include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
@@ -184,6 +185,13 @@ struct codec<std::vector<std::byte>> : detail::builtin_reader<std::vector<std::b
     {
         return std::vector<std::byte>(bytes.begin(), bytes.end());
     }
+};
+
+template<refql::detail::decimal_value T>
+struct codec<T> : detail::builtin_reader<T, storage_class::integer>
+{
+    static result<void> bind(statement& stmt, int index, T v) { return bind_value(stmt, index, v.raw()); }
+    static result<T> decode(std::int64_t n) { return T::from_raw(n); }
 };
 
 template<refql::detail::temporal T>

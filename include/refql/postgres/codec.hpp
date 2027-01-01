@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <refql/decimal.hpp>
 #include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
@@ -147,6 +148,19 @@ struct codec<timestamptz>
     static constexpr auto type = data_type::timestamptz;
     static result<std::string> encode(const timestamptz&);
     static result<timestamptz> decode(std::string_view);
+};
+
+template<refql::detail::decimal_value T>
+struct codec<T>
+{
+    static constexpr auto type = data_type::bigint;
+    static result<std::string> encode(T v) { return detail::pack<std::int64_t>(v.raw()); }
+    static result<T> decode(std::string_view bytes)
+    {
+        auto n = detail::unpack<std::int64_t>(bytes);
+        if (!n) return codec_error("invalid decimal coefficient");
+        return T::from_raw(*n);
+    }
 };
 
 template<refql::detail::fixed_duration T>

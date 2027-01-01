@@ -3,6 +3,7 @@
 
 #include "state.hpp"
 #include "temporal.hpp"
+#include "decimal.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -47,6 +48,7 @@ bool matches(sqlite3_value* value, aggregate_input input) noexcept
     using enum aggregate_input;
     const auto type = sqlite3_value_type(value);
     if (type == SQLITE_NULL) return true;
+    if (sql::ast::decimal_domain(input)) return type == SQLITE_INTEGER;
     if (input == text) return type == SQLITE_TEXT;
     if (input == real32 || input == real64)
         return type == SQLITE_FLOAT && valid_real(sqlite3_value_double(value), input);
@@ -154,7 +156,15 @@ result<void> register_aggregate_check(sqlite3* db)
                                         nullptr, check_input, nullptr, nullptr, nullptr);
     if (rc != SQLITE_OK)
         return check(db, rc, "register aggregate input check");
-    rc = sqlite3_create_function_v2(db, "refql_checked", 3, flags, nullptr, checked_value, nullptr, nullptr, nullptr);
+    rc = sqlite3_create_function_v2(db, "refql_decimal", -1, flags, nullptr, decimal_value, nullptr, nullptr, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_window_function(db, "refql_decimal_sum", 1, flags, nullptr,
+            decimal_step<false>, decimal_final, decimal_final, decimal_step<true>, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_window_function(db, "refql_decimal_avg", 3, flags, nullptr,
+            decimal_step<false>, decimal_final, decimal_final, decimal_step<true>, nullptr);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_function_v2(db, "refql_checked", 3, flags, nullptr, checked_value, nullptr, nullptr, nullptr);
     auto add = [&]<aggregate_input Domain, bool Divisor = false>() {
         if (rc == SQLITE_OK)
             rc = sqlite3_create_function_v2(db, sql::sqlite_check_name(Domain, Divisor), 1, flags, nullptr,
@@ -184,6 +194,18 @@ std::string_view append_aggregate(sql::builder& out, std::span<const sql::ast::s
                                   std::string_view input, std::string_view filter)
 {
     using enum aggregate_kind;
+    if (sql::ast::decimal_domain(term.input) && (term.aggregate == sum || term.aggregate == average)) {
+        out.append(term.aggregate == sum ? "refql_decimal_sum(" : "refql_decimal_avg(");
+        if (input.empty()) sql::append_column(out, sources, term.column);
+        else out.append(input);
+        if (term.aggregate == average) {
+            auto shift = int(sql::ast::decimal_scale(term.domain)) - int(sql::ast::decimal_scale(term.input));
+            out.append(",").append(std::to_string(shift)).append(",").number(unsigned(term.mode));
+        }
+        out.append(")");
+        if (!filter.empty()) out.append(" FILTER (WHERE ").append(filter).append(")");
+        return {};
+    }
     switch (term.aggregate) {
     case count_rows: out.append("COUNT(*"); break;
     case count_distinct: out.append("COUNT(DISTINCT "); break;

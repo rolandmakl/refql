@@ -126,6 +126,15 @@ field selection and driver validation. This preserves the existing node
 layout and ADL dispatch. Schema expressions have a smaller deterministic
 subset that uses native SQL in both DDL and indexed lookups.
 
+[M32](docs/DECIMALS.md) maps exact fixed-point values to signed coefficients.
+The scalar domain encodes scale 0 through 18. Currency compatibility is
+checked where both C++ domains are available, including runtime field
+resolution. The renderer only needs scales and rounding. Scalar and
+aggregate equality include rounding, so changing a rounding policy changes
+the prepared shape. Both drivers retain the existing ADL operation boundary.
+SQLite and host arithmetic share the C++20 kernel. PostgreSQL uses native
+integer and numeric operations. See [D120](docs/DECISIONS.md#d120--fixed-point-decimals-and-currency-tags).
+
 M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
 groups. Each primary component is immutable through updates. The group
 establishes uniqueness. The C++26 layer owns typed key values and maps

@@ -30,9 +30,11 @@ inline bool valid_projection(projection_term term)
     case minimum:
     case maximum:
         return (term.input >= aggregate_input::i8 && term.input <= aggregate_input::timestamp)
-            || ast::temporal_domain(term.input);
+            || ast::temporal_domain(term.input) || ast::decimal_domain(term.input);
     case sum:
     case average:
+        if (ast::decimal_domain(term.input))
+            return term.aggregate == sum || (ast::decimal_domain(term.domain) && term.mode <= rounding::half_even);
         return (term.input >= aggregate_input::i8 && term.input <= aggregate_input::real64)
             || ast::duration_domain(term.input);
     }
@@ -164,6 +166,7 @@ inline result<void> validate(ast::select_statement query, std::size_t max_slots,
                 bool count = t.aggregate == aggregate_kind::count || t.aggregate == aggregate_kind::count_distinct;
                 if (!reductions || t.aggregate == aggregate_kind::none || test.nested.empty()
                     || test.nested.size() > 1u + input
+                    || (ast::decimal_domain(t.input) && t.aggregate == aggregate_kind::average && t.domain != node.domain)
                     || (input && (t.aggregate == aggregate_kind::count_rows || (!count && !valid_projection(t))))
                     || (!input && !valid_expression(t, false)))
                     return invalid_query("invalid aggregate argument");
@@ -737,6 +740,25 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             bool computed = t.computed();
             auto input = computed ? subexpression(test.nested.front()) : std::string{};
             auto filter = test.nested.size() > std::size_t(computed) ? subexpression(test.nested.back()) : std::string{};
+            if (prefix == '$' && t.aggregate == aggregate_kind::average && ast::decimal_domain(t.input)) {
+                // Both aggregates use exactly the same bound input, FILTER and frame.
+                // Reuse the SQL fragment so placeholders keep their original slots.
+                auto pos = sql.size();
+                if (!filter.empty()) sql.append(" FILTER (WHERE ").append(filter).append(")");
+                if (kind == window_kind::aggregate) over(term);
+                auto tail = sql.take_suffix(pos);
+                auto shift = int(ast::decimal_scale(t.domain)) - int(ast::decimal_scale(t.input));
+                sql.append("(SUM(").append(input).append(")").append(tail);
+                decimal_factor(sql, shift);
+                sql.append(")");
+                auto n = sql.take_suffix(pos);
+                sql.append("NULLIF(COUNT(").append(input).append(")").append(tail).append("::numeric");
+                decimal_factor(sql, -shift);
+                sql.append(",0)");
+                auto d = sql.take_suffix(pos);
+                append_ratio(sql, n, d, t.mode);
+                return;
+            }
             auto suffix = aggregate(sql, sources, t, input, filter);
             if (kind == window_kind::aggregate)
                 over(term);

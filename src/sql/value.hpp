@@ -5,6 +5,7 @@
 #include <refql/query/description.hpp>
 #include "builder.hpp"
 #include "temporal.hpp"
+#include "decimal.hpp"
 #include "temporal_schema.hpp"
 
 namespace refql::sql {
@@ -19,6 +20,7 @@ struct arithmetic_domain
 inline arithmetic_domain postgres_domain(aggregate_input domain)
 {
     using enum aggregate_input;
+    if (ast::decimal_domain(domain)) return {"bigint"};
     switch (domain) {
     case date: return {"date"};
     case clock_time: return {"time"};
@@ -46,6 +48,7 @@ inline arithmetic_domain postgres_domain(aggregate_input domain)
 inline constexpr const char* sqlite_check_name(aggregate_input domain, bool divisor = false)
 {
     using enum aggregate_input;
+    if (ast::decimal_domain(domain)) return "refql_i64";
     switch (domain) {
     case i8:     return divisor ? "refql_divisor_i8" : "refql_i8";
     case u8:     return divisor ? "refql_divisor_u8" : "refql_u8";
@@ -90,21 +93,24 @@ inline bool valid_arguments(const ast::scalar_node& node)
         }
         return true;
     };
+    const bool ordered = numeric(type) || type == text || ast::decimal_domain(type) || ast::temporal_domain(type);
     if (node.operation == schema_value)
-        return node.fragment && !node.fragment->fields.empty() && (numeric(type) || type == text || type == boolean || ast::temporal_domain(type));
+        return node.fragment && !node.fragment->fields.empty() && (ordered || type == boolean);
     if (node.arguments && node.arguments != count) return false;
+    if (decimal_operation(node.operation))
+        return valid_decimal(node, arg(0), count == 2 ? arg(1) : aggregate_input::none);
     if (ast::temporal_operation(node.operation))
         return ast::valid_temporal(node.operation, type, count ? arg(0) : aggregate_input::none,
                                   count == 2 ? arg(1) : aggregate_input::none);
     switch (node.operation) {
     case related_count: return type == i64;
-    case reduction: return ast::temporal_domain(type) || numeric(type) || type == text;
-    case field: case parameter: case group_key: return ast::temporal_domain(type) || numeric(type) || type == text || type == boolean;
+    case reduction: return ordered;
+    case field: case parameter: case group_key: return ordered || type == boolean;
     case predicate: return type == boolean;
     case negate:
-        return same() && numeric(type) && type != u8 && type != u16 && type != u32 && type != u64;
+        return same() && (numeric(type) || ast::decimal_domain(type)) && type != u8 && type != u16 && type != u32 && type != u64;
     case modulo: return same() && type >= i8 && type <= u64;
-    case absolute: return same() && (numeric(type) || ast::duration_domain(type));
+    case absolute: return same() && (numeric(type) || ast::decimal_domain(type) || ast::duration_domain(type));
     case add: case subtract: case multiply: case divide: return same() && numeric(type);
     case convert: return numeric(type) && numeric(arg(0));
     case coalesce: case concat: return count >= 2 && same() && (node.operation != concat || type == text);
@@ -245,6 +251,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
     std::size_t test = 0;
     auto enter = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
+        if (decimal_operation(op)) return append_decimal(out, node, pg, segment::before);
         if (ast::temporal_operation(op)) return append_temporal(out, node, pg, segment::before);
         if (external_value(op)) {
             if (op == group_key) column(node.column);
@@ -294,6 +301,16 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
                 out.append("::text)::").append(domain.type).append(" ELSE ");
                 column(node.column);
                 out.append(" END)");
+            } else if (pg && ast::decimal_domain(type)) {
+                // A later NUMERIC-to-BIGINT cast would otherwise silently
+                // round fractional input from a mismatched physical column.
+                out.append("(CASE WHEN pg_typeof(");
+                column(node.column);
+                out.append(") = 'bigint'::regtype THEN ");
+                column(node.column);
+                out.append(" ELSE ('invalid decimal coefficient type ' || pg_typeof(");
+                column(node.column);
+                out.append(")::text)::bigint END)");
             } else column(node.column);
         } else if (op == predicate)
             condition(program.conditions[test++]);
@@ -310,11 +327,13 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         }
     };
     auto between = [&](const ast::scalar_node& parent, const ast::scalar_node& child) {
+        if (decimal_operation(parent.operation)) return append_decimal(out, parent, pg, segment::between);
         if (ast::temporal_operation(parent.operation)) return append_temporal(out, parent, pg, segment::between);
         out.append(value_separator(parent, child, pg));
     };
     auto leave = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
+        if (decimal_operation(op)) return append_decimal(out, node, pg, segment::after);
         if (ast::temporal_operation(op)) return append_temporal(out, node, pg, segment::after);
         if (external_value(op) || op == schema_value) return;
         const auto domain = postgres_domain(node.domain);

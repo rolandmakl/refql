@@ -716,7 +716,28 @@ and the [equivalent SQL measurements](docs/benchmarks/m29.md).
 
 ## M32 — Exact decimals and monetary values
 
-Planned. Investigate explicit scale, rounding, overflow and exact comparison and aggregation across storage formats.
+[Decimal guide](docs/DECIMALS.md) · [SQL comparison](docs/benchmarks/m32.md)
+
+| Step | Scope | Status |
+|---|---|---|
+| M32a | C++20 fixed-point values with signed 64-bit coefficients and scales 0–18. | Complete |
+| M32b | Application-defined currency tags and checked unit compatibility. | Complete |
+| M32c | Exact text parsing, fixed-scale formatting and constexpr factories. | Complete |
+| M32d | Wide arithmetic, overflow checks and six explicit rounding modes. | Complete |
+| M32e | Integer codecs, optional values and PMR results on both backends. | Complete |
+| M32f | Compact AST scale domains, rounding metadata and operation validation. | Complete |
+| M32g | Typed operators, comparisons, rescaling, multiplication and division. | Complete |
+| M32h | Dynamic fields, erased currency checks and runtime result scales. | Complete |
+| M32i | SQLite checked scalar callbacks and wide sums with window inverses. | Complete |
+| M32j | PostgreSQL BIGINT storage and exact NUMERIC intermediates. | Complete |
+| M32k | Exact sums, averages, extrema, FILTER, grouping and HAVING. | Complete |
+| M32l | CTEs, running totals and sliding window averages. | Complete |
+| M32m | Mutations, RETURNING, upserts and relationship predicates. | Complete |
+| M32n | Defaults, checks, indexes, generated columns and native overflow guards. | Complete |
+| M32o | Prepared shape checks, streaming, borrowed views and async jobs. | Complete |
+| M32p | Boundary cases, rational reference tests and SQL differential tests. | Complete |
+| M32q | Prepared SQL comparisons on 100,000 invoices and storage sizes. | Complete |
+| M32r | Usage guide, design rationale and package relocation tests. | Complete |
 
 ## M33 — JSON storage, extraction and manipulation
 
@@ -1205,7 +1226,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M29 — Database defaults, partial inserts and generated columns | [M29a–M29r](#m29--database-defaults-partial-inserts-and-generated-columns) complete. [SQL comparison](docs/benchmarks/m29.md). |
 | M30 — CHECK constraints, partial indexes and expression indexes | [M30a–M30q](#m30--check-constraints-partial-indexes-and-expression-indexes) complete. [SQL comparison](docs/benchmarks/m30.md). |
 | M31 — Date, time and duration expressions | [M31a–M31r](#m31--date-time-and-duration-expressions) complete. [SQL comparison](docs/benchmarks/m31.md). |
-| M32 — Exact decimals and monetary values | Planned |
+| M32 — Exact decimals and monetary values | [M32a–M32r](#m32--exact-decimals-and-monetary-values) complete. [SQL comparison](docs/benchmarks/m32.md). |
 | M33 — JSON storage, extraction and manipulation | Planned |
 | M34 — Full-text search | Planned |
 | M35 — Advanced window frames and ordered set operations | Planned |

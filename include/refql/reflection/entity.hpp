@@ -1,6 +1,8 @@
 #ifndef REFQL_ENTITY_H
 #define REFQL_ENTITY_H
 
+#include <refql/decimal.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -48,7 +50,7 @@ struct default_value
     std::meta::info literal{};
     const char* text{};
 
-    template<class V> requires std::is_arithmetic_v<V>
+    template<class V> requires (std::is_arithmetic_v<V> || detail::decimal_value<V>)
     consteval explicit default_value(V value) : literal(std::meta::reflect_constant(value)) {}
 
     template<std::size_t N>

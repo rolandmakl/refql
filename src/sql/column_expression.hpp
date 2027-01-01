@@ -26,7 +26,7 @@ struct column_rules
     {
         if (!std::ranges::any_of(tree.nodes(), [&](auto& n) {
                 auto f = std::get_if<ast::function>(&n.value);
-                return f && calendar_function(tree.text(f->name));
+                return f && (calendar_function(tree.text(f->name)) || tree.text(f->name) == "decimal_checked");
             })) return resolve(tree, table, options);
         builder sql(tree.source().size() + 64);
         append_schema_fragment(sql, tree, postgres, [&](auto& n) { sql.append(tree.source(n.source)); });

@@ -18,8 +18,44 @@ inline void append_schema_fragment(builder& out, ast::tree_view tree, bool pg, a
 {
     auto nodes = tree.nodes();
     std::size_t offset = 0;
+    // Decimal schema arithmetic has direct fields and constants only.
+    // Lower each marker once. SQLite's integer overflow silently promotes
+    // to REAL, so make that branch fail using a native, deterministic ABS.
+    std::size_t marker = 0;
+    auto next_decimal = [&] {
+        for (; marker < nodes.size(); ++marker) {
+            auto f = std::get_if<ast::function>(&nodes[marker].value);
+            if (f && tree.text(f->name) == "decimal_checked") break;
+        }
+    };
+    next_decimal();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         auto& current = nodes[i];
+        if (marker < nodes.size() && current.source.offset >= nodes[marker].source.offset) {
+            auto range = nodes[marker].source;
+            out.append(tree.source().substr(offset, range.offset - offset));
+            auto f = std::get<ast::function>(nodes[marker].value);
+            auto inner = tree.node(tree.children(f.arguments).front()).source;
+            offset = inner.offset;
+            auto start = out.size();
+            for (; i < marker; ++i) {
+                if (!std::holds_alternative<ast::column>(nodes[i].value)) continue;
+                auto part = nodes[i].source;
+                out.append(tree.source().substr(offset, part.offset - offset));
+                column(nodes[i]);
+                offset = part.offset + part.length;
+            }
+            out.append(tree.source().substr(offset, inner.offset + inner.length - offset));
+            if (!pg) {
+                auto value = out.take_suffix(start);
+                out.append("(CASE typeof(").append(value)
+                   .append(") WHEN 'real' THEN abs(-9223372036854775808) ELSE ").append(value).append(" END)");
+            }
+            offset = range.offset + range.length;
+            ++marker;
+            next_decimal();
+            continue;
+        }
         if (!std::holds_alternative<ast::column>(current.value)) continue;
         auto range = current.source;
         std::string_view name;

@@ -2315,3 +2315,33 @@ without a tuple, which lets GCC reflect the constant in an annotation.
 Both DDL and reusable query fragments lower the same projection so an
 expression index can match. See the [guide](TEMPORAL.md) and
 [SQL comparison](benchmarks/m31.md).
+
+## D120 — Fixed-point decimals and currency tags
+
+M32 stores a signed 64-bit coefficient on both backends. This preserves
+integer indexing, binary transport and identical range limits. An external
+SQL consumer needs the unit and scale. The table catalog cannot establish
+either one. Applications own unit changes and data migration. PostgreSQL's
+native numeric codec remains a separate choice for arbitrary precision.
+
+Scale belongs to each AST domain. Tags are compile-time types or stable
+per-type identities while a dynamic expression is being checked. Passing
+them into the SQL renderer would add no information to the calculation.
+This keeps the existing scalar and projection size budgets. Rounding
+affects SQL generation and participates in prepared shape comparison.
+
+C++20 has no portable wide integer or fixed-point decimal. Use standard
+integer conversion, limits, arrays and midpoint, plus bounded base-ten
+limbs for products, aligned sums and exact division. The fixed upper bound
+follows from 64-bit coefficients, scales through 18 and signed SQL row
+counts. Checked arithmetic returns errors on the host. A database error
+aborts the statement under the normal backend transaction rules.
+
+Only the final sum or average must fit. SQLite's native SUM can overflow
+before larger positive and negative terms cancel. Its AVG uses floating
+point. Use one wider accumulator with inverse updates for sliding windows.
+PostgreSQL uses SUM over BIGINT with a numeric result and exact quotient
+and remainder for averaging. Round once at the requested scale. Keep
+persistent expressions within a deterministic native subset so other
+connections can write without installing refql callbacks. See the
+[guide](DECIMALS.md) and [measurements](benchmarks/m32.md).

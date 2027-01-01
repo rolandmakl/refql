@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <refql/metadata.hpp>
+#include <refql/decimal.hpp>
 #include <refql/sql/ast/branches.hpp>
 #include <refql/sql/ast/tree.hpp>
 
@@ -42,8 +43,24 @@ enum class aggregate_input : std::uint8_t
 {
     none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean,
     date, clock_time, timestamp_ms, timestamp_us,
-    span_days, span_hours, span_minutes, span_seconds, span_ms, span_us
+    span_days, span_hours, span_minutes, span_seconds, span_ms, span_us,
+    decimal_first, decimal_last = decimal_first + 18
 };
+
+constexpr bool decimal_domain(aggregate_input d)
+{
+    return d >= aggregate_input::decimal_first && d <= aggregate_input::decimal_last;
+}
+
+constexpr aggregate_input decimal_domain(unsigned scale)
+{
+    return scale <= 18 ? aggregate_input(unsigned(aggregate_input::decimal_first) + scale) : aggregate_input::none;
+}
+
+constexpr unsigned decimal_scale(aggregate_input d)
+{
+    return decimal_domain(d) ? unsigned(d) - unsigned(aggregate_input::decimal_first) : 0;
+}
 
 enum class assignment_kind : std::uint8_t { parameter, expression, column };
 
@@ -60,7 +77,8 @@ enum class value_operation : std::uint8_t {
     extract_hour, extract_minute, extract_second, extract_microsecond, date_part, time_part,
     start_week, start_month, start_quarter, start_year,
     floor_day, floor_hour, floor_minute, floor_second, floor_ms, floor_us,
-    time_cast, span_cast, ticks, temporal_add, temporal_subtract, add_days, add_months, add_years
+    time_cast, span_cast, ticks, temporal_add, temporal_subtract, add_days, add_months, add_years,
+    decimal_add, decimal_subtract, decimal_multiply, decimal_divide, decimal_rescale
 };
 
 // Only the typed schema builder can publish a native expression. Its
@@ -79,8 +97,9 @@ struct scalar_node
 {
     value_operation operation;
     aggregate_input domain;
-    bool odd = false; // Alternating CASE arms, set when attached.
-    bool native_test = false;
+    bool odd : 1 = false; // Alternating CASE arms, set when attached.
+    bool native_test : 1 = false;
+    rounding mode = rounding::exact;
     std::uint32_t arguments = 0; // Source position for schema_value.
     union {
         column_id column{};
@@ -110,7 +129,7 @@ struct scalar_node
         case extract_hour: case extract_minute: case extract_second: case extract_microsecond:
         case date_part: case time_part: case start_week: case start_month: case start_quarter: case start_year:
         case floor_day: case floor_hour: case floor_minute: case floor_second: case floor_ms: case floor_us:
-        case time_cast: case span_cast: case ticks:
+        case decimal_rescale: case time_cast: case span_cast: case ticks:
         case negate: case convert: case lower: case upper: case length: case trim:
         case absolute: case floor: case ceil: case is_null: case is_not_null: case logical_not:
             return 1;
@@ -121,7 +140,7 @@ struct scalar_node
     }
     constexpr bool operator==(const scalar_node& other) const
     {
-        return operation == other.operation && domain == other.domain && odd == other.odd && native_test == other.native_test
+        return operation == other.operation && domain == other.domain && mode == other.mode && odd == other.odd && native_test == other.native_test
             && arguments == other.arguments && links == other.links
             && (operation == value_operation::schema_value ? fragment == other.fragment : column == other.column);
     }
@@ -177,6 +196,7 @@ struct projection_term
     window_kind window = window_kind::none;
     bool related_count = false;
     aggregate_input domain = aggregate_input::none;
+    rounding mode = rounding::exact;
     // A computed term points to a scalar tree, a count to a subquery.
     // Either a column or a computed value can have a window child.
     std::uint32_t value_index = 0;

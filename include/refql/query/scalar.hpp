@@ -24,7 +24,7 @@ template<class T>
 using scalar_type_t = typename decltype(scalar_type<T>())::type;
 
 template<class T>
-concept scalar_type_supported = temporal<T> || numeric_type<T> || std::same_as<T, bool> || std::same_as<T, std::string>;
+concept scalar_type_supported = decimal_value<T> || temporal<T> || numeric_type<T> || std::same_as<T, bool> || std::same_as<T, std::string>;
 
 template<class V, class A>
 concept scalar_argument = (scalar_item<A> && std::same_as<V, scalar_type_t<A>>)

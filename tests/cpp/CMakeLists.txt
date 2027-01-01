@@ -24,7 +24,7 @@ foreach(standard IN LISTS hint_standards)
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
 
-foreach(probe IN ITEMS policy connection_factory connection_pool async_pool async_operation async_task async_delivery)
+foreach(probe IN ITEMS decimal policy connection_factory connection_pool async_pool async_operation async_task async_delivery)
     add_executable(${probe} ${probe}.cpp)
     refql_use_cxx20(${probe})
     target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)
@@ -43,6 +43,12 @@ set_tests_properties(connection_pool async_pool async_operation async_task async
 add_test(NAME policy.invalid COMMAND ${CMAKE_COMMAND}
     -DCXX=${CMAKE_CXX_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
     -P ${CMAKE_CURRENT_SOURCE_DIR}/invalid_policy.cmake)
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME decimal.reference COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/decimal_reference.py $<TARGET_FILE:decimal>)
+endif()
 
 if(NOT REFQL_BUILD_MAPPING)
     return()

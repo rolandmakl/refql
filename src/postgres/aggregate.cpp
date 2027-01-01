@@ -10,6 +10,7 @@ namespace {
 data_type storage(aggregate_input input)
 {
     using enum aggregate_input;
+    if (sql::ast::decimal_domain(input)) return data_type::bigint;
     switch (input) {
     case i8: case u8: case i16: return data_type::smallint;
     case u16: case i32:         return data_type::integer;

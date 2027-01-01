@@ -73,6 +73,7 @@ struct reduction : scalar_tag, programmed_aggregate_tag
             shape.scalar = std::move(tmp.nodes);
             shape.nested = std::move(tmp.conditions);
         };
+        if constexpr (requires { typename Input::average_type; }) expr.reduction.mode = input.mode;
         if constexpr (computed<Input>) append(input);
         else expr.reduction.domain = aggregate_input::none;
         if constexpr (!std::same_as<Filter, no_operand>) append(test);
@@ -131,7 +132,7 @@ template<detail::row_value T> requires (!std::same_as<typename T::value_type, bo
 template<detail::row_value T> requires (!std::same_as<typename T::value_type, bool>)
 [[nodiscard]] auto max(T value) { return detail::reduce<aggregate_kind::maximum>(std::move(value)); }
 
-template<detail::row_value T> requires (detail::number<T> || detail::fixed_duration<typename T::value_type>)
+template<detail::row_value T> requires (detail::number<T> || detail::decimal_value<typename T::value_type> || detail::fixed_duration<typename T::value_type>)
 [[nodiscard]] auto sum(T value) { return detail::reduce<aggregate_kind::sum>(std::move(value)); }
 
 template<detail::row_value T> requires (detail::number<T> || detail::fixed_duration<typename T::value_type>)

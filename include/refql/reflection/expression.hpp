@@ -73,6 +73,8 @@ class schema_builder
         return push(start, ast::special{static_cast<ast::special_value_kind>(value)});
     }
 
+    template<decimal_value V> constexpr id emit(V v) { return emit(v.raw()); }
+
     template<class V> requires (std::is_arithmetic_v<V> || std::same_as<V, std::string>)
     constexpr id emit(const V& v)
     {
@@ -212,7 +214,24 @@ class schema_builder
                           "refql: temporal schema functions require a whole-second column");
         }
         static_assert(Op != value::statement_time, "refql: statement time is unavailable in schema expressions");
-        if constexpr (Op == value::conditional) {
+        if constexpr (Op == value::decimal_add || Op == value::decimal_subtract || Op == value::decimal_multiply) {
+            static_assert(Op == value::decimal_multiply || ((decimal_traits<scalar_type_t<A>>::scale == V::scale) && ...),
+                          "refql: mixed scale schema arithmetic needs an explicit conversion");
+            static_assert(((!scalar_item<A> || typed_field<A>) && ...),
+                          "refql: persistent decimal arithmetic requires direct fields or literals");
+            static_assert(Op != value::decimal_multiply || (decimal_traits<scalar_type_t<A>>::scale + ...) == V::scale,
+                          "refql: persistent decimal products must keep their natural scale");
+            text() += "decimal_checked";
+            ast::text_id marker{range(start)};
+            text() += '(';
+            auto begin = position();
+            text() += '(';
+            constexpr auto operation = Op == value::decimal_add ? op::add :
+                                       Op == value::decimal_subtract ? op::subtract : op::multiply;
+            auto child = binary(begin, emit(std::get<0>(e.args)), operation, std::get<1>(e.args));
+            text() += ')';
+            return push(start, ast::function{marker, builder_.append(std::array{child})});
+        } else if constexpr (Op == value::conditional) {
             text() += "CASE";
             std::array<id, count> args;
             std::size_t n = 0;

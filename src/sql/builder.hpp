@@ -57,6 +57,14 @@ public:
         return number(slot);
     }
 
+    std::size_t size() const { return text_.size(); }
+    std::string take_suffix(std::size_t start)
+    {
+        auto result = text_.substr(start);
+        text_.resize(start);
+        return result;
+    }
+
     [[nodiscard]] std::string finish() && { return std::move(text_); }
 };
 
