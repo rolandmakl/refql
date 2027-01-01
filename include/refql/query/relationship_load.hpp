@@ -23,28 +23,28 @@ template<class Q>
 using relation_projection_t = std::remove_cvref_t<decltype(relation_projection(std::declval<const Q&>()))>;
 
 template<class Q>
-struct relation_storage<Q, memory_resource>
+struct relation_storage<Q, pmr::memory_resource>
 {
     using row = typename pmr_decoder<relation_projection_t<Q>>::row_type;
 };
 
 template<class Edge>
-using allocated_child = typename relation_storage<typename Edge::query_type, memory_resource>::row;
+using allocated_child = typename relation_storage<typename Edge::query_type, pmr::memory_resource>::row;
 
 template<class Edge>
 using allocated_group = std::conditional_t<Edge::single, std::optional<allocated_child<Edge>>,
                                           std::pmr::vector<allocated_child<Edge>>>;
 
 template<class Base, class Mapping, class... Edges>
-struct relation_storage<hierarchy<Base, Mapping, Edges...>, memory_resource>
+struct relation_storage<hierarchy<Base, Mapping, Edges...>, pmr::memory_resource>
 {
-    using components = std::tuple<typename relation_storage<Base, memory_resource>::row, allocated_group<Edges>...>;
+    using components = std::tuple<typename relation_storage<Base, pmr::memory_resource>::row, allocated_group<Edges>...>;
     using row = typename decltype(Mapping::template allocated<components>())::type;
     using rows = std::pmr::vector<row>;
 };
 
 template<hierarchy_query Q>
-struct result_storage<Q> : std::type_identity<typename relation_storage<Q, memory_resource>::row> {};
+struct result_storage<Q> : std::type_identity<typename relation_storage<Q, pmr::memory_resource>::row> {};
 
 template<class Q, class Storage>
 using stored_rows = typename relation_storage<Q, Storage>::rows;
@@ -52,7 +52,7 @@ using stored_rows = typename relation_storage<Q, Storage>::rows;
 template<class Container, class Storage>
 Container container_for(Storage memory)
 {
-    if constexpr (std::same_as<Storage, memory_resource> && requires { typename Container::allocator_type; })
+    if constexpr (std::same_as<Storage, pmr::memory_resource> && requires { typename Container::allocator_type; })
         return Container(&memory.resource);
     else
         return Container{};
@@ -83,7 +83,7 @@ template<class P, class Storage>
 auto relation_decoder(const P& projection, Storage memory)
 {
     using T = typename P::row_type;
-    if constexpr (std::same_as<Storage, memory_resource>) {
+    if constexpr (std::same_as<Storage, pmr::memory_resource>) {
         using decoder = pmr_decoder<P>;
         if constexpr (requires(decoder d) { d.columns; })
             return decoder{&memory.resource, relation_layout<T>()};
@@ -162,7 +162,7 @@ template<class Q, class Storage>
 struct relation_leaf : std::type_identity<typename relation_projection_t<Q>::row_type> {};
 
 template<class Q>
-struct relation_leaf<Q, memory_resource> : std::type_identity<typename pmr_decoder<relation_projection_t<Q>>::row_type> {};
+struct relation_leaf<Q, pmr::memory_resource> : std::type_identity<typename pmr_decoder<relation_projection_t<Q>>::row_type> {};
 
 template<class Q, class Storage>
 using relation_row = typename relation_leaf<Q, Storage>::type;
@@ -268,7 +268,7 @@ struct hierarchy_loader
     template<class Q, class Rows>
     auto assemble(const Q& q, Rows& parents) -> result<stored_rows<Q, Storage>>
     {
-        using tuple = typename std::conditional_t<std::same_as<Storage, memory_resource>,
+        using tuple = typename std::conditional_t<std::same_as<Storage, pmr::memory_resource>,
             relation_storage<Q, Storage>, Q>::components;
         using result_rows = stored_rows<Q, Storage>;
         using output = typename result_rows::value_type;
@@ -320,7 +320,7 @@ struct hierarchy_loader
         };
         auto decoder = make_relation_decoder(q, memory);
         std::vector<decoded_row<Q, Storage>> parents;
-        if constexpr (std::same_as<Storage, memory_resource>)
+        if constexpr (std::same_as<Storage, pmr::memory_resource>)
             parents.reserve(size ? std::min<std::size_t>(size, memory.reserve_rows) : memory.reserve_rows);
         auto records = collect_decoded(size ? *step.page : step.statement, {}, write, decoder, std::move(parents));
         if (!records) return refql::unexpected(std::move(records.error()));

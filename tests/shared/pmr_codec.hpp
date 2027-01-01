@@ -6,9 +6,14 @@
 
 namespace pmr_tests {
 
-using text = std::pmr::string;
-using bytes = std::pmr::vector<std::byte>;
+using text = refql::pmr::string;
+using bytes = refql::pmr::bytes;
 using test::require;
+
+static_assert(std::same_as<text, std::pmr::string>);
+static_assert(std::same_as<bytes, std::pmr::vector<std::byte>>);
+static_assert(std::same_as<refql::pmr::vector<int>, std::pmr::vector<int>>);
+static_assert(std::same_as<refql::pmr::polymorphic_allocator<>, std::pmr::polymorphic_allocator<>>);
 
 template<class Writer>
 void bind(Writer& out)

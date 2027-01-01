@@ -92,7 +92,7 @@ void queries(auto& db, auto& tx)
     std::pmr::monotonic_buffer_resource arena;
     auto d = refql::dynamic_select<product>();
     d.where(active).where(normalized == "book").where(cheap);
-    auto rows = require(refql::execute(db, d, refql::memory_resource{arena}));
+    auto rows = require(refql::execute(db, d, refql::pmr::memory_resource{arena}));
     CHECK(rows.size() == 1 && rows.front().id == 1 && rows.front().sku.get_allocator().resource() == &arena);
     CHECK(require(refql::execute(db, refql::select<product>().where(cheap))).size() == 1);
     CHECK(require(refql::execute(db, refql::select<product>().where(

@@ -3,7 +3,7 @@
 
 #include <refql/async.hpp>
 
-namespace refql { struct memory_resource; }
+namespace refql::pmr { struct memory_resource; }
 
 namespace refql::async {
 
@@ -109,14 +109,14 @@ public:
         return schedule([](Plan& plan) { return plan.execute(); }, options);
     }
 
-    template<class Input, std::same_as<memory_resource> Memory>
+    template<class Input, std::same_as<pmr::memory_resource> Memory>
         requires requires(Plan& plan, Input& input, Memory memory) { plan.execute(input, memory); }
     [[nodiscard]] auto execute(Input input, Memory memory, submission_options options = {}) const
     {
         return submit_input(std::move(input), options, memory);
     }
 
-    template<class Input, std::same_as<memory_resource> Memory>
+    template<class Input, std::same_as<pmr::memory_resource> Memory>
         requires requires(Plan& plan, Input& input, Memory memory) { plan.execute_batch(input, memory); }
     [[nodiscard]] auto execute_batch(Input input, Memory memory, submission_options options = {}) const
     {

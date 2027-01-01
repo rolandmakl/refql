@@ -509,10 +509,10 @@ are stored.
 **Allocator-aware materialization (C18).** [PMR helpers](docs/PMR.md)
 construct text and BLOB members directly in a caller-supplied memory
 resource. The C++20 codecs use the existing checked row readers.
-`materialize_pmr` generates an aggregate from the persisted member list
+`refql::pmr::materialize` generates an aggregate from the persisted member list
 and can copy a borrowed record during its callback. The caller owns
 the resource and must keep it alive through record destruction.
-An explicit `memory_resource` argument selects a result decoder and
+An explicit `refql::pmr::memory_resource` argument selects a result decoder and
 container at execution. The ordinary and PMR paths share query shape
 checks, binding, backend ADL hooks and transaction behavior. A prepared
 plan can alternate between them. The driver keeps its parameter storage.

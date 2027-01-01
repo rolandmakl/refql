@@ -14,7 +14,7 @@ struct relationship_page
 namespace detail {
 
 template<class S>
-concept relationship_storage = std::same_as<S, ordinary_storage> || std::same_as<S, memory_resource>;
+concept relationship_storage = std::same_as<S, ordinary_storage> || std::same_as<S, pmr::memory_resource>;
 
 template<class Row>
 struct move_row

@@ -111,7 +111,7 @@ void runtime(driver::connection& db)
     CHECK((require(plan.execute(build(x, false, 5))) == std::vector{20,24}));
 
     std::pmr::monotonic_buffer_resource arena;
-    refql::memory_resource memory{arena};
+    refql::pmr::memory_resource memory{arena};
     auto named = q.project<summary>(refql::into<^^summary::name>(name), refql::into<^^summary::total>(checked));
     auto results = require(refql::execute(db, named, memory));
     CHECK(results.get_allocator().resource() == &arena);

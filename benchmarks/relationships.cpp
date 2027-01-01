@@ -383,13 +383,13 @@ try {
     measure("relationships/through", [&](auto consume) { consume(take(refql::execute(db, via))); });
     measure("relationships/arena", [&](auto consume) {
         std::pmr::monotonic_buffer_resource arena;
-        consume(take(refql::execute(db, query, refql::memory_resource{arena, 1000})));
+        consume(take(refql::execute(db, query, refql::pmr::memory_resource{arena, 1000})));
     });
     bench::counting_resource upstream;
     {
         std::pmr::monotonic_buffer_resource arena(&upstream);
         bench::counting_resource clients(arena);
-        verify(take(refql::execute(db, query, refql::memory_resource{clients, 1000})));
+        verify(take(refql::execute(db, query, refql::pmr::memory_resource{clients, 1000})));
         std::cout << "PMR requests " << clients.stats().allocations << ", upstream "
                   << upstream.stats().allocations << ", peak bytes " << upstream.stats().peak << '\n';
     }

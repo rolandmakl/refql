@@ -483,7 +483,7 @@ and [shared integration tests](tests/query/relationships.cpp). M21 and M22 remai
 | M23g | Positional named aggregate projections. |
 | M23h | Explicit `into`, `root` and zero-based `included<I>` mappings. |
 | M23i | Flattened fields, hidden association keys and projected junction payloads. |
-| M23j | Recursive caller-owned PMR result storage and `pmr_result_t`. |
+| M23j | Recursive caller-owned PMR result storage and `refql::pmr::result_t`. |
 | M23k | Bounded position-based batches and common ADL dispatch. |
 | M23l | SQLite execution with the connection's variable limit. |
 | M23m | PostgreSQL execution with typed parameter casts. |
@@ -790,7 +790,7 @@ the existing execution paths and allocation defaults. See
 | C18d | Complete. [Generated PMR records](include/refql/pmr.hpp) with persisted C++ names and transformed field types. |
 | C18e | Complete. [Resource propagation and exhaustion](tests/mapping/pmr.cpp), [codec checks](tests/shared/pmr_codec.hpp) and [borrowed row copies](tests/shared/views.hpp). |
 | C18f | Complete. [Isolated replay](benchmarks/pmr.cpp) with ordinary, direct PMR, monotonic and pool allocation. |
-| C18g | Complete. Explicit `memory_resource{resource, reserve_rows}` with an optional capacity hint and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs). |
+| C18g | Complete. Explicit `refql::pmr::memory_resource{resource, reserve_rows}` with an optional capacity hint and [custom allocator-aware codecs](docs/PMR.md#custom-allocator-aware-codecs). |
 | C18h | Complete. CRUD reads, ordered bulk lookup, key vectors and RETURNING. Original key types and transaction rules are preserved. |
 | C18i | Complete. Typed and runtime SELECTs, scalar, tuple, named, mapped and grouped projections, dynamic rows and batches. |
 | C18j | Complete. Per-execution prepared results, owning streams, single-row queries and reusable raw-row decoders. |

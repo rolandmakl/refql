@@ -397,7 +397,7 @@ public:
         });
     }
 
-    template<std::same_as<memory_resource> Memory> requires (!std::is_void_v<Projection>)
+    template<std::same_as<pmr::memory_resource> Memory> requires (!std::is_void_v<Projection>)
     [[nodiscard]] auto execute(const returning_write<Query, Projection>& query, Memory memory)
     {
         return returning_rows(query, [&](auto& write) {

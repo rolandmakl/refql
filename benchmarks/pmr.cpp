@@ -138,15 +138,15 @@ sample run(mode kind, driver::connection& db, const auto& query, const std::vect
             selected = &arena.emplace(base);
         bench::counting_resource client(*selected);
         auto* destination = instrument ? &client : selected;
-        std::pmr::vector<refql::pmr_record<T>> rows(destination);
+        refql::pmr::vector<refql::pmr::record<T>> rows(destination);
         if (kind >= mode::sql_arena) {
             const auto hint = kind == mode::sql_growing ? 0 : input.size();
-            rows = take(refql::execute(db, query, refql::memory_resource{*destination, hint}));
+            rows = take(refql::execute(db, query, refql::pmr::memory_resource{*destination, hint}));
         } else {
             if (kind != mode::growing)
                 rows.reserve(input.size());
             for (const auto& row : input)
-                rows.push_back(refql::materialize_pmr(row, *destination));
+                rows.push_back(refql::pmr::materialize(row, *destination));
         }
         built = timer::now();
         check(s, rows, input);

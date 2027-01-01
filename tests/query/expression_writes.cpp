@@ -47,7 +47,7 @@ void writes(driver::connection& db)
     };
     auto plan = require(refql::prepare_update(db, build(0, "?")));
     std::pmr::monotonic_buffer_resource arena;
-    auto values = require(plan.execute(build(1, "!"), refql::memory_resource{arena}));
+    auto values = require(plan.execute(build(1, "!"), refql::pmr::memory_resource{arena}));
     CHECK(values.size() == 1 && values[0].title == "APPLE!" && values[0].total == 30);
     CHECK(values[0].title.get_allocator().resource() == &arena);
 
@@ -78,7 +78,7 @@ void writes(driver::connection& db)
     };
     auto mixed_plan = require(refql::prepare_update(db, mixed("id")));
     CHECK(!mixed_plan.execute(mixed("units")));
-    auto output = require(mixed_plan.execute(mixed("id"), refql::memory_resource{arena}));
+    auto output = require(mixed_plan.execute(mixed("id"), refql::pmr::memory_resource{arena}));
     CHECK(std::get<1>(output.front()) == "APPLE.");
     CHECK(std::get<1>(output.front()).get_allocator().resource() == &arena);
 
@@ -112,7 +112,7 @@ void inserts(driver::connection& db)
     auto prepared = require(refql::prepare_insert(db, copy("id", 1)));
     CHECK(!prepared.execute(copy("units", 1)));
     std::pmr::monotonic_buffer_resource arena;
-    auto output = require(prepared.execute(copy("id", 100), refql::memory_resource{arena}));
+    auto output = require(prepared.execute(copy("id", 100), refql::pmr::memory_resource{arena}));
     CHECK(std::get<0>(output.front()) == 105 && std::get<1>(output.front()) == "APPLE!?");
     CHECK(std::get<1>(output.front()).get_allocator().resource() == &arena);
 }
@@ -136,7 +136,7 @@ void links(driver::connection& db)
     auto tree = refql::select<item>().order_by(id.ascending()).project(refql::lower(name)).include(children);
     auto plan = require(refql::prepare_select(db, tree));
     std::pmr::monotonic_buffer_resource arena;
-    auto nested = require(plan.execute(tree, refql::memory_resource{arena}));
+    auto nested = require(plan.execute(tree, refql::pmr::memory_resource{arena}));
     CHECK(std::get<0>(nested[0]) == "apple" && std::get<1>(nested[0]).front() == 15);
     CHECK(std::get<1>(nested[2]).empty());
 }

@@ -419,7 +419,7 @@ public:
         });
     }
 
-    template<std::same_as<memory_resource> Memory> requires (!insert_command<Q>)
+    template<std::same_as<pmr::memory_resource> Memory> requires (!insert_command<Q>)
     auto execute(const same_insert<Q> auto& query, Memory memory)
     {
         return invoke(query, [&](auto& write) {

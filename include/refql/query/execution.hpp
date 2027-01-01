@@ -8,7 +8,7 @@
 #include <refql/query/dynamic_select.hpp>
 #include <refql/query/borrowed.hpp>
 
-namespace refql { struct memory_resource; }
+namespace refql::pmr { struct memory_resource; }
 
 namespace refql::detail {
 

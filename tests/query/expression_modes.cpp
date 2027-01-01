@@ -91,7 +91,7 @@ void modes(driver::connection& db, const auto& q, const records& expected)
     }
 
     std::pmr::monotonic_buffer_resource arena;
-    refql::memory_resource memory{arena, expected.size()};
+    refql::pmr::memory_resource memory{arena, expected.size()};
     auto rows = require(plan.execute(q, memory));
     CHECK(rows.get_allocator().resource() == &arena && rows.size() == expected.size());
     auto cursor = require(plan.stream(q, memory));
@@ -132,7 +132,7 @@ int main()
     auto factory = driver::connection_factory{info};
 #endif
     std::pmr::synchronized_pool_resource arena;
-    refql::memory_resource memory{arena};
+    refql::pmr::memory_resource memory{arena};
     auto workers = require(ra::make_pool(factory));
     auto expected = require(workers.submit([](driver::connection& db) -> refql::result<records> {
         require(refql::create_table<m25_line>(db));

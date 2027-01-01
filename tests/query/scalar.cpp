@@ -48,7 +48,7 @@ void query_arena(driver::connection& db)
     std::pmr::monotonic_buffer_resource query_storage, result_storage;
     auto q = build(query_storage, 0);
     CHECK((require(refql::execute(db, q)) == std::vector<int>{2, 20, 0}));
-    auto rows = require(plan.execute(build(query_storage, 1), refql::memory_resource{result_storage}));
+    auto rows = require(plan.execute(build(query_storage, 1), refql::pmr::memory_resource{result_storage}));
     CHECK(rows.get_allocator().resource() == &result_storage);
     CHECK((std::ranges::equal(rows, std::array{2, 20})));
 
@@ -226,7 +226,7 @@ void runtime(driver::connection& db)
     };
     auto plan = require(refql::prepare_select(db, build("?", 3, false)));
     std::pmr::monotonic_buffer_resource arena;
-    auto values = require(plan.execute(build("!'", 1, false), refql::memory_resource{arena}));
+    auto values = require(plan.execute(build("!'", 1, false), refql::pmr::memory_resource{arena}));
     CHECK(values.size() == 2 && values[0].label == "APPLE!'" && values[1].label == "P");
     CHECK(values[0].label.get_allocator().resource() == &arena);
     CHECK(!plan.execute(build("?", 3, true)));

@@ -52,9 +52,10 @@ int main()
     CHECK(data.size()==3 && data[0].authors[0].name=="b" && data[2].authors.empty());
     auto plan = require(refql::prepare_select(db, flattened));
     std::pmr::monotonic_buffer_resource arena;
-    auto values = require(plan.execute(flattened, refql::memory_resource{arena}));
-    static_assert(std::same_as<decltype(values)::value_type, refql::pmr_result_t<report>>);
-    static_assert(std::same_as<decltype(values)::value_type, refql::pmr_result_t<decltype(flattened)>>);
+    auto values = require(plan.execute(flattened, refql::pmr::memory_resource{arena}));
+    static_assert(std::same_as<decltype(values)::value_type, refql::pmr::result_t<report>>);
+    static_assert(std::same_as<refql::pmr_result_t<report>, refql::pmr::result_t<report>>);
+    static_assert(std::same_as<decltype(values)::value_type, refql::pmr::result_t<decltype(flattened)>>);
     CHECK(values[0].authors[1].name.get_allocator().resource()==&arena);
     auto cursor = require(refql::stream(db, inferred, refql::relationship_page{1}));
     CHECK(require(cursor.next()).has_value());
@@ -74,7 +75,7 @@ int main()
     CHECK(require(refql::execute(db, explicit_root))[1].info.title == "two");
     auto nested = refql::select<credit>().order_by(position_field.ascending()).include(refql::to_one(by_author));
     auto combined = ordered.include(refql::to_many(by_book, nested)).include(authors.project(name));
-    auto graph = require(refql::execute(db, combined, refql::memory_resource{arena}));
+    auto graph = require(refql::execute(db, combined, refql::pmr::memory_resource{arena}));
     CHECK(std::get<1>(std::get<1>(graph[0])[0])->name == "b");
     CHECK(std::get<2>(graph[0]).get_allocator().resource() == &arena);
     CHECK(std::get<2>(graph[2]).empty());
@@ -88,7 +89,7 @@ int main()
 
     auto title_field = require(ordered.resolve("title"));
     auto partial = require(ordered.dynamic().project(title_field)).include(authors.project(name));
-    auto dynamic_roots = require(refql::execute(db, partial, refql::memory_resource{arena}));
+    auto dynamic_roots = require(refql::execute(db, partial, refql::pmr::memory_resource{arena}));
     CHECK(std::get<0>(dynamic_roots[0]).size() == 1);
     CHECK(!std::get<0>(dynamic_roots[0]).get_ref(refql::field<^^book::id>));
     CHECK(std::get<1>(dynamic_roots[1])[0] == "a");
@@ -101,7 +102,7 @@ int main()
     auto dynamic = ordered.dynamic().include(require(runtime.where(require(rank.greater(0)))
         .order_by(rank.ascending()).limit(1).project(selected)));
     auto prepared = require(refql::prepare_select(db, dynamic));
-    auto dynamic_rows = require(prepared.execute(dynamic, refql::memory_resource{arena}));
+    auto dynamic_rows = require(prepared.execute(dynamic, refql::pmr::memory_resource{arena}));
     auto& row = std::get<1>(dynamic_rows[0])[0];
     CHECK(require(row.get_ref(name)).get() == "b");
     CHECK(require(row.get_ref(name)).get().get_allocator().resource() == &arena);
@@ -110,7 +111,7 @@ int main()
     CHECK(!prepared.execute(changed));
     CHECK(!refql::execute(db, ordered.include(authors.limit(-1))));
     auto limited = ordered.where(refql::field<^^book::id> > 0).limit(2).offset(1).include(authors);
-    auto pages = require(refql::stream(db, limited, refql::memory_resource{arena}, refql::relationship_page{1}));
+    auto pages = require(refql::stream(db, limited, refql::pmr::memory_resource{arena}, refql::relationship_page{1}));
     CHECK(std::get<0>(*require(pages.next())).id == 2);
     CHECK(std::get<0>(*require(pages.next())).id == 3);
     CHECK(!require(pages.next()));
@@ -163,7 +164,7 @@ void additional(driver::connection& db)
     constexpr auto via = refql::through_keys(link, refql::relationship_of<^^placement::book_id>);
     auto root = refql::select<shelf>().order_by(refql::field<^^shelf::tenant>.ascending());
     std::pmr::monotonic_buffer_resource arena;
-    auto rows = require(refql::execute(db, root.include(via).include(refql::to_many(link)), refql::memory_resource{arena}));
+    auto rows = require(refql::execute(db, root.include(via).include(refql::to_many(link)), refql::pmr::memory_resource{arena}));
     CHECK(std::get<1>(rows[0]).size() == 1 && std::get<1>(rows[1])[0].id == 2);
     CHECK(std::get<2>(rows[1])[0].number->get_allocator().resource() == &arena);
     auto same = require(refql::resolve_relationship<placement, shelf>({"tenant", "number"}));
@@ -201,7 +202,7 @@ void async_checks()
 {
     namespace ra = refql::async;
     std::pmr::synchronized_pool_resource arena;
-    refql::memory_resource memory{arena};
+    refql::pmr::memory_resource memory{arena};
 #ifdef DB_sqlite
     auto workers = require(ra::make_pool(driver::connection_factory{":memory:"}));
 #else

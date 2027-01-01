@@ -19,7 +19,7 @@
 
 namespace refql {
 
-struct memory_resource;
+namespace pmr { struct memory_resource; }
 
 namespace detail {
 
@@ -289,7 +289,7 @@ public:
         return execute_into(input, bulk_value<T, Output>{});
     }
 
-    template<std::same_as<memory_resource> Memory> requires (Output == bulk_output::keys)
+    template<std::same_as<pmr::memory_resource> Memory> requires (Output == bulk_output::keys)
     [[nodiscard]] auto execute(std::span<const T> input, Memory memory)
     {
         return execute_into(input, std::pmr::vector<key_type_t<T>>(&memory.resource));
@@ -367,7 +367,7 @@ public:
         return execute_into(input, inserted_keys<T>{});
     }
 
-    template<std::same_as<memory_resource> Memory>
+    template<std::same_as<pmr::memory_resource> Memory>
     [[nodiscard]] auto execute(std::span<const T> input, Memory memory)
     {
         return execute_into(input, std::pmr::vector<key_type_t<T>>(&memory.resource));
@@ -506,7 +506,7 @@ public:
             return erase_impl<T>(handle_, table_, key);
     }
 
-    template<class K, std::same_as<memory_resource> Memory>
+    template<class K, std::same_as<pmr::memory_resource> Memory>
         requires (Kind == crud_operation::find) && lookup_key<T, K>
     [[nodiscard]] auto execute(const K& key, Memory memory)
     {
@@ -514,7 +514,7 @@ public:
         return find_impl<T, typename decltype(decoder)::row_type>(handle_, table_, key, decoder);
     }
 
-    template<std::same_as<memory_resource> Memory>
+    template<std::same_as<pmr::memory_resource> Memory>
     [[nodiscard]] auto execute(Memory memory) requires (Kind == crud_operation::list)
     {
         auto decoder = memory.template decoder<T>();
@@ -693,7 +693,7 @@ public:
         return lookup(input, record_decoder<T>{}, std::vector<std::optional<T>>{});
     }
 
-    template<std::same_as<memory_resource> Memory>
+    template<std::same_as<pmr::memory_resource> Memory>
     [[nodiscard]] auto execute(std::span<const input_type> input, Memory memory)
         requires (Kind == crud_operation::find)
     {

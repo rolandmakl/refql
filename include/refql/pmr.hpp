@@ -11,6 +11,8 @@
 
 namespace refql {
 
+namespace pmr {
+
 /// Non-owning result storage. The resource must outlive every consumer.
 struct memory_resource
 {
@@ -21,20 +23,24 @@ struct memory_resource
     auto decoder() const;
 
     template<class T>
-    std::pmr::vector<T> rows() const
+    vector<T> rows() const
     {
-        std::pmr::vector<T> values(&resource);
+        vector<T> values(&resource);
         if (reserve_rows)
             values.reserve(reserve_rows);
         return values;
     }
 };
 
+} // namespace pmr
+
+using pmr::memory_resource;
+
 namespace detail {
 
 template<class T> struct pmr_field { using type = T; };
-template<> struct pmr_field<std::string> { using type = std::pmr::string; };
-template<> struct pmr_field<std::vector<std::byte>> { using type = pmr_bytes; };
+template<> struct pmr_field<std::string> { using type = pmr::string; };
+template<> struct pmr_field<std::vector<std::byte>> { using type = pmr::bytes; };
 template<class T> struct pmr_field<std::optional<T>>
 {
     using type = std::optional<typename pmr_field<T>::type>;
@@ -87,14 +93,16 @@ auto materialize_member(const T& input, std::pmr::memory_resource& resource)
 
 } // namespace detail
 
+namespace pmr {
+
 /// Persisted members of T with allocator-aware text and binary storage.
 template<reflected_record T>
-using pmr_record = typename detail::pmr_shape<T>::type;
+using record = typename detail::pmr_shape<T>::type;
 
 /// Direct construction matters: assigning into default-constructed PMR members
 /// would retain their original allocator. The caller owns the resource.
 template<reflected_record T>
-[[nodiscard]] auto materialize_pmr(const T& input, std::pmr::memory_resource& resource)
+[[nodiscard]] auto materialize(const T& input, std::pmr::memory_resource& resource)
 {
     auto origin = [&] {
         if constexpr (requires { view_origin(input); })
@@ -105,11 +113,23 @@ template<reflected_record T>
             return std::type_identity<T>{};
     };
     using source = typename decltype(origin())::type;
-    using output = pmr_record<source>;
+    using output = record<source>;
     constexpr auto size = record_descriptor<output>::members.size();
     return [&]<std::size_t... I>(std::index_sequence<I...>) {
         return output{detail::materialize_member<output, I>(input, resource)...};
     }(std::make_index_sequence<size>{});
+}
+
+} // namespace pmr
+
+// Source compatibility with the original C18 API.
+template<reflected_record T>
+using pmr_record = pmr::record<T>;
+
+template<reflected_record T>
+[[nodiscard]] auto materialize_pmr(const T& input, std::pmr::memory_resource& resource)
+{
+    return pmr::materialize(input, resource);
 }
 
 namespace detail {
@@ -144,7 +164,7 @@ template<class Projection>
 struct pmr_decoder
 {
     using source = typename Projection::row_type;
-    using row_type = pmr_record<source>;
+    using row_type = pmr::record<source>;
     std::pmr::memory_resource* resource;
     column_layout<source> columns{};
 
@@ -197,7 +217,7 @@ struct pmr_decoder<positional_projection<T, Scope, First, Rest...>>
 template<class T, class Scope, class R, class... Bindings>
 struct pmr_decoder<mapped_projection<T, Scope, R, Bindings...>>
 {
-    using row_type = pmr_record<R>;
+    using row_type = pmr::record<R>;
     std::pmr::memory_resource* resource;
 
     result<row_type> decode(const auto& row) const
@@ -259,7 +279,7 @@ struct pmr_decoder<dynamic_group_projection<T, Scope, Items...>>
 
 template<class T, class Scope>
 auto pmr_batch(auto& db, const dynamic_projection<T, Scope>& projection, select_description description,
-               auto& write, memory_resource memory) -> result<dynamic_batch<T, Scope, cell_storage<Scope>>>
+               auto& write, pmr::memory_resource memory) -> result<dynamic_batch<T, Scope, cell_storage<Scope>>>
 {
     batch_collector<T, Scope, cell_storage<Scope>> collector(projection.fields(), &memory.resource);
     collector.reserve(memory.reserve_rows);
@@ -274,7 +294,7 @@ auto pmr_batch(auto& db, const dynamic_projection<T, Scope>& projection, select_
 
 template<retrieval Mode, class Projection>
 auto dispatch_pmr(auto& db, const Projection& projection, select_description description, auto& write,
-                  memory_resource memory, const auto&... options)
+                  pmr::memory_resource memory, const auto&... options)
 {
     if constexpr (Mode == retrieval::pmr_batch) {
         return pmr_batch(db, projection, description, write, memory);
@@ -301,7 +321,7 @@ auto dispatch_pmr(auto& db, const Projection& projection, select_description des
 }
 
 template<retrieval Mode, read_query Q>
-auto run_pmr(auto& db, const Q& query, memory_resource memory, const auto&... options)
+auto run_pmr(auto& db, const Q& query, pmr::memory_resource memory, const auto&... options)
 {
     return describe_read(db, query, [&](select_description d) {
         read_bindings<Q> bindings{query};
@@ -313,33 +333,35 @@ auto run_pmr(auto& db, const Q& query, memory_resource memory, const auto&... op
 } // namespace detail
 
 template<detail::read_query Q>
-[[nodiscard]] auto execute(auto& db, const Q& query, memory_resource memory)
+[[nodiscard]] auto execute(auto& db, const Q& query, pmr::memory_resource memory)
 {
     return detail::run_pmr<detail::retrieval::pmr_eager>(db, query, memory);
 }
 
 template<detail::read_query Q> requires detail::batch_projection<detail::output_of_t<Q>>
-[[nodiscard]] auto execute_batch(auto& db, const Q& query, memory_resource memory)
+[[nodiscard]] auto execute_batch(auto& db, const Q& query, pmr::memory_resource memory)
 {
     return detail::run_pmr<detail::retrieval::pmr_batch>(db, query, memory);
 }
 
 template<class DB, detail::read_query Q, class... Options> requires detail::cursor_backend<DB, Options...>
-[[nodiscard]] auto stream(DB& db, const Q& query, memory_resource memory, const Options&... options)
+[[nodiscard]] auto stream(DB& db, const Q& query, pmr::memory_resource memory, const Options&... options)
 {
     return detail::run_pmr<detail::retrieval::pmr_lazy>(db, query, memory, options...);
 }
 
+namespace pmr {
+
 /// Reuse raw column positions within one execution, including reordered SELECT lists.
 template<reflected_record T>
-class pmr_record_decoder
+class record_decoder
 {
     detail::pmr_decoder<detail::record_projection<T>> decoder_;
     detail::record_source source_;
 
 public:
-    using row_type = pmr_record<T>;
-    explicit pmr_record_decoder(std::pmr::memory_resource& resource) : decoder_{&resource} {}
+    using row_type = record<T>;
+    explicit record_decoder(std::pmr::memory_resource& resource) : decoder_{&resource} {}
 
     [[nodiscard]] result<row_type> decode(const auto& row)
     {
@@ -356,29 +378,34 @@ public:
 template<class T>
 auto memory_resource::decoder() const
 {
-    return pmr_record_decoder<T>(resource);
+    return record_decoder<T>(resource);
 }
 
+} // namespace pmr
+
+template<reflected_record T>
+using pmr_record_decoder = pmr::record_decoder<T>;
+
 template<detail::read_query Q>
-[[nodiscard]] auto first(auto& db, const Q& query, memory_resource memory)
+[[nodiscard]] auto first(auto& db, const Q& query, pmr::memory_resource memory)
 {
     return detail::read_single(stream(db, query, memory), false);
 }
 
 template<detail::read_query Q>
-[[nodiscard]] auto one(auto& db, const Q& query, memory_resource memory)
+[[nodiscard]] auto one(auto& db, const Q& query, pmr::memory_resource memory)
 {
     return detail::read_single(stream(db, query, memory), true);
 }
 
 template<detail::executable_mutation Q, class P>
-[[nodiscard]] auto execute(auto& db, const detail::returning_write<Q, P>& query, memory_resource memory)
+[[nodiscard]] auto execute(auto& db, const detail::returning_write<Q, P>& query, pmr::memory_resource memory)
 {
     return detail::prepare_mutation<true>(db, query).and_then([&](auto&& plan) { return plan.execute(query, memory); });
 }
 
 template<detail::insert_command Q, class P>
-[[nodiscard]] auto execute(auto& db, const detail::returning_write<Q, P>& query, memory_resource memory)
+[[nodiscard]] auto execute(auto& db, const detail::returning_write<Q, P>& query, pmr::memory_resource memory)
 {
     if (query.fields().empty())
         return result<std::pmr::vector<typename detail::pmr_decoder<P>::row_type>>{
@@ -389,27 +416,27 @@ template<detail::insert_command Q, class P>
 }
 
 template<crud_entity T, class K> requires detail::lookup_key<T, K>
-[[nodiscard]] auto find(auto& db, const K& key, memory_resource memory)
+[[nodiscard]] auto find(auto& db, const K& key, pmr::memory_resource memory)
 {
-    return detail::find_impl<T, pmr_record<T>>(db, describe_table(db, std::type_identity<T>{}), key,
+    return detail::find_impl<T, pmr::record<T>>(db, describe_table(db, std::type_identity<T>{}), key,
                                                memory.decoder<T>());
 }
 
 template<crud_entity T>
-[[nodiscard]] auto list(auto& db, memory_resource memory)
+[[nodiscard]] auto list(auto& db, pmr::memory_resource memory)
 {
     return detail::list_impl<T>(db, describe_table(db, std::type_identity<T>{}), memory.decoder<T>(),
-                                memory.rows<pmr_record<T>>());
+                                memory.rows<pmr::record<T>>());
 }
 
 template<crud_entity T, class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
     requires std::ranges::sized_range<R> && detail::lookup_key<T, std::ranges::range_value_t<R>>
           && detail::lookup_policy<T, DB, Policy>
-[[nodiscard]] auto find_many(DB& db, R&& keys, memory_resource memory, Policy options = {})
-    -> result<std::pmr::vector<std::optional<pmr_record<T>>>>
+[[nodiscard]] auto find_many(DB& db, R&& keys, pmr::memory_resource memory, Policy options = {})
+    -> result<std::pmr::vector<std::optional<pmr::record<T>>>>
 {
     if (std::ranges::empty(keys))
-        return std::pmr::vector<std::optional<pmr_record<T>>>(&memory.resource);
+        return std::pmr::vector<std::optional<pmr::record<T>>>(&memory.resource);
     return detail::run_key_groups<T, crud_operation::find>(db, std::ranges::size(keys), options,
         [&](auto& plan) { return detail::execute_keys<T>(plan, keys, memory); });
 }
@@ -419,7 +446,7 @@ template<class DB, std::ranges::contiguous_range R, class Policy = detail::defau
           && ((detail::grouped_insert<std::ranges::range_value_t<R>, Policy>
                && detail::bulk_options<Policy>::output == bulk_output::keys)
               || detail::ordered_insert_policy<DB, std::ranges::range_value_t<R>, Policy>)
-[[nodiscard]] auto insert_many(DB& db, R&& objects, memory_resource memory, Policy options = {})
+[[nodiscard]] auto insert_many(DB& db, R&& objects, pmr::memory_resource memory, Policy options = {})
     -> result<std::pmr::vector<key_type_t<std::ranges::range_value_t<R>>>>
 {
     using T = std::ranges::range_value_t<R>;

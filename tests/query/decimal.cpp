@@ -116,7 +116,7 @@ void dynamic(auto& db)
     auto query = q.project(amount, half, gross, typed + cents(1));
     std::pmr::monotonic_buffer_resource arena;
     auto plan = require(refql::prepare_select(db, query));
-    auto rows = require(plan.execute(query, refql::memory_resource{arena}));
+    auto rows = require(plan.execute(query, refql::pmr::memory_resource{arena}));
     CHECK(rows.size() == 1 && (rows.front() == std::tuple{cents(12), cents(62), cents(137), cents(126)}));
     {
         auto cursor = require(plan.stream(query));

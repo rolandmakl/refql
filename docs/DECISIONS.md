@@ -1835,6 +1835,11 @@ can be reclaimed. Returning an aggregate with ordinary C++ lifetime rules
 allows an application to share one arena across multiple operations.
 It also makes resource lifetime and synchronization caller responsibilities.
 
+Group the public allocator-aware types and materialization helper under
+`refql::pmr`. Reuse the standard PMR containers by alias so the C++20
+codecs and C++26 result types share the same allocator protocol. Keep
+the original C18 and M23 spellings for source compatibility.
+
 Generate a distinct aggregate for the persisted members. Construct each
 supported field with its destination allocator, including empty and
 nullable values. Moving into an already constructed member can retain

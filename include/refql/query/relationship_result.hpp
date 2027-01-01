@@ -63,7 +63,7 @@ struct result_storage<T>
             using fields = std::tuple<allocated_result<result_member<T, I>>...>;
             using shallow = std::tuple<pmr_field_t<result_member<T, I>>...>;
             if constexpr (std::same_as<fields, shallow>)
-                return std::type_identity<pmr_record<T>>{};
+                return std::type_identity<pmr::record<T>>{};
             else
                 return std::type_identity<typename nested_record<T, fields>::type>{};
         }(std::make_index_sequence<record_descriptor<T>::members.size()>{});
@@ -155,7 +155,7 @@ struct hierarchy_mapping
             using fields = std::tuple<std::remove_cvref_t<decltype(extract<I>(std::declval<Tuple>()))>...>;
             using shallow = std::tuple<pmr_field_t<result_member<R, I>>...>;
             if constexpr (std::same_as<fields, shallow>)
-                return std::type_identity<pmr_record<R>>{};
+                return std::type_identity<pmr::record<R>>{};
             else
                 return std::type_identity<typename nested_record<R, fields>::type>{};
         }(std::make_index_sequence<record_descriptor<R>::members.size()>{});
@@ -213,8 +213,15 @@ auto include_query(Base base, Edge next)
 
 } // namespace detail
 
+namespace pmr {
+
 template<class T>
-using pmr_result_t = detail::allocated_result<T>;
+using result_t = detail::allocated_result<T>;
+
+} // namespace pmr
+
+template<class T>
+using pmr_result_t = pmr::result_t<T>;
 
 } // namespace refql
 

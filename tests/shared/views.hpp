@@ -69,9 +69,9 @@ void run(auto& db)
     // Materialize while the backend row is live, then access the owned
     // values after the cursor has stepped and closed.
     std::pmr::monotonic_buffer_resource arena;
-    std::pmr::vector<refql::pmr_record<attachment>> retained(&arena);
+    refql::pmr::vector<refql::pmr::record<attachment>> retained(&arena);
     require(for_each_view(db, ordered, [&](const view& row) {
-        retained.push_back(refql::materialize_pmr(row, arena));
+        retained.push_back(refql::pmr::materialize(row, arena));
     }));
     CHECK(retained.size() == copies.size());
     for (std::size_t i = 0; i < retained.size(); ++i) {

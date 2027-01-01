@@ -73,7 +73,7 @@ void key_shapes(driver::connection& db)
         .having((priced >= 1) && (refql::count() > 0))
         .project<summary>(refql::into<^^summary::label>(key), refql::into<^^summary::count>(priced));
     std::pmr::monotonic_buffer_resource arena;
-    auto values = require(refql::execute(db, named, refql::memory_resource{arena}));
+    auto values = require(refql::execute(db, named, refql::pmr::memory_resource{arena}));
     CHECK(values.size() == 2 && values[0].label == "early" && values[0].count == 2);
     CHECK(values[1].label == "late" && values[1].count == 1);
     CHECK(values[0].label.get_allocator().resource() == &arena);
@@ -121,7 +121,7 @@ void aggregates(driver::connection& db)
     CHECK(std::get<3>(row) == 10. / 3 && std::get<4>(row) == "a");
     CHECK(std::get<5>(row) == 8 && std::get<6>(row) == 3);
     std::pmr::monotonic_buffer_resource arena;
-    auto values = require(refql::execute(db, q, refql::memory_resource{arena}));
+    auto values = require(refql::execute(db, q, refql::pmr::memory_resource{arena}));
     CHECK(std::get<4>(values.front())->get_allocator().resource() == &arena);
 }
 

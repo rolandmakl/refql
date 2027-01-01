@@ -83,7 +83,7 @@ void conditions(driver::connection& db)
     };
     auto plan = require(refql::prepare_insert(db, merge(1, 0, "")));
     std::pmr::monotonic_buffer_resource arena;
-    auto rows = require(plan.execute(merge(2, 15, "!"), refql::memory_resource{arena}));
+    auto rows = require(plan.execute(merge(2, 15, "!"), refql::pmr::memory_resource{arena}));
     CHECK(rows.size() == 1 && rows.get_allocator().resource() == &arena);
     auto& [total, old, text, version] = rows[0];
     CHECK(total == 39 && old == 15 && text == "replacement!" && version == 9);

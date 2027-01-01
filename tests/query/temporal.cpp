@@ -133,7 +133,7 @@ void dynamic(auto& db)
     auto selected = q.project(refql::year(start), expiry);
     std::pmr::monotonic_buffer_resource arena;
     auto plan = require(refql::prepare_select(db, selected));
-    auto rows = require(plan.execute(selected, refql::memory_resource{arena}));
+    auto rows = require(plan.execute(selected, refql::pmr::memory_resource{arena}));
     CHECK(rows.size() == 1 && std::get<0>(rows.front()) == 2024);
     CHECK(std::get<1>(rows.front()) == sys_days{2024y/March/31} + 1h + 75s);
     {

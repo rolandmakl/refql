@@ -29,7 +29,7 @@ constexpr auto name_field = refql::field<^^entry::name>;
 
 void check_reads(driver::connection& db, bench::counting_resource& arena)
 {
-    refql::memory_resource memory{arena, 2};
+    refql::pmr::memory_resource memory{arena, 2};
     auto check = [&](const auto& row) {
         CHECK(row.title.size() == 512 && row.title.get_allocator().resource() == &arena);
         CHECK(row.name && row.name->text.size() == 300 && row.name->get_allocator().resource() == &arena);
@@ -37,7 +37,7 @@ void check_reads(driver::connection& db, bench::counting_resource& arena)
     };
     std::vector<entry> data{{1, std::string(512, 'x'), label(std::string(300, 'y')), std::vector<std::byte>(64)},
                             {2, "", std::nullopt, {}}};
-    check(refql::materialize_pmr(data.front(), arena));
+    check(refql::pmr::materialize(data.front(), arena));
     auto keys = require(refql::insert_many(db, data, memory, refql::batch_size{1}));
     CHECK(keys.size() == 2 && keys.front() == 1 && keys.get_allocator().resource() == &arena);
     check(*require(refql::find<entry>(db, 1, memory)));
@@ -81,14 +81,14 @@ void check_reads(driver::connection& db, bench::counting_resource& arena)
     auto inserted = refql::upsert(data.front()).returning(title);
     CHECK(require(refql::execute(db, inserted, memory)).front().get_allocator().resource() == &arena);
     auto rows = require(refql::execute(db, query, memory));
-    static_assert(std::same_as<decltype(rows), std::pmr::vector<refql::pmr_record<entry>>>);
+    static_assert(std::same_as<decltype(rows), refql::pmr::vector<refql::pmr::record<entry>>>);
     check(rows.front());
     CHECK(!rows.back().name && rows.back().bytes.get_allocator().resource() == &arena);
     auto prepared = require(refql::prepare_select(db, query));
     check(require(prepared.execute(query, memory)).front());
     {
         std::pmr::monotonic_buffer_resource other;
-        auto repeat = require(prepared.execute(query, refql::memory_resource{other}));
+        auto repeat = require(prepared.execute(query, refql::pmr::memory_resource{other}));
         CHECK(repeat.front().title.get_allocator().resource() == &other);
         CHECK(repeat.front().name->get_allocator().resource() == &other);
     }
@@ -131,7 +131,7 @@ void check_reads(driver::connection& db, bench::counting_resource& arena)
     auto groups = require(refql::execute(db, grouped, memory));
     CHECK(require(std::get<0>(groups.front()).get_ref(title)).get().get_allocator().resource() == &arena);
     try {
-        (void)refql::execute(db, query, refql::memory_resource{*std::pmr::null_memory_resource()});
+        (void)refql::execute(db, query, refql::pmr::memory_resource{*std::pmr::null_memory_resource()});
         CHECK(false);
     } catch (const std::bad_alloc&) {}
     CHECK(require(refql::execute(db, query)).size() == 2);
@@ -148,7 +148,7 @@ int main()
     auto factory = driver::connection_factory{info};
 #endif
     std::pmr::synchronized_pool_resource arena;
-    refql::memory_resource memory{arena};
+    refql::pmr::memory_resource memory{arena};
     auto workers = require(ra::make_pool(factory));
     require(workers.submit([](auto& db) {
         require(refql::create_table<entry>(db));
@@ -164,7 +164,7 @@ int main()
     auto found = require(ra::find_many<entry>(workers, {2, 1}, memory).get());
     CHECK(found[1]->bytes.get_allocator().resource() == &arena);
     try {
-        (void)ra::execute(workers, query, refql::memory_resource{*std::pmr::null_memory_resource()}).get();
+        (void)ra::execute(workers, query, refql::pmr::memory_resource{*std::pmr::null_memory_resource()}).get();
         CHECK(false);
     } catch (const std::bad_alloc&) {}
     CHECK(require(ra::list<entry>(workers, memory).get()).size() == 2);

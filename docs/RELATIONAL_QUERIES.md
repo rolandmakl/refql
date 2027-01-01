@@ -222,7 +222,7 @@ produce a fixed output type.
 
 | Goal | API and lifetime |
 |---|---|
-| Keep the rows | `execute(db, q)` returns owning results. Pass `refql::memory_resource{arena}` last for [PMR storage](PMR.md). |
+| Keep the rows | `execute(db, q)` returns owning results. Pass `refql::pmr::memory_resource{arena}` last for [PMR storage](PMR.md). |
 | Repeat the calculation with new operands | `prepare_select(db, q)` checks the structure. Its handle accepts `execute(q)`, `stream(q)` and, for fixed output, `for_each_view(q, fn)`. |
 | Process rows incrementally | [Stream](STREAMING.md) owning rows. Check both the open result and each call to `next()` for errors. |
 | Inspect calculated text without copying it | [Borrowed callbacks](BORROWED_VIEWS.md) can read a fixed projection. Call `refql::own(row)` inside the callback to retain a value. |
@@ -462,6 +462,6 @@ Use `refql::prepare_insert(db, command)` for `insert(record)`, `upsert` or
 On reuse, supply the same command type and structure, including destination
 columns, conflict action, source clauses and output expressions. A changed
 value binds again. A changed runtime field fails before writing. To allocate
-owning results from a caller-owned arena, pass `refql::memory_resource{arena}`
+owning results from a caller-owned arena, pass `refql::pmr::memory_resource{arena}`
 after the command to `execute`. Keep the resource alive through destruction
 of the results. See the [examples tested on both engines](../tests/query/expression_writes.cpp).

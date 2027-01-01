@@ -116,7 +116,7 @@ void counts(driver::connection& db)
     CHECK(seen == 4);
     auto named = ranked.project<summary>(refql::into<^^summary::n>(selected), refql::into<^^summary::title>(title));
     std::pmr::monotonic_buffer_resource arena;
-    refql::memory_resource memory{arena};
+    refql::pmr::memory_resource memory{arena};
     auto values = require(refql::execute(db, named, memory));
     CHECK(values.front().title == "two" && values.front().n == 2);
     CHECK(values.front().title.get_allocator().resource() == &arena);

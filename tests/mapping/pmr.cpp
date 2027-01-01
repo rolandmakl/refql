@@ -19,8 +19,13 @@ struct item
     code category;
 };
 
-using record = refql::pmr_record<item>;
-using bytes = std::pmr::vector<std::byte>;
+using record = refql::pmr::record<item>;
+using bytes = refql::pmr::bytes;
+static_assert(std::same_as<refql::pmr_record<item>, record>);
+static_assert(std::same_as<refql::pmr_record_decoder<item>, refql::pmr::record_decoder<item>>);
+static_assert(std::same_as<refql::memory_resource, refql::pmr::memory_resource>);
+static_assert(std::same_as<decltype(std::declval<refql::pmr::memory_resource>().decoder<item>()),
+                           refql::pmr::record_decoder<item>>);
 static_assert(std::is_aggregate_v<record>);
 static_assert(refql::record_descriptor<record>::members.size() == 6);
 static_assert(refql::record_descriptor<record>::names[1] == "label");
@@ -45,7 +50,7 @@ int main()
 
     bench::counting_resource resource, other;
     {
-        auto row = refql::materialize_pmr(item{1, "ignored", std::string(256, 'x'),
+        auto row = refql::pmr::materialize(item{1, "ignored", std::string(256, 'x'),
             std::vector<std::byte>(512, std::byte{7}), "short", std::vector<std::byte>{}, {42}}, resource);
         static_assert(std::same_as<decltype(row), record>);
         CHECK(row.id == 1 && row.label.size() == 256 && row.category.value == 42);
@@ -54,13 +59,13 @@ int main()
         CHECK(row.content.get_allocator().resource() == &resource);
         CHECK(row.comment->get_allocator().resource() == &resource);
         CHECK(row.thumbnail->get_allocator().resource() == &resource);
-        auto copied = refql::materialize_pmr(row, other);
+        auto copied = refql::materialize_pmr(row, other); // Legacy forwarding entry point.
         static_assert(std::same_as<decltype(copied), record>);
         CHECK(copied.label == row.label && copied.content == row.content);
         CHECK(copied.label.get_allocator().resource() == &other);
         CHECK(copied.thumbnail->get_allocator().resource() == &other);
         CHECK(resource.stats().peak >= 768 && resource.stats().bytes == resource.stats().live);
-        auto from_view = refql::materialize_pmr(refql::view_t<item>{
+        auto from_view = refql::pmr::materialize(refql::view_t<item>{
             2, std::string_view{"a\0b", 3}, {}, {}, {}, {12}}, resource);
         static_assert(std::same_as<decltype(from_view), record>);
         CHECK(from_view.label.size() == 3 && !from_view.comment && !from_view.thumbnail);
@@ -72,7 +77,7 @@ int main()
     try {
         item input{};
         input.label.assign(256, 'x');
-        (void)refql::materialize_pmr(input, none);
+        (void)refql::pmr::materialize(input, none);
         CHECK(false);
     } catch (const std::bad_alloc&) {}
     CHECK(none.stats().allocations == 0 && !none.stats().live);
@@ -82,7 +87,7 @@ int main()
         {
             item input{};
             input.content.resize(1024);
-            auto owned = refql::materialize_pmr(input, arena);
+            auto owned = refql::pmr::materialize(input, arena);
             CHECK(owned.content.get_allocator().resource() == &arena);
         }
         arena.release();

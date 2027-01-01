@@ -6,9 +6,38 @@ allocators. C++20 drivers support standalone PMR codecs. C++26 mapping
 adds generated records and execution options. See the [custom type
 guide](#custom-allocator-aware-codecs) and [measurements](#measurements).
 
+## Names and headers
+
+Include `<refql/pmr/types.hpp>` for the C++20 container and allocator
+names. Both backend PMR codec headers also include it. These names denote
+the standard library types, so existing codecs and allocator-aware domain
+types work without conversions.
+
+| refql name | Standard library type |
+|---|---|
+| `refql::pmr::string` | `std::pmr::string` |
+| `refql::pmr::vector<T>` | `std::pmr::vector<T>` |
+| `refql::pmr::bytes` | `std::pmr::vector<std::byte>` |
+| `refql::pmr::polymorphic_allocator<T>` | `std::pmr::polymorphic_allocator<T>` |
+
+For reflected mapping, use the following names. The previous spellings
+remain available for existing code.
+
+| Current name | Previous name | Header |
+|---|---|---|
+| `refql::pmr::memory_resource` | `refql::memory_resource` | `<refql/pmr.hpp>` |
+| `refql::pmr::record<T>` | `refql::pmr_record<T>` | `<refql/pmr.hpp>` |
+| `refql::pmr::record_decoder<T>` | `refql::pmr_record_decoder<T>` | `<refql/pmr.hpp>` |
+| `refql::pmr::materialize` | `refql::materialize_pmr` | `<refql/pmr.hpp>` |
+| `refql::pmr::result_t<T>` | `refql::pmr_result_t<T>` | `<refql/relationships.hpp>` |
+
+`refql::pmr::memory_resource` is the execution option. It holds a reference
+to a `std::pmr::memory_resource` and an optional row capacity hint. Custom
+codecs continue to receive the underlying `std::pmr::memory_resource&`.
+
 ## Copying a record
 
-Include `<refql/pmr.hpp>`. Given a record `T`, `refql::pmr_record<T>` is a
+Include `<refql/pmr.hpp>`. Given a record `T`, `refql::pmr::record<T>` is a
 generated aggregate with the C++ names of the persisted members, in
 declaration order. It excludes transient fields. Renaming a SQL column
 does not rename the corresponding C++ member. Use the original type for
@@ -16,13 +45,13 @@ SQL metadata, constraints and query construction.
 
 | Member of T | Member of the generated aggregate |
 |---|---|
-| `std::string` | `std::pmr::string` |
-| `std::vector<std::byte>` | `std::pmr::vector<std::byte>` |
+| `std::string` | `refql::pmr::string` |
+| `std::vector<std::byte>` | `refql::pmr::bytes` |
 | `std::optional<U>` | Optional of the transformed value |
 | Allocator-aware domain members | Same type, constructed with the supplied resource |
 | Other members | Same type and ordinary copy semantics |
 
-`materialize_pmr(input, resource)` accepts an original record, its
+`refql::pmr::materialize(input, resource)` accepts an original record, its
 [borrowed view](BORROWED_VIEWS.md) or an existing PMR copy. C++26
 reflection determines the member list and output types at compile time.
 At runtime each text and byte container is constructed directly with
@@ -44,10 +73,10 @@ struct document
 refql::result<void> collect(auto& db, auto&& consume)
 {
     std::pmr::monotonic_buffer_resource arena;
-    std::pmr::vector<refql::pmr_record<document>> rows{&arena};
+    refql::pmr::vector<refql::pmr::record<document>> rows{&arena};
     auto status = refql::for_each_view(db, refql::select<document>(),
         [&](const refql::view_t<document>& row) {
-            rows.push_back(refql::materialize_pmr(row, arena));
+            rows.push_back(refql::pmr::materialize(row, arena));
         });
     if (!status)
         return status;
@@ -70,7 +99,7 @@ The query still names the original entity. Supply the resource at execution.
 
 ```cpp
 std::pmr::monotonic_buffer_resource arena;
-refql::memory_resource memory{arena, 1000};  // optional row capacity hint
+refql::pmr::memory_resource memory{arena, 1000};  // optional row capacity hint
 auto query = refql::select<document>().limit(1000);
 auto records = refql::execute(db, query, memory);
 if (records) {
@@ -79,7 +108,7 @@ if (records) {
 }
 ```
 
-The result contains a `std::pmr::vector<refql::pmr_record<document>>`.
+The result contains a `refql::pmr::vector<refql::pmr::record<document>>`.
 The hint reserves space for the outer result. Only the query's `limit`
 restricts the row count. Prefer a trusted estimate when using a monotonic
 arena on SQLite. PostgreSQL's buffered path already knows the exact count.
@@ -137,7 +166,7 @@ The consumer must finish with its data before `collect` returns.
 An ordinary copy of a PMR container can select the default resource.
 Assignment can retain the destination allocator. A PMR vector alone
 does not propagate its allocator into members of an ordinary aggregate.
-Use `materialize_pmr(record, destination)` for an explicit deep copy of
+Use `refql::pmr::materialize(record, destination)` for an explicit deep copy of
 the supported fields into a different resource. Reserve before inserting
 records if custom members could cause the vector to copy on relocation.
 
@@ -151,12 +180,11 @@ The caller must synchronize access if a resource is shared across threads.
 
 Include `<refql/sqlite/pmr.hpp>` or `<refql/postgres/pmr.hpp>`.
 Both support `bind_value` and `read_value` for PMR text, bytes and their
-nullable equivalents. For example, with a SQLite row:
+nullable equivalents. A SQLite row can supply both fields directly.
 
 ```cpp
-auto title = refql::sqlite::read_value<std::pmr::string>(row, 0, arena);
-using bytes = std::pmr::vector<std::byte>;
-auto data = refql::sqlite::read_value<std::optional<bytes>>(row, 1, arena);
+auto title = refql::sqlite::read_value<refql::pmr::string>(row, 0, arena);
+auto data = refql::sqlite::read_value<std::optional<refql::pmr::bytes>>(row, 1, arena);
 ```
 
 The two-argument codec read uses the current default PMR resource.
@@ -201,7 +229,7 @@ require a second argument, so the compiler still generates ordinary moves.
 Prefer a nonthrowing ordinary move to let growing vectors move the objects
 without copying them to the default resource. C++20
 `std::make_obj_using_allocator<label>(label::allocator_type{&arena}, original)`
-selects the allocator-extended copy. `materialize_pmr` uses that protocol
+selects the allocator-extended copy. `refql::pmr::materialize` uses that protocol
 for allocator-aware domain fields.
 
 Keep the normal codec specialization for schema mapping, binding and
@@ -259,7 +287,7 @@ as `std::optional<label> name` keeps that type in the generated record.
 The drivers handle SQL NULL before invoking the custom resource overload.
 For a driver-only read, use `read_value<std::optional<label>>(row, index, arena)`
 in the backend namespace. For an entity or projection, pass
-`refql::memory_resource{arena}` to execution and verify
+`refql::pmr::memory_resource{arena}` to execution and verify
 `name->get_allocator().resource() == &arena` on an engaged result.
 
 If an allocator-aware type only has the ordinary codec, mapped execution

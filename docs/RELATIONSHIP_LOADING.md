@@ -168,7 +168,7 @@ Use `authors.dynamic()` to retain static endpoints and choose fields at runtime.
 ```cpp
 auto plan = require(refql::prepare_select(db, summary));
 std::pmr::monotonic_buffer_resource arena;
-refql::memory_resource memory{arena, 1000};
+refql::pmr::memory_resource memory{arena, 1000};
 auto values = require(plan.execute(summary, memory));
 auto cursor = require(plan.stream(summary, memory, refql::relationship_page{32}));
 while (auto row = require(cursor.next())) {
@@ -177,7 +177,7 @@ while (auto row = require(cursor.next())) {
 ```
 
 Include the [backend PMR codec header](PMR.md) when using a resource.
-`refql::pmr_result_t<decltype(summary)>` names the allocator-aware row.
+`refql::pmr::result_t<decltype(summary)>` names the allocator-aware row.
 Result vectors, nested collections, generated records and supported
 payloads use the caller's resource. Scratch buffers, plans and driver
 allocations use ordinary storage. The resource must outlive the stream,

@@ -18,6 +18,6 @@ static_assert(formula.size() == 3);
 int main()
 {
     std::pmr::monotonic_buffer_resource arena;
-    auto row = refql::materialize_pmr(item{42}, arena);
+    auto row = refql::pmr::materialize(item{42}, arena);
     return row.id != 42;
 }

@@ -106,7 +106,7 @@ void partial(driver::connection& db)
     add.set(qty, 0).set(note, std::nullopt);
     auto prepared = require(refql::prepare_insert(db, add.returning(product, total, note)));
     std::pmr::monotonic_buffer_resource arena;
-    auto saved = require(prepared.execute(add.returning(product, total, note), refql::memory_resource{arena}));
+    auto saved = require(prepared.execute(add.returning(product, total, note), refql::pmr::memory_resource{arena}));
     CHECK(std::get<0>(saved[0]) == "Pencil" && std::get<0>(saved[0]).get_allocator().resource() == &arena);
     CHECK(std::get<1>(saved[0]) == 0 && !std::get<2>(saved[0]));
     auto other = refql::dynamic_insert<line>().set(price, 2).set(product, "different");
