@@ -718,6 +718,23 @@ Planned. Measure build time, template instantiations and binary size for represe
 
 Planned. Generate reproducible typed and dynamic queries over bounded datasets. Compare SQLite and PostgreSQL against independent C++ results where semantics agree and retain failing seeds.
 
+## C21 — Runtime AST construction
+
+Reduce construction and storage costs observed in the [M28 comparison](docs/benchmarks/m28.md).
+Keep typed projections, dynamic composition, caller-owned PMR node storage,
+ordered bindings and prepared shape checks. See [D116](docs/DECISIONS.md#d116--runtime-projection-ownership-and-tree-growth)
+and the comparisons with `257c801` for [C21a–C21c](docs/benchmarks/c21.md)
+and [C21d–C21e](docs/benchmarks/c21de.md).
+
+| Step | Scope | Status |
+|---|---|---|
+| C21a | Keep resolved fields as column coordinates. Transfer compatible trees into projections and retain the binders separately, including CASE, aggregates and windows. | Complete |
+| C21b | Reserve the known scalar node count before emission, including nested aggregate arguments and filters. Check an exact-fit caller arena. | Complete |
+| C21c | Reserve a subtree and its parent together during dynamic composition. Preserve geometric growth for deep chains and check the node index limit before allocation. | Complete |
+| C21d | Pass the owned right predicate to the internal append operation by rvalue reference. Preserve public lvalue reuse and operand order. | Complete |
+| C21e | Link complete AND and OR subtrees directly in dynamic predicates and repeated runtime HAVING clauses. Preserve PMR storage, index checks and generic validation. | Complete |
+| C21f | Specialize structural validation for Boolean nodes. Retain the shared validator until measurements justify a second implementation. | Deferred |
+
 ## O1–O7 — Runtime optimization pass
 
 | Increment | Delivered behavior |
@@ -1131,6 +1148,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | C18 — Allocator-aware materialization | C18a–C18l complete ([guide and measurements](docs/PMR.md)). |
 | C19 — Compilation cost and executable size | Planned |
 | C20 — Randomized differential testing | Planned |
+| C21 — Runtime AST construction | [C21a–C21e](#c21--runtime-ast-construction) complete. C21f deferred. [Renderer measurements](docs/benchmarks/c21de.md). |
 | O1–O7 — Runtime optimization | Complete ([measurements](docs/OPTIMIZATIONS.md)) |
 | P1–P3 — PostgreSQL materialization | Complete ([measurements](docs/POSTGRES_MATERIALIZATION.md)) |
 | S1–S2, S4a–S4b — SQLite materialization | Complete ([measurements](docs/SQLITE_MATERIALIZATION.md)) |

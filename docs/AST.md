@@ -216,6 +216,39 @@ inspection. The query path never parses user values or formats them into SQL.
   to the query. ADL borrows fresh views for the duration of a call.
   Prepared handles keep their own compatibility checks and bind new values.
 
+### Building runtime projections
+
+A resolved field carries its column coordinates until projection. A
+composed scalar can already own a linked range. The projection takes
+that range when it owns the expression and the allocation resource
+matches. Otherwise it emits into its own storage. For compound
+expressions the builder adds up the sizes of the operands and operators
+before emitting. A known seven-node expression therefore needs room for
+seven nodes even in a monotonic arena.
+
+The finished projection stores its tree alongside the values needed by
+the typed binder. A CASE condition with both field and nested parameters
+keeps the nested slot positions so the binder can interleave the two
+sets of values. Window arguments bind before partition keys, ordering
+expressions and frame offsets. No binder holds pointers into a tree.
+Reusing an lvalue expression, copying a query and preparing a snapshot
+all preserve independent ownership.
+
+For incremental Boolean composition the final size is unknown. The
+builder reserves space for the right subtree and its parent together,
+growing geometrically within the node index limit. For two complete
+predicates, the right subtree's width gives the distance between child
+roots. The left root's parent is one node farther away. The builder
+sets those links directly and copies the right subtree into the left
+tree's resource. Neither subtree needs its internal links rebased.
+
+The public Boolean operators still take ownership by value. Passing
+an lvalue makes a reusable copy. The internal append operation consumes
+the owned right operand by reference. Incomplete trees use the general
+attachment path, and the same link validator checks every path before
+rendering. See the [projection measurements](benchmarks/c21.md) and
+[Boolean composition results](benchmarks/c21de.md).
+
 ### Reading a predicate from a C++20 backend
 
 ```cpp

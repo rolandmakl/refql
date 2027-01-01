@@ -150,8 +150,45 @@ struct window_spec<std::tuple<Keys...>, std::tuple<Orders...>> : window_specific
         }
     }
 
+    template<class Arguments>
+    struct window_bindings
+    {
+        frame rows;
+        Arguments arguments;
+
+        void visit(auto& bind) const { arguments.visit(bind); rows.visit(bind); }
+
+        template<class Scope>
+        window_description describe(const window_storage& storage) const
+        {
+            return window_spec::template describe_frame<Scope>(storage, rows);
+        }
+    };
+
+    template<class O> static constexpr bool computed_order = requires(O o) { o.value; };
+
+    auto take_binding() && requires ((runtime_scalar<Keys> || ...) || (computed_order<Orders> || ...))
+    {
+        [[maybe_unused]] auto value = []<class O>(O& order) {
+            if constexpr (requires { order.value; }) return detail::take_binding(order.value);
+            else return no_operand{};
+        };
+        auto keys = std::apply([](auto&... key) { return take_operands(key...); }, partition);
+        auto sorts = std::apply([&](auto&... order) {
+            return operand_pack<decltype(value(order))...>{{}, {value(order)...}};
+        }, ordering);
+        auto arguments = take_operands(keys, sorts);
+        return window_bindings<decltype(arguments)>{rows, std::move(arguments)};
+    }
+
     template<class Scope>
     window_description describe(const window_storage& storage) const
+    {
+        return describe_frame<Scope>(storage, rows);
+    }
+
+    template<class Scope>
+    static window_description describe_frame(const window_storage& storage, frame rows)
     {
         static constexpr auto keys = terms<Scope>();
         if constexpr ((expression_order<Orders, Scope> || ...)) {
@@ -232,25 +269,26 @@ public:
     }
 
     template<class S>
-    void build_window(window_storage& storage) const
+    void build_window(window_storage&)
     {
-        if (partitions_.shapes.empty() || sorts_.shapes.empty()) return;
-        storage.expressions = partitions_.shapes;
-        storage.expressions.append_range(sorts_.shapes);
-        storage.ordering = order_;
-        for (auto& order : storage.ordering)
+        // This projection owns the spec. Merge once, keeping the binders
+        // in partition/order order and all child indexes relative to it.
+        if (sorts_.shapes.empty()) return;
+        if (partitions_.shapes.empty()) {
+            partitions_.shapes = std::move(sorts_.shapes);
+            return;
+        }
+        for (auto& order : order_)
             if (order.column.source_index == column_ref::computed)
                 order.column.field_index += partitions_.shapes.size();
+        partitions_.shapes.append_range(std::move(sorts_.shapes) | std::views::as_rvalue);
+        sorts_.shapes = decltype(sorts_.shapes){};
     }
 
     template<class S>
-    window_description describe(const window_storage& storage) const
+    window_description describe(const window_storage&) const
     {
-        if (partitions_.shapes.empty())
-            return {keys_, order_, rows.first.edge, rows.last.edge, sorts_.shapes};
-        if (sorts_.shapes.empty())
-            return {keys_, order_, rows.first.edge, rows.last.edge, partitions_.shapes};
-        return {keys_, storage.ordering, rows.first.edge, rows.last.edge, storage.expressions};
+        return {keys_, order_, rows.first.edge, rows.last.edge, partitions_.shapes};
     }
 };
 
@@ -264,6 +302,15 @@ struct window_expression : window_tag
     Window spec;
     [[no_unique_address]] Payload payload{};
     static constexpr bool runtime_shape = !std::same_as<Payload, no_operand>;
+
+    std::size_t node_count() const { return scalar_size(payload); }
+
+    auto take_binding() &&
+    {
+        using bound = window_expression<Kind, Input, Value, decltype(detail::take_binding(spec)),
+                                        decltype(detail::take_binding(payload))>;
+        return bound{{}, argument, detail::take_binding(spec), detail::take_binding(payload)};
+    }
 
     template<class S>
     void emit(value_storage& storage) const { payload.template emit<S>(storage); }

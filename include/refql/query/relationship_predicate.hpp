@@ -67,6 +67,7 @@ struct count_expression : related_count_tag, scalar_tag
         storage.nodes.push_back({value_operation::related_count, aggregate_input::i64});
     }
 
+    auto take_binding() && { return related_operands{{}, std::move(relation.values)}; }
     void visit(auto& bind) const { relation.visit(bind); }
 
     auto ascending(this auto self) { return count_order<Parent>{std::move(self.relation), sort_direction::ascending}; }

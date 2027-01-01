@@ -13,24 +13,37 @@ namespace detail {
 using numeric_parameter = std::variant<signed char, unsigned char, short, unsigned short, int, unsigned,
                                        long, unsigned long, long long, unsigned long long, float, double>;
 
+struct numeric_bindings : scalar_tag
+{
+    std::vector<numeric_parameter> parameters;
+
+    void visit(auto& bind) const
+    {
+        for (const auto& value : parameters) std::visit(bind, value);
+    }
+};
+
 // Runtime expressions retain their scope and exact C++ domain. Checking
 // the result type once lets every row use the ordinary typed decoder.
 template<class Scope, class T>
 class resolved_scalar : public scalar_tag
 {
     friend class refql::dynamic_number<Scope>;
+    // A runtime-resolved field is a single coordinate. Only a composed
+    // dynamic_number needs to carry a node buffer into a projection.
+    column_ref field_{std::dynamic_extent, 0};
     value_program nodes_;
-    std::vector<numeric_parameter> parameters_;
+    numeric_bindings bindings_;
 
     resolved_scalar(value_program nodes, std::vector<numeric_parameter> parameters)
-        : nodes_(std::move(nodes)), parameters_(std::move(parameters)) {}
+        : nodes_(std::move(nodes)), bindings_{{}, std::move(parameters)} {}
 
 public:
     using value_type = number_type<T>;
 
     template<typed_field F> requires in_scope<F, Scope> && std::same_as<projected_type<Scope, F>, T>
     explicit resolved_scalar(F)
-        : nodes_{{value_operation::field, scalar_domain<value_type>(), projected_column<Scope, F>()}} {}
+        : field_(projected_column<Scope, F>()) {}
 
     static constexpr bool runtime_shape = true;
 
@@ -46,14 +59,28 @@ public:
     template<class S>
     static consteval bool nullable() { return is_optional<T>; }
 
-    template<class S>
-    void emit(value_storage& output) const { output.nodes.append_range(nodes_); }
+    std::size_t node_count() const { return field_.source_index == column_ref::computed ? nodes_.size() : 1; }
 
-    void visit(auto& bind) const
+    template<class S>
+    void emit(value_storage& output) const
     {
-        for (const auto& value : parameters_)
-            std::visit(bind, value);
+        if (field_.source_index == column_ref::computed)
+            output.nodes.append_range(nodes_);
+        else
+            output.nodes.push_back({value_operation::field, scalar_domain<value_type>(), field_});
     }
+
+    template<class S>
+    void project_into(value_storage& output) &&
+    {
+        if (field_.source_index == column_ref::computed && nodes_.resource() == output.nodes.resource())
+            output.nodes = std::move(nodes_);
+        else
+            emit<S>(output);
+    }
+
+    auto take_binding() && { return std::move(bindings_); }
+    void visit(auto& bind) const { bindings_.visit(bind); }
 };
 
 template<class Scope>
@@ -150,6 +177,7 @@ public:
             auto right = std::move(rhs).numeric();
             if (!right) return refql::unexpected(std::move(right.error()));
             if (right->sample_.index() != sample_.index()) return invalid();
+            nodes_.reserve_append(right->nodes_.size() + 1);
             nodes_.append_range(right->nodes_);
             parameters_.append_range(right->parameters_);
             nullable_ |= right->nullable_;
@@ -162,6 +190,7 @@ public:
                 return false;
             }, sample_);
             if (!ok) return invalid();
+            nodes_.reserve_append(2);
             nodes_.push_back({value_operation::parameter, domain()});
         }
         nodes_.push_back({op, domain()});

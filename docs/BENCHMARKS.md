@@ -185,6 +185,10 @@ is inconclusive. Latency and commit costs will vary by deployment.
 
 The [M28 comparison](benchmarks/m28.md) adds joins, grouping with HAVING,
 window functions and a prepared CTE with UNION ALL to the original workloads.
+The [C21a–C21c comparison](benchmarks/c21.md) measures projection
+storage, scalar allocation and Boolean tree growth. The
+[C21d–C21e follow-up](benchmarks/c21de.md) measures direct linking of
+dynamic predicates. Both use the same fixtures against `257c801`.
 The [M28a baseline](benchmarks/m28a.md) records the SELECT renderer
 before the [AST experiment](../ROADMAP.md#m28--ast-based-query-renderers).
 Run `./dev sqlite benchmark-renderer` or `./dev postgres benchmark-renderer`

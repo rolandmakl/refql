@@ -103,6 +103,14 @@ int main()
         return 1;
 
     auto runtime_value = dynamic.resolve_as<std::int64_t>("number").value();
+    // A seven-node projection must fit in exactly one allocation, even
+    // when a monotonic resource cannot recover intermediate buffers.
+    alignas(refql::value_node) std::array<std::byte, 7 * sizeof(refql::value_node)> scratch;
+    std::pmr::monotonic_buffer_resource tight(scratch.data(), scratch.size(), std::pmr::null_memory_resource());
+    auto compact = refql::dynamic_select<sample>(tight).project((runtime_value + 1) * (runtime_value - 2));
+    auto nodes = compact.projection.describe_values().front().nodes;
+    if (nodes.size() != 7 || !refql::sql::ast::valid_links(nodes)
+        || static_cast<const void*>(nodes.data()) != scratch.data()) return 7;
     auto calculation = query.project((value + 1) * 4);
     auto runtime_calculation = dynamic.project((runtime_value + 1) * 4);
     // Node storage comes from the caller's arena. Dispatch must borrow

@@ -115,6 +115,43 @@ void visit_value(const Child& child, auto& bind)
         bind(child);
 }
 
+// Once a projection owns its tree, keep only the state needed by the
+// existing typed writer. Static subexpressions already hold just operands.
+template<class T>
+auto take_binding(T& item)
+{
+    if constexpr (requires { std::move(item).take_binding(); })
+        return std::move(item).take_binding();
+    else
+        return std::move(item);
+}
+
+struct related_operands : scalar_tag
+{
+    std::vector<relationship_parameter> values;
+
+    void visit(auto& bind) const
+    {
+        for (const auto& value : values) bind(value);
+    }
+};
+
+template<class... Values>
+struct operand_pack : scalar_tag
+{
+    std::tuple<Values...> values;
+
+    void visit(auto& bind) const
+    {
+        std::apply([&](const auto&... v) { (visit_value(v, bind), ...); }, values);
+    }
+};
+
+auto take_operands(auto&... items)
+{
+    return operand_pack<decltype(take_binding(items))...>{{}, {take_binding(items)...}};
+}
+
 template<class Left, value_operation Op, class Right = no_operand>
 struct arithmetic_expression : scalar_tag
 {
@@ -134,6 +171,14 @@ struct arithmetic_expression : scalar_tag
     {
         return nullable_value<Scope, Left>() || nullable_value<Scope, Right>();
     }
+
+    constexpr std::size_t node_count() const
+    {
+        if constexpr (std::same_as<Right, no_operand>) return 1 + scalar_size(left);
+        else return 1 + scalar_size(left) + scalar_size(right);
+    }
+
+    auto take_binding() && requires runtime_shape { return take_operands(left, right); }
 
     template<class Scope>
     constexpr void emit(value_storage& storage) const

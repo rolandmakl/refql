@@ -51,6 +51,36 @@ void query_arena(driver::connection& db)
     auto rows = require(plan.execute(build(query_storage, 1), refql::memory_resource{result_storage}));
     CHECK(rows.get_allocator().resource() == &result_storage);
     CHECK((std::ranges::equal(rows, std::array{2, 20})));
+
+    // Reuse a resolved subtree both on its own and inside a larger tree.
+    // Interleaved CASE operands must keep their original binding order.
+    auto base = refql::dynamic_select<sale>(query_storage);
+    base.order_by(id.ascending());
+    auto value = require(base.resolve_as<int>("units"));
+    auto plus = require(require(require(base.resolve("units")).add(3)).as<int>());
+    using predicate = refql::dynamic_predicate<sale>;
+    auto mixed = predicate(id > 0) && predicate(units + 1 > 2)
+              && predicate(id < 3) && predicate(units + 3 < 6);
+    auto choose = refql::case_when(mixed, value + 1).otherwise(-1);
+    auto projected = base.project(plus, (value + 1) * (plus - 1), choose);
+    auto prepared = require(refql::prepare_select(db, projected));
+    auto copy = projected;
+    auto moved = std::move(copy);
+    const std::vector<std::tuple<int, int, int>> expected{{5, 12, 3}, {13, 132, -1}, {3, 2, -1}};
+    CHECK(require(prepared.execute(moved)) == expected);
+    CHECK(require(refql::execute(db, projected)) == expected);
+
+    // Both branches own operands. Reusing the right branch after composing
+    // and binding it must preserve its original parameter positions.
+    auto right = predicate(units == 10) || !predicate(id != 3);
+    auto chain = predicate(id > 0);
+    for (int i = 0; i < 16; ++i) chain = std::move(chain) && predicate(units >= -i);
+    base.where(std::move(chain)).where(right);
+    auto filtered = base.project(id);
+    auto filter_plan = require(refql::prepare_select(db, filtered));
+    CHECK((require(filter_plan.execute(filtered)) == std::vector<int>{2, 3}));
+    auto reused = refql::dynamic_select<sale>().where(predicate(id < 3) && right).project(id);
+    CHECK((require(refql::execute(db, reused)) == std::vector<int>{2}));
 }
 
 void totals(driver::connection& db)

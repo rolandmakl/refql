@@ -13,6 +13,8 @@ namespace refql {
 
 namespace detail {
 
+template<class> struct condition_value;
+
 template<class Query>
 auto dynamic_continuation(const Query& query, const typename Query::entity_type& last);
 
@@ -33,6 +35,47 @@ class dynamic_predicate
     std::vector<operand> operands_;
     detail::relationship_bindings related_;
 
+    // A projected CASE owns the predicate tree elsewhere. Keep a slot map
+    // only when the writer must interleave local and related operands.
+    struct condition_operands
+    {
+        std::vector<operand> local;
+        std::vector<detail::relationship_parameter> nested;
+        std::vector<std::size_t> nested_slots;
+
+        void visit_bound(auto& visitor) const
+        {
+            auto bind = [&](const auto& value) { visitor(std::type_identity<void>{}, value); };
+            std::size_t i = 0, j = 0;
+            while (i < local.size()) {
+                if (j < nested_slots.size() && nested_slots[j] == i + j + 1) {
+                    bind(nested[j++]);
+                    continue;
+                }
+                if constexpr (Scope::size == 1)
+                    std::visit(bind, local[i++]);
+                else
+                    std::visit([&](const auto& field) { std::visit(bind, field); }, local[i++]);
+            }
+            while (j < nested.size()) bind(nested[j++]);
+        }
+    };
+
+    template<class> friend struct detail::condition_value;
+
+    auto take_condition_operands() &&
+    {
+        condition_operands values{std::move(operands_), std::move(related_.values), {}};
+        if (!values.local.empty() && !values.nested.empty()) {
+            values.nested_slots.reserve(values.nested.size());
+            for (const auto& node : nodes_)
+                if (node.operation == expression_op::relationship)
+                    for (std::size_t i = 0; i < node.operand_count; ++i)
+                        values.nested_slots.push_back(node.operand_index + i);
+        }
+        return values;
+    }
+
     template<class Query>
     friend auto detail::dynamic_continuation(const Query&, const typename Query::entity_type&);
 
@@ -42,8 +85,9 @@ class dynamic_predicate
     template<class, class, class> friend class grouped_query;
     template<reflected_record, class, class> friend class dynamic_predicate;
 
-    void append(dynamic_predicate right, expression_op op)
+    void append(dynamic_predicate&& right, expression_op op)
     {
+        nodes_.reserve_append(right.nodes_.size() + 1);
         for (auto& node : right.nodes_) {
             if (node.operand_index)
                 node.operand_index += operands_.size() + related_.values.size();
@@ -55,8 +99,7 @@ class dynamic_predicate
             related_.values.append_range(std::move(right.related_.values) | std::views::as_rvalue);
         }
         operands_.append_range(std::move(right.operands_) | std::views::as_rvalue);
-        nodes_.append_range(right.nodes_);
-        nodes_.push_back({op});
+        nodes_.combine(right.nodes_, {op});
     }
 
 public:

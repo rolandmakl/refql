@@ -3,6 +3,8 @@
 
 #include <refql/sql/ast/node.hpp>
 #include <algorithm>
+#include <bit>
+#include <concepts>
 #include <memory_resource>
 #include <span>
 #include <stdexcept>
@@ -58,6 +60,8 @@ struct node_allocator
 };
 
 } // namespace detail
+
+struct predicate_node;
 
 template<class Node>
 class branches
@@ -117,6 +121,16 @@ public:
     constexpr const auto& back() const noexcept { return data_.back(); }
     constexpr bool operator==(const branches&) const = default;
     constexpr void reserve(std::size_t n) { data_.reserve(index_of(n)); }
+    // Append a subtree and its parent without two successive reallocations.
+    // Round up the required size, including for a long left-associated chain.
+    constexpr void reserve_append(std::size_t extra)
+    {
+        constexpr std::size_t limit = id{}.value - 1;
+        if (extra > limit - size()) throw std::length_error("SQL AST index out of range");
+        auto required = size() + extra;
+        if (required <= capacity()) return;
+        reserve(required > limit / 2 ? required : std::bit_ceil(required));
+    }
     constexpr void push_back(Node node)
     {
         index_of(size() + 1);
@@ -129,6 +143,38 @@ public:
         index_of(size() + nodes.size());
         data_.insert(end(), nodes.begin(), nodes.end());
     }
+
+    // Two complete predicates already give us both child positions. Only
+    // the two roots acquire new edges. Scalar nodes have distinct parity
+    // rules and continue to use attach().
+    constexpr void combine(const branches& other, Node root) requires std::same_as<Node, predicate_node>
+    {
+        const auto lhs = size();
+        if (this == &other) return combine(branches(other), root);
+        const std::span<const Node> rhs(other);
+        const auto total = index_of(lhs + rhs.size() + 1);
+        if (capacity() < total) reserve_append(rhs.size() + 1);
+        // Preserve the usual diagnostics for incomplete low-level input.
+        if (empty() || rhs.empty() || root.arity() != 2
+            || back().links.width != lhs || rhs.back().links.width != rhs.size()) {
+            append_range(rhs);
+            push_back(root);
+            return;
+        }
+
+        const auto width = static_cast<std::uint32_t>(rhs.size());
+        if (width == 1) data_.push_back(rhs.front());
+        else data_.insert(end(), rhs.begin(), rhs.end());
+        auto& left = data_[lhs - 1].links;
+        left.parent = width + 1;
+        left.next = width;
+        auto& right = back().links;
+        right.parent = 1;
+        right.next = 0;
+        root.links = {total, width + 1, 0, 0};
+        data_.push_back(root);
+    }
+
     constexpr void assign_range(std::span<const Node> nodes)
     {
         index_of(nodes.size());

@@ -87,6 +87,12 @@ void key_shapes(driver::connection& db)
     auto results = require(refql::execute(db, rows));
     CHECK(results.size() == 2 && std::get<1>(results[0]) == 3 && std::get<1>(results[1]) == 4);
 
+    auto key_field = require(dynamic.resolve("units"));
+    auto alternatives = require(key_field.equal(1)) || require(key_field.equal(3));
+    auto filtered = runtime.having(condition).having(refql::count() > 0).having(alternatives)
+        .project(refql::sum(x + 1));
+    CHECK((require(refql::execute(db, filtered)) == std::vector<total_type>{4}));
+
     auto by = [&](std::string_view column) {
         auto expr = require(dynamic.resolve_as<int>(column)) % 2;
         return dynamic.group_by(expr).project(expr, refql::count());

@@ -25,6 +25,34 @@ constexpr bool linked()
 }
 
 static_assert(linked());
+
+constexpr bool binary_predicates()
+{
+    using enum ast::expression_op;
+    ast::predicate_tree left{{is_null}, {logical_not}};
+    const ast::predicate_tree right{{is_null}, {is_not_null}, {logical_or}};
+    auto expected = left;
+    expected.append_range(right);
+    expected.push_back({logical_and});
+    left.combine(right, {logical_and});
+    if (left != expected || !ast::valid_links(std::span<const ast::predicate_node>(right))) return false;
+    left.combine(left, {logical_or});
+    auto copy = expected;
+    expected.append_range(copy);
+    expected.push_back({logical_or});
+    if (left != expected || !ast::valid_links(std::span<const ast::predicate_node>(left))) return false;
+
+    // A plausible root width must never hide an invalid interior edge.
+    auto bad = right;
+    bad.front().links.parent = 0;
+    left.combine(bad, {logical_and});
+    if (ast::valid_links(std::span<const ast::predicate_node>(left))) return false;
+    ast::predicate_tree incomplete;
+    incomplete.combine(right, {logical_or});
+    return !ast::valid_links(std::span<const ast::predicate_node>(incomplete));
+}
+
+static_assert(binary_predicates());
 static_assert(sizeof(ast::scalar_node) <= 32);
 static_assert(sizeof(ast::predicate_node) <= 64);
 static_assert(sizeof(ast::column_id) == 8);
@@ -59,8 +87,31 @@ int main()
         return 6;
     } catch (const std::length_error&) {}
 
-    // Depth is independent of the C++ stack. The arena can be exhausted
-    // without affecting the default-storage tree.
+    ast::predicate_tree combined(resource);
+    combined.push_back({ast::expression_op::is_null});
+    combined.reserve_append(2);
+    auto first = &combined.front();
+    const ast::predicate_tree leaf{{ast::expression_op::is_null}};
+    combined.combine(leaf, {ast::expression_op::logical_and});
+    if (first != &combined.front() || !ast::valid_links(std::span<const ast::predicate_node>(combined))) return 10;
+    try {
+        combined.reserve_append(std::numeric_limits<std::size_t>::max());
+        return 11;
+    } catch (const std::length_error&) {}
+    if (combined.size() != 3 || combined.resource() != &resource) return 12;
+
+    // A failed growth must leave the previous links and allocator intact.
+    alignas(ast::predicate_node) std::array<std::byte, sizeof(ast::predicate_node)> one;
+    std::pmr::monotonic_buffer_resource tight(one.data(), one.size(), std::pmr::null_memory_resource());
+    ast::predicate_tree limited(tight);
+    limited.push_back(leaf.front());
+    try {
+        limited.combine(combined, {ast::expression_op::logical_or});
+        return 13;
+    } catch (const std::bad_alloc&) {}
+    if (limited.resource() != &tight || limited != leaf) return 14;
+
+    // Depth is independent of the C++ stack.
     ast::predicate_tree deep;
     deep.reserve(100001);
     deep.push_back({ast::expression_op::is_null});
@@ -72,4 +123,7 @@ int main()
     if (enters != filter.size() || enters != leaves) return 8;
     deep.push_back({ast::expression_op::logical_or});
     if (ast::valid_links(std::span<const ast::predicate_node>(deep))) return 9;
+    auto chain = leaf;
+    for (int i = 0; i < 50000; ++i) chain.combine(leaf, {ast::expression_op::logical_and});
+    if (chain.size() != 100001 || !ast::valid_links(std::span<const ast::predicate_node>(chain))) return 15;
 }

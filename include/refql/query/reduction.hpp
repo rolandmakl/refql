@@ -66,6 +66,7 @@ struct reduction : scalar_tag, programmed_aggregate_tag
         expr.reduction = term<scope>();
         auto append = [&](const auto& child) {
             value_storage tmp;
+            tmp.nodes.reserve(scalar_size(child));
             child.template emit<scope>(tmp);
             auto& shape = expr.nested.emplace_back();
             shape.test = relationship_test::scalar;
@@ -77,6 +78,8 @@ struct reduction : scalar_tag, programmed_aggregate_tag
         if constexpr (!std::same_as<Filter, no_operand>) append(test);
         storage.nodes.push_back({value_operation::reduction, scalar_domain<value_type>()});
     }
+
+    auto take_binding() && { return take_operands(input, test); }
 
     void visit(auto& bind) const
     {

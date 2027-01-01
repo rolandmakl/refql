@@ -81,6 +81,12 @@ struct condition_value : scalar_tag
         storage.nodes.push_back({value_operation::predicate, aggregate_input::boolean});
     }
 
+    auto take_binding() && requires requires { std::move(predicate).take_condition_operands(); }
+    {
+        using operands = decltype(std::move(predicate).take_condition_operands());
+        return condition_value<operands>{{}, std::move(predicate).take_condition_operands()};
+    }
+
     void visit(auto& bind) const
     {
         auto capture = [&](auto, const auto& operand) { bind(operand); };
@@ -121,6 +127,16 @@ struct scalar_function : scalar_tag
             return optional[sizeof...(A) - 1];
         }
         return (nullable_value<S, A>() || ...);
+    }
+
+    constexpr std::size_t node_count() const
+    {
+        return std::apply([](const auto&... a) { return (std::size_t{1} + ... + scalar_size(a)); }, args);
+    }
+
+    auto take_binding() && requires runtime_shape
+    {
+        return std::apply([](auto&... a) { return take_operands(a...); }, args);
     }
 
     template<class S>

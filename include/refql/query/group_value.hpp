@@ -86,11 +86,25 @@ struct grouped_value : scalar_tag
     static constexpr bool runtime_shape = true;
     template<class S> static consteval bool accepts() { return value_allowed<S, Item>(); }
     template<class S> static consteval bool nullable() { return Item::template nullable<S>(); }
+    std::size_t node_count() const { return expression.shape.scalar.size(); }
+
     template<class S> void emit(value_storage& storage) const
     {
-        storage.nodes = expression.shape.scalar;
+        storage.nodes.assign_range(expression.shape.scalar);
         storage.conditions = expression.shape.nested;
     }
+
+    template<class S> void project_into(value_storage& output) &&
+    {
+        auto& shape = expression.shape;
+        if (output.nodes.resource() == shape.scalar.resource())
+            output.nodes = std::move(shape.scalar);
+        else
+            output.nodes.assign_range(shape.scalar);
+        output.conditions = std::move(shape.nested);
+    }
+
+    auto take_binding() && { return related_operands{{}, std::move(expression.values)}; }
     void visit(auto& bind) const { expression.visit(bind); }
 };
 

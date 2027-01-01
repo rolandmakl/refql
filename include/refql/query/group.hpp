@@ -192,10 +192,10 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
             }
             group_.tests.append_range(std::move(next.related_.shapes) | std::views::as_rvalue);
             slot += next.operands_.size() + next.related_.values.size();
-            if (having_nodes_.empty())
+            if constexpr (std::same_as<Having, detail::unfiltered>)
                 having_nodes_ = std::move(nodes);
             else
-                having_nodes_.append_range(nodes);
+                having_nodes_.combine(nodes, {expression_op::logical_and});
         } else {
             Next::template describe<Group>(having_nodes_, slot);
         }
@@ -205,7 +205,8 @@ class grouped_query : public detail::typed_projectable<typename Base::entity_typ
                 std::move(ordering_), std::move(having_nodes_), slot};
         } else {
             auto combined = detail::having_filters{std::move(filter_), std::move(next)};
-            having_nodes_.push_back({expression_op::logical_and});
+            if constexpr (!std::same_as<Next, runtime_predicate>)
+                having_nodes_.push_back({expression_op::logical_and});
             return grouped_query<Base, Group, decltype(combined)>{std::move(base_), std::move(group_),
                 std::move(combined), std::move(ordering_), std::move(having_nodes_), slot};
         }

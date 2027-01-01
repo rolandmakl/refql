@@ -33,6 +33,15 @@ struct relationship_parameter
     }
 };
 
+// Expression types know their fixed contribution. A resolved runtime
+// subtree reports its stored length without walking its nodes.
+template<class Item>
+constexpr std::size_t scalar_size(const Item& item)
+{
+    if constexpr (requires { item.node_count(); }) return item.node_count();
+    else return 1;
+}
+
 // Owned by runtime projections and prepared snapshots.
 struct value_storage
 {
@@ -95,6 +104,7 @@ template<class Scope>
 relationship_condition scalar_shape(const auto& item)
 {
     value_storage storage;
+    storage.nodes.reserve(scalar_size(item));
     item.template emit<Scope>(storage);
     relationship_condition result;
     result.test = relationship_test::scalar;

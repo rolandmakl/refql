@@ -253,8 +253,6 @@ result<Result> decode_tuple(const auto& row, int position, auto&&... previous)
 template<class Shape, class... Items>
 struct projection_operands
 {
-    std::tuple<Items...> items;
-
     template<class I>
     static constexpr bool uses_program = !count_item<I> && (computed<I> || (window_item<I> && runtime_scalar<I>));
 
@@ -282,10 +280,16 @@ struct projection_operands
     [[no_unique_address]] slots<window_storage, windows> windows_;
     [[no_unique_address]] slots<relationship_condition, counts> counts_;
 
-    // Materialize runtime topology exactly once, while the query is built.
-    // Never store spans into this object. Copies and moves reborrow on dispatch.
+    using bindings = std::tuple<decltype(take_binding(std::declval<Items&>()))...>;
+    bindings items;
+
+    // Finish the trees before consuming the operands. Bindings never
+    // borrow a node address, so copying or moving a projection stays safe.
     projection_operands(std::tuple<Items...> input, std::pmr::memory_resource* resource = nullptr)
-        : items(std::move(input))
+        : items(assemble(input, resource)) {}
+
+private:
+    bindings assemble(std::tuple<Items...>& input, std::pmr::memory_resource* resource)
     {
         if constexpr (runtime_values || windows || counts) {
             std::size_t runtime = 0, window = 0, count = 0;
@@ -293,17 +297,27 @@ struct projection_operands
                 if constexpr (uses_program<I> && runtime_scalar<I>) {
                     auto& target = values_[runtime++];
                     if (resource) target.nodes = value_program(*resource);
-                    item.template emit<Shape>(target);
+                    if constexpr (requires { std::move(item).template project_into<Shape>(target); })
+                        std::move(item).template project_into<Shape>(target);
+                    else {
+                        target.nodes.reserve(scalar_size(item));
+                        item.template emit<Shape>(target);
+                    }
                 }
                 if constexpr (window_item<I>)
                     item.spec.template build_window<Shape>(windows_[window++]);
                 if constexpr (count_item<I>)
                     counts_[count++] = std::move(item.relation.shape);
             };
-            std::apply([&](auto&... item) { (add(item), ...); }, items);
+            std::apply([&](auto&... item) { (add(item), ...); }, input);
         }
+        if constexpr (std::same_as<bindings, std::tuple<Items...>>)
+            return std::move(input);
+        else
+            return std::apply([](auto&... item) { return bindings{take_binding(item)...}; }, input);
     }
 
+public:
     template<class I>
     static consteval value_description static_values()
     {

@@ -2208,3 +2208,31 @@ some query objects and can move costs into construction. The
 [paired measurements](benchmarks/m28.md) separate these effects.
 [Low-level drivers](BACKENDS.md#statement-trees-and-binary-compatibility)
 and their clients must be rebuilt together.
+
+## D116 — Runtime projection ownership and tree growth
+
+Keep a single linked representation of a projected runtime expression.
+Separate the operands needed for binding once the projection has built
+its tree. This reduces retained storage and avoids duplicating trees when
+a query is copied. It also means the binder must preserve the order of
+local and nested parameters independently. Mixed CASE predicates record
+the positions of nested parameters. Typed operands still reach their
+original codecs.
+
+Use known scalar lengths for a single reservation. For incremental
+composition, reserve a complete append with geometric growth so a long
+chain keeps amortized linear storage growth. Moving an existing range
+into a projection requires matching allocation resources. Otherwise
+copy the nodes into the projection's resource. This keeps the caller's
+[arena lifetime](AST.md#building-runtime-projections) and prepared
+snapshot rules intact. See the [C21a–C21c comparison](benchmarks/c21.md).
+
+For Boolean composition, keep ownership at the public boundary and pass
+the owned right predicate to the internal append operation by rvalue
+reference. Complete predicates have known widths. Link their roots
+directly after appending the right subtree. Reserve the destination
+before transferring operands so a failed growth in a caller arena leaves
+the existing predicate intact. Keep scalar attachment and structural
+validation shared with the existing paths. A specialized Boolean
+validator would duplicate safety logic for a small additional gain.
+See the [C21d–C21e measurements](benchmarks/c21de.md).
