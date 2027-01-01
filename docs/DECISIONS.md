@@ -2147,8 +2147,8 @@ postorder nodes and their spelling in one pass. An explicit field index
 type lets the compiler defer its initializer until the enclosing record
 is complete. A [local annotation probe](../tests/sql/reflection.cpp)
 exercises that property. M25 runtime binding and checked arithmetic
-remain independent of native schema expressions. M29 will address the
-public annotations and schema validation policy.
+remain independent of native schema expressions. [D117](#d117--omission-database-defaults-and-generated-columns)
+covers the public annotations and schema validation policy.
 
 ## D114 — Eager task frame lifetime
 
@@ -2236,3 +2236,25 @@ the existing predicate intact. Keep scalar attachment and structural
 validation shared with the existing paths. A specialized Boolean
 validator would duplicate safety logic for a small additional gain.
 See the [C21d–C21e measurements](benchmarks/c21de.md).
+
+## D117 — Omission, database defaults and generated columns
+
+Keep the existing generated-key flag for identity retrieval. Use a separate
+write policy for computed columns so they can be returned and decoded
+without becoming parameters. A defaulted field is writable. Full records
+always supply its value. Only a missing target invokes a database default.
+This keeps a disengaged optional equivalent to SQL NULL.
+
+The reflected definition owns static schema trees independently of the
+ordered INSERT targets. Native DDL uses the M27 resolver and renderer.
+Functions installed on a single SQLite connection would make the schema
+depend on the application opening it, so generated arithmetic uses native
+SQL semantics. Exact validation compares parsed definitions and storage.
+Compatible validation permits extra defaults and equivalent generation
+with different storage. Unsupported comparisons remain visible issues.
+Explicit inspection keeps catalog I/O off the CRUD path.
+
+Both partial builders produce the existing ADL statement shape. Their
+writers bind in target order, and prepared plans check that order before
+execution. Bulk record paths derive widths and parameter slots from the
+same write policy. See [the usage guide](DEFAULTS.md).

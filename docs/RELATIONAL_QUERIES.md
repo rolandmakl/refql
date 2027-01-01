@@ -301,6 +301,10 @@ auto save = refql::upsert(product{7, 10, 2, "A"}).returning(id);
 auto saved = refql::execute(db, save);
 ```
 
+[Partial inserts](DEFAULTS.md) use `insert<T>().set(field, value)` or
+`dynamic_insert<T>()`. Use `.omit(field, ...)` on a record command to
+request database defaults.
+
 The command form `insert(record)` leaves the existing `insert(db, record)`
 key API unchanged. `upsert(record)` targets a supplied primary key.
 Use `upsert(record, name)` or checked `dynamic_upsert(record, "name")` for
@@ -329,7 +333,7 @@ auto copied = refql::execute(db, copy);
 members in declaration order. Pass target field tokens after the query
 to specify another order. `dynamic_insert_select<T>(query, fields)`
 accepts a range of resolved destinations and checks runtime projections.
-Supply every required column exactly once. Optional destinations can
+Supply every required column exactly once. Explicit targets may omit defaulted columns. Optional destinations can
 accept required values. Nullable inputs require optional destinations.
 The database copies data directly in one statement, bypassing C++ decoding
 and rebinding. Source and destination need compatible storage.

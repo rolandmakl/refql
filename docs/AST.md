@@ -125,6 +125,11 @@ inline constexpr auto subtotal = refql::describe_expression<ast_stock, [] {
 }>();
 ```
 
+[Defaults and generated columns](DEFAULTS.md) use these trees for DDL and
+explicit catalog validation. Generated expressions may only reference
+ordinary or identity columns of the same table. The SQLite schema uses
+native operators independently of checked query arithmetic.
+
 ## Choosing a comparison
 
 | API or mode | What counts as equal |

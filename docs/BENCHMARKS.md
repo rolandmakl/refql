@@ -919,3 +919,11 @@ measures complete programs and does not isolate a single template.
   Probes never execute SQL. GNU time reports maximum resident memory.
   Object sizes cover the workload translation unit. Executable sizes
   include linked code and use unstripped Release artifacts.
+
+## M29 defaults and generated columns
+
+Run `./dev sqlite benchmark-defaults` or `./dev postgres benchmark-defaults`.
+The [workload and results](benchmarks/m29.md) compare one-shot and
+prepared partial inserts against hand-written parameterized SQL using
+the same driver, codecs and computed RETURNING result. Timing and C++
+allocation counts use separate executables.

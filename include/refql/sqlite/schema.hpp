@@ -14,6 +14,8 @@
 #include <refql/sqlite/table_definition.hpp>
 #include <refql/sqlite/mapping.hpp>
 
+#include <refql/reflection/column_expression.hpp>
+
 namespace refql::sqlite {
 
 using refql::create_table;
@@ -76,7 +78,7 @@ constexpr table_definition definition()
 {
     check_table_name<T>();
     static constexpr auto types = column_types<T>();
-    return {entity_descriptor<T>::metadata, types};
+    return {entity_descriptor<T>::metadata, types, refql::detail::column_expressions<T>()};
 }
 
 std::vector<std::string> schema_statements(table_definition table);

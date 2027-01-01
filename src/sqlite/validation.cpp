@@ -4,6 +4,7 @@
 #include "inspect.hpp"
 #include "../sql/indexes.hpp"
 #include "rowid.hpp"
+#include "column_expression.hpp"
 
 namespace refql::sqlite {
 
@@ -77,14 +78,12 @@ void compare_columns(schema_report& report, table_metadata table,
                               std::to_string(position), std::to_string(field.pk)});
     }
     for (const auto& field : actual) {
-        if (field.hidden)
+        if (field.hidden == 1 || (field.hidden && !std::ranges::contains(columns, field.name, &column_metadata::name)))
             issues.push_back({issue::unsupported_definition, field.name, "ordinary column",
                               "hidden or generated column"});
         const bool known = std::ranges::contains(columns, field.name, &column_metadata::name);
-        if (!known && (mode == validation_mode::exact || field.required || field.pk))
+        if (!known && (mode == validation_mode::exact || (field.required && !field.has_default) || field.pk))
             issues.push_back({issue::unexpected_column, field.name, "absent", field.declared});
-        if (field.has_default && (known || mode == validation_mode::exact))
-            issues.push_back({issue::unsupported_definition, field.name, "no default", "DEFAULT"});
     }
 }
 
@@ -202,6 +201,10 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
     if (!fields)
         return refql::unexpected(std::move(fields.error()));
     compare_columns(report, definition, types, *fields, mode);
+    if (!definition.expressions.empty() || std::ranges::any_of(*fields, [](auto& f) { return f.has_default || f.hidden >= 2; })) {
+        if (auto valid = detail::column_expressions.validate(db, definition, mode, report); !valid)
+            return unexpected(std::move(valid.error()));
+    }
 
     auto indexes = inspect<sql::index_column>(db, R"(
         SELECT i.name, coalesce(x.name, '') AS column_name, i.origin = 'pk' AS pk,

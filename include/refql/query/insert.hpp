@@ -2,7 +2,7 @@
 #define REFQL_INSERT_H
 
 #include <refql/query/combination.hpp>
-#include <refql/query/mutation.hpp>
+#include <refql/query/partial_insert.hpp>
 
 namespace refql {
 
@@ -12,10 +12,10 @@ template<table_entity T>
 consteval auto supplied_columns()
 {
     constexpr auto& fields = entity_descriptor<T>::columns;
-    std::array<std::size_t, fields.size() - std::ranges::count(fields, true, &column_metadata::generated)> out{};
+    std::array<std::size_t, entity_descriptor<T>::metadata.insert_width()> out{};
     std::size_t n = 0;
     for (std::size_t i = 0; i < fields.size(); ++i)
-        if (!fields[i].generated)
+        if (fields[i].insertable())
             out[n++] = i;
     return out;
 }
@@ -24,7 +24,7 @@ template<class T>
 constexpr bool conflict_key(std::size_t i)
 {
     const auto& fields = entity_descriptor<T>::columns;
-    return i < fields.size() && !fields[i].generated && (fields[i].unique
+    return i < fields.size() && fields[i].insertable() && (fields[i].unique
         || (fields[i].primary_key && entity_descriptor<T>::key_columns.size() == 1));
 }
 
@@ -67,6 +67,9 @@ struct insert_values : returnable<T>
     bool ignore = false;
     std::span<const std::size_t> group{};
 
+    std::array<bool, entity_descriptor<T>::columns.size()> omitted{};
+    bool invalid_omission = false;
+
     using scope = conflict_scope<T>;
     using field_type = dynamic_field<T, scope>;
     using predicate_type = dynamic_predicate<T, void, scope>;
@@ -92,6 +95,8 @@ private:
     auto with_action() &&
     {
         insert_values<T, true, Next> next{{}, std::move(object), conflict, ignore, group};
+        next.omitted = omitted;
+        next.invalid_omission = invalid_omission;
         if constexpr (custom) next.action = std::move(action);
         return next;
     }
@@ -106,6 +111,42 @@ private:
     }
 
 public:
+    template<typed_field... F>
+        requires (sizeof...(F) > 0) && (in_scope<F, single_scope<T, void>> && ...)
+            && ((entity_descriptor<T>::columns[F::index].insertable()
+                 && !entity_descriptor<T>::columns[F::index].required()) && ...)
+    [[nodiscard]] auto omit(this auto self, F...)
+    {
+        auto skip = [&](std::size_t i) {
+            if (self.key(i) || self.omitted[i]) self.invalid_omission = true;
+            self.omitted[i] = true;
+        };
+        (skip(F::index), ...);
+        return self;
+    }
+
+    [[nodiscard]] result<void> omit(dynamic_field<T> field) &
+    {
+        const auto i = field.index();
+        const auto& column = entity_descriptor<T>::columns[i];
+        if (invalid_omission || !column.insertable() || column.required() || key(i) || omitted[i]) {
+            invalid_omission = true;
+            return unexpected(error{-1, -1, "invalid insert omission", "insert"});
+        }
+        omitted[i] = true;
+        return {};
+    }
+
+    [[nodiscard]] result<void> omit(std::string_view name) &
+    {
+        auto field = dynamic_field<T>::resolve(name);
+        if (!field) {
+            invalid_omission = true;
+            return unexpected(std::move(field.error()));
+        }
+        return omit(*field);
+    }
+
     [[nodiscard]] auto dynamic(this auto self) requires (Upsert && !dynamic_mode)
     { return std::move(self).template with_action<conflict_mode::dynamic>(); }
 
@@ -176,13 +217,19 @@ public:
     void visit(auto& bind) const
     {
         template for (constexpr auto i : columns)
-            bind(object.[:entity_descriptor<T>::members[i]:]);
+            if (!omitted[i]) bind(object.[:entity_descriptor<T>::members[i]:]);
         if constexpr (custom) action.visit(bind);
     }
 
     auto describe(auto&, table_metadata table, auto run) const
     {
-        insert_description description{table, columns, conflict, ignore};
+        std::array<std::size_t, columns.size()> selected{};
+        std::size_t count = 0;
+        for (auto i : columns)
+            if (!omitted[i]) selected[count++] = i;
+        insert_description description{table, std::span(selected).first(count), conflict, ignore};
+        if (invalid_omission)
+            return decltype(run(description))(unexpected(error{-1, -1, "invalid insert omission", "insert"}));
         description.conflict_columns = group;
         if constexpr (custom) {
             auto update = action.describe(table);
@@ -220,12 +267,10 @@ constexpr bool compatible_insert(std::span<const std::size_t> columns, std::span
     constexpr auto target = record_types<T>();
     if (values.empty() || columns.size() != values.size())
         return false;
-    for (auto index : supplied_columns<T>())
-        if (!target[index].nullable && !std::ranges::contains(columns, index))
-            return false;
+    if (!complete_insert<T>(columns)) return false;
     for (std::size_t i = 0; i < columns.size(); ++i) {
         auto index = columns[i];
-        if (index >= target.size() || entity_descriptor<T>::columns[index].generated
+        if (index >= target.size() || !entity_descriptor<T>::columns[index].insertable()
             || std::ranges::contains(columns.first(i), index) || target[index].type != values[i].type
             || (values[i].nullable && !target[index].nullable))
             return false;
@@ -265,7 +310,8 @@ struct insert_from : returnable<T>
 template<class Q>
 concept insert_command = requires(const Q& q) {
     typename Q::entity_type;
-    q.columns;
+    requires Q::ready;
+    requires requires { q.columns; } || std::same_as<Q, dynamic_partial_insert<typename Q::entity_type>>;
 } && std::derived_from<Q, returnable<typename Q::entity_type>>;
 
 template<class Q>
@@ -385,6 +431,18 @@ public:
 } // namespace detail
 
 /// Owned single-row command. The existing insert(db, object) returns a key.
+template<table_entity T>
+[[nodiscard]] auto insert()
+{
+    return detail::partial_insert<T>{};
+}
+
+template<table_entity T>
+[[nodiscard]] auto dynamic_insert()
+{
+    return detail::dynamic_partial_insert<T>{};
+}
+
 template<table_entity T>
 [[nodiscard]] auto insert(T object)
 {

@@ -83,6 +83,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Conditional upserts](docs/RELATIONAL_QUERIES.md#conditional-upserts) using stored and proposed values
 - [Running computed queries](docs/RELATIONAL_QUERIES.md#running-computed-queries) and a [catalog search example](examples/expressions/main.cpp)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
+- [Defaults, partial inserts and generated columns](docs/DEFAULTS.md)
 - [Parsing and comparing defaults and generated expressions](docs/AST.md)
 - [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
 - [Filtering and counting related records](docs/RELATIONSHIP_PREDICATES.md) with direct and junction paths

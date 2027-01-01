@@ -5,6 +5,8 @@
 #include <refql/postgres/operations.hpp>
 #include <refql/schema.hpp>
 
+#include <refql/reflection/column_expression.hpp>
+
 namespace refql::postgres {
 
 namespace detail {
@@ -41,7 +43,7 @@ template<mappable_record T>
 constexpr table_definition definition()
 {
     static constexpr auto types = types_for<T>();
-    return {entity_descriptor<T>::metadata, types};
+    return {entity_descriptor<T>::metadata, types, refql::detail::column_expressions<T>()};
 }
 
 std::vector<std::string> schema_statements(table_definition table, std::string_view prefix = "public.");

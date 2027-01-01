@@ -107,7 +107,8 @@ result<std::vector<ast::schema_expression>> execute_inspect_expressions(
                                                               "missing SQLite generation expression"));
                 return parse_expression(field->second, options);
             };
-            output.push_back({std::string(*name), ast::context::generated_column, formula()});
+            output.push_back({std::string(*name), ast::context::generated_column, formula(),
+                              *hidden == 2 ? generation_storage::virtual_ : generation_storage::stored});
         }
     }
     if (!found) return unexpected(error{-1, -1, "missing table", "inspect expressions"});

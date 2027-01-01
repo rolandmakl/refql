@@ -105,7 +105,7 @@ change_limits bulk_change_limits(connection& db, table_metadata table, crud_oper
 {
     if (!db.handle())
         return {};
-    const auto columns = kind == crud_operation::erase ? table.key().size() : table.columns.size();
+    const auto columns = kind == crud_operation::erase ? table.key().size() : table.update_width();
     const auto limit = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
     if (kind == crud_operation::find && !table.key().empty())
         return {static_cast<std::size_t>(limit) / table.key().size(), 128};
@@ -144,7 +144,7 @@ std::size_t bulk_insert_limit(connection& db, table_metadata table, bulk_output 
     if (!db.handle())
         return 0;
     const bool generated = table.columns[table.key_index].generated;
-    const auto width = table.columns.size() - generated;
+    const auto width = table.insert_width();
     if (!width || (generated && output == bulk_output::keys))
         return 1; // DEFAULT VALUES or one returned key per input
     return sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1) / width;

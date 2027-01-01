@@ -28,9 +28,9 @@ result<result_buffer> execute(auto& target, table_metadata table, crud_operation
     if constexpr (std::same_as<decltype(target), prepared_statement&>)
         params.reserve(target.parameter_count());
     else if (kind == crud_operation::insert)
-        params.reserve(table.columns.size() - table.columns[table.key_index].generated);
+        params.reserve(table.insert_width());
     else if (kind == crud_operation::update)
-        params.reserve(table.columns.size());
+        params.reserve(table.update_width());
     if (auto status = write(params); !status)
         return refql::unexpected(std::move(status.error()));
     return submit(target, table, kind, params);
@@ -79,8 +79,7 @@ result<std::int64_t> run(auto& db, erase_request<parameter_list> request)
 result<result_buffer> submit_bulk(const auto& request, auto submit_group)
 {
     parameter_list params;
-    params.reserve(request.count * (request.table.columns.size()
-                                   - request.table.columns[request.table.key_index].generated));
+    params.reserve(request.count * request.table.insert_width());
     if (auto status = request.write(params); !status)
         return refql::unexpected(std::move(status.error()));
     return submit_group(params);
@@ -131,7 +130,7 @@ result<void> execute_bulk_find(prepared_statement& stmt, bulk_find_request<param
 
 change_limits bulk_change_limits(connection&, table_metadata table, crud_operation kind)
 {
-    const auto columns = kind == crud_operation::update ? table.columns.size() : table.key().size();
+    const auto columns = kind == crud_operation::update ? table.update_width() : table.key().size();
     if (!columns) return {};
     return {65535 / columns, std::clamp<std::size_t>(4096 / columns, 1, 512)};
 }
@@ -215,7 +214,7 @@ result<std::string> change_statement(connection& db, const sql::ast::record_stat
     out.append("UPDATE ").append(db.schema_prefix()).identifier(table.name).append(" AS t SET ");
     bool first = true;
     for (const auto& column : table.columns) {
-        if (column.primary_key)
+        if (!column.updatable())
             continue;
         if (!first)
             out.append(", ");
@@ -230,7 +229,7 @@ result<std::string> change_statement(connection& db, const sql::ast::record_stat
     for (std::size_t row = 0; row < count; ++row) {
         out.append(row ? ", (" : "(");
         for (std::size_t i = 0; i < table.columns.size(); ++i) {
-            if (table.columns[i].primary_key)
+            if (!table.columns[i].updatable())
                 continue;
             parameter(i);
             out.append(", ");
@@ -243,7 +242,7 @@ result<std::string> change_statement(connection& db, const sql::ast::record_stat
     }
     out.append(") AS v(");
     for (const auto& column : table.columns)
-        if (!column.primary_key)
+        if (column.updatable())
             out.identifier(column.name).append(", ");
     key_names(out);
     for (auto i : keys) {
@@ -254,7 +253,7 @@ result<std::string> change_statement(connection& db, const sql::ast::record_stat
         // Each VALUES row ends with its key. Reuse those slots to expose
         // an indexable restriction on the target without binding twice.
         out.append(" AND t.");
-        key_list(out, table.columns.size());
+        key_list(out, table.update_width());
     }
     return std::move(out).finish();
 }
@@ -265,7 +264,7 @@ result<result_buffer> submit_group(direct_key_group& group, crud_operation kind,
     auto statement = change_statement(group.db, {group.table, kind, group.count}, group.table.types, group.method);
     if (!statement)
         return refql::unexpected(std::move(statement.error()));
-    const auto slots = group.count * (kind == crud_operation::update ? group.table.columns.size() : group.table.key().size());
+    const auto slots = group.count * (kind == crud_operation::update ? group.table.update_width() : group.table.key().size());
     parameter_list params;
     params.reserve(slots);
     if (auto status = write(params); !status)
@@ -316,7 +315,7 @@ result<std::int64_t> execute_erase(direct_key_group& group, erase_request<parame
 std::size_t preferred_bulk_insert_size(connection&, table_metadata table, bulk_output)
 {
     // Bound the parse and bind work on wide rows independently of the protocol limit.
-    const auto columns = table.columns.size() - table.columns[table.key_index].generated;
+    const auto columns = table.insert_width();
     return columns ? std::clamp<std::size_t>(4096 / columns, 1, 512) : 1;
 }
 
@@ -333,7 +332,7 @@ result<prepared_statement> prepare_bulk_insert(connection& db, table_metadata ta
 std::size_t bulk_insert_limit(connection&, table_metadata table, bulk_output output)
 {
     const bool generated = table.columns[table.key_index].generated;
-    const auto width = table.columns.size() - generated;
+    const auto width = table.insert_width();
     if (!width || (generated && output == bulk_output::keys))
         return 1; // DEFAULT VALUES or one returned key per input
     return 65535 / width;

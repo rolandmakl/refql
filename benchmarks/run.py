@@ -139,7 +139,7 @@ if __name__ == "__main__":
     elif action in ("benchmark-lookup", "benchmark-change"):
         postgres_key_groups(tree, action.removeprefix("benchmark-"))
     elif action in ("benchmark-analytics", "benchmark-analytics-compare", "benchmark-pool", "benchmark-async",
-                    "benchmark-expressions", "benchmark-oneshot", "benchmark-ast", "benchmark-upsert", "benchmark-relationships"):
+                    "benchmark-expressions", "benchmark-oneshot", "benchmark-ast", "benchmark-upsert", "benchmark-defaults", "benchmark-relationships"):
         workload = action.removeprefix("benchmark-").replace("-", "_")
         cases = ("async", "async_stream") if workload == "async" else (workload,)
         for case in cases:
@@ -149,6 +149,10 @@ if __name__ == "__main__":
             command(tree / "benchmarks" / target, f"--benchmark_min_time={duration}", f"--benchmark_repetitions={repeats}",
                     "--benchmark_enable_random_interleaving=true", "--benchmark_out_format=json",
                     f"--benchmark_out={tree / (case + '.json')}")
+            if workload == "defaults":
+                command("cmake", "--build", tree, "--parallel", "3", "--target", target + "_memory")
+                command(tree / "benchmarks" / (target + "_memory"), "--allocations",
+                        "--benchmark_out_format=json", f"--benchmark_out={tree / 'defaults_memory.json'}")
     elif action == "benchmark-pmr":
         target = f"bench_{backend}_pmr"
         command("cmake", "--build", tree, "--parallel", "3", "--target", target)

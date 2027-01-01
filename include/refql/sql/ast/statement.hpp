@@ -8,6 +8,7 @@
 
 #include <refql/metadata.hpp>
 #include <refql/sql/ast/branches.hpp>
+#include <refql/sql/ast/tree.hpp>
 
 namespace refql::sql::ast {
 
@@ -392,10 +393,19 @@ struct create_view
     const select_statement& body;
 };
 
+struct column_expression
+{
+    std::size_t index;
+    tree_view expression;
+    generation_storage storage = generation_storage::stored;
+    bool epoch_seconds = false;
+};
+
 template<class Type>
 struct create_table : table_metadata
 {
     std::span<const Type> types;
+    std::span<const column_expression> expressions{};
 };
 
 } // namespace refql::sql::ast

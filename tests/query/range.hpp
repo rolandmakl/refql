@@ -14,7 +14,7 @@ struct connection
     bool projected = false;
 };
 struct prepared_range { connection snapshot; };
-struct prepared_merge {};
+struct prepared_merge { bool partial{}; };
 struct writer { std::vector<std::int64_t> values; };
 struct reader { std::int64_t value; };
 

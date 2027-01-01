@@ -70,7 +70,7 @@ if (id) {
 | `insert(db, object)` | `key_type_t<T>` for either key policy. The object stays unchanged. |
 | `find<T>(db, key)` | `std::optional<T>`. Multiple matches are an error. |
 | `list<T>(db)` | `std::vector<T>` in unspecified order. Empty table yields an empty vector. |
-| `update(db, object)` | `std::int64_t` rows affected by writing every non-key persisted field for this key. |
+| `update(db, object)` | `std::int64_t` rows affected by writing every writable non-key field for this key. |
 | `erase<T>(db, key)` | `std::int64_t` rows affected by deleting this key. |
 
 Find and erase accept the key type or an implicitly convertible argument
@@ -83,6 +83,10 @@ A missing key normally gives zero for update and erase. A matching update
 can count even when the values are unchanged. Cascades and trigger side
 effects are excluded. The full count is returned even if an incompatible
 schema allows multiple matches.
+
+For a database default, use [a partial insert or explicit omission](DEFAULTS.md).
+Full records supply ordinary defaulted fields. Computed columns are readable
+and automatically excluded from writes, including bulk operations.
 
 ## Bulk inserts
 

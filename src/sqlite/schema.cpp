@@ -1,10 +1,13 @@
 #include <refql/sqlite/schema.hpp>
 
 #include "identifier.hpp"
+#include "column_expression.hpp"
 
 namespace refql::sqlite {
 
-std::vector<std::string> detail::schema_statements(table_definition table)
+namespace detail {
+
+static result<std::vector<std::string>> build_schema(table_definition table)
 {
     const auto name = table.name;
     const auto table_sql = detail::quote_identifier(name);
@@ -17,6 +20,8 @@ std::vector<std::string> detail::schema_statements(table_definition table)
             sql += ", ";
         sql += quoted + " ";
         sql += table.types[i];
+        if (auto added = column_expressions.append(sql, table, i); !added)
+            return unexpected(std::move(added.error()));
         if (!column.nullable)
             sql += " NOT NULL";
         if (column.primary_key && table.key().size() == 1)
@@ -50,11 +55,22 @@ std::vector<std::string> detail::schema_statements(table_definition table)
     return statements;
 }
 
+std::vector<std::string> schema_statements(table_definition table)
+{
+    auto built = build_schema(table);
+    if (!built) throw std::invalid_argument(built.error().message);
+    return std::move(*built);
+}
+
+} // namespace detail
+
 result<void> execute_create_table(connection& db, table_definition table)
 {
-    for (const auto& sql : detail::schema_statements(table)) {
-        if (auto result = db.execute(sql); !result)
-            return result;
+    auto statements = detail::build_schema(table);
+    if (!statements) return unexpected(std::move(statements.error()));
+    for (const auto& sql : *statements) {
+        auto outcome = db.execute(sql);
+        if (!outcome) return unexpected(std::move(outcome.error()));
     }
     return {};
 }

@@ -2,6 +2,9 @@
 #define REFQL_ENTITY_H
 
 #include <algorithm>
+#include <chrono>
+#include <string>
+#include <utility>
 #include <array>
 #include <meta>
 #include <cstdint>
@@ -40,6 +43,38 @@ struct sql_view { detail::identifier name; };
 struct references { std::meta::info target; };
 struct column { detail::identifier name; };
 struct primary_key { bool generated = false; };
+struct default_value
+{
+    std::meta::info literal{};
+    const char* text{};
+
+    template<class V> requires std::is_arithmetic_v<V>
+    consteval explicit default_value(V value) : literal(std::meta::reflect_constant(value)) {}
+
+    template<std::size_t N>
+    consteval explicit default_value(const char (&value)[N])
+    {
+        std::string_view input(value, N - 1);
+        if (input.contains('\0') || value[N - 1]) throw "refql: invalid default text";
+        text = std::define_static_string(input);
+    }
+};
+
+enum class clock_value { current_date, current_time, current_timestamp };
+inline constexpr auto current_date = clock_value::current_date;
+inline constexpr auto current_time = clock_value::current_time;
+inline constexpr auto current_timestamp = clock_value::current_timestamp;
+struct default_expression { clock_value value; };
+
+struct generated_column
+{
+    std::meta::info expression;
+    generation_storage storage;
+
+    consteval explicit generated_column(auto formula, generation_storage mode = generation_storage::stored)
+        : expression(std::meta::reflect_constant(formula)), storage(mode) {}
+};
+
 struct unique {};
 struct indexed {};
 struct not_null {};
@@ -160,12 +195,17 @@ consteval std::optional<A> annotation(std::meta::info entity)
     return std::meta::extract<A>(matches.front());
 }
 
+consteval bool has_default(std::meta::info field)
+{
+    return annotation<default_value>(field) || annotation<default_expression>(field);
+}
+
 consteval bool has_column_attributes(std::meta::info entity)
 {
     return annotation<column>(entity) || annotation<primary_key>(entity)
         || annotation<unique>(entity) || annotation<indexed>(entity)
         || annotation<not_null>(entity) || annotation<foreign_key>(entity)
-        || annotation<references>(entity);
+        || annotation<references>(entity) || has_default(entity) || annotation<generated_column>(entity);
 }
 
 consteval std::optional<foreign_key> link_of(std::meta::info field)
@@ -217,7 +257,7 @@ consteval auto persisted_members()
             throw "refql: composite constraints belong on the record type";
         if (!std::meta::annotations_of_with_type(field, ^^composite_index).empty())
             throw "refql: composite index belongs on the record type";
-        if (view && (annotation<foreign_key>(field) || annotation<primary_key>(field)
+        if (view && (has_default(field) || annotation<generated_column>(field) || annotation<foreign_key>(field) || annotation<primary_key>(field)
             || annotation<indexed>(field) || annotation<unique>(field)))
             throw "refql: SQL view cannot declare constraints or indexes, use references for joins";
         if (annotation<sql_view>(field))
@@ -281,9 +321,8 @@ consteval std::optional<reference_metadata> describe_reference()
         for (auto action : {fk->on_delete, fk->on_update}) {
             if (action > referential_action::set_default || action < referential_action::none)
                 throw "refql: unknown referential action";
-            // M4 has no SQL DEFAULT clauses, so SET DEFAULT would write NULL.
             if (!is_optional<source_type> && (action == referential_action::set_null
-                                             || action == referential_action::set_default))
+                                             || (action == referential_action::set_default && !has_default(Field))))
                 throw "refql: SET NULL or SET DEFAULT requires an optional foreign key";
         }
 
@@ -299,6 +338,32 @@ consteval column_metadata describe_column()
     constexpr auto policy = annotation<primary_key>(Field);
     constexpr bool key = policy.has_value();
     constexpr bool generated = key && policy->generated;
+    constexpr auto literal = annotation<default_value>(Field);
+    constexpr auto clock = annotation<default_expression>(Field);
+    constexpr auto formula = annotation<generated_column>(Field);
+    static_assert(int(bool(literal)) + int(bool(clock)) + int(bool(formula)) + int(key) <= 1,
+                  "refql: conflicting key, default or generation policies");
+    using V = typename unwrap_optional<type>::type;
+    if constexpr (literal.has_value()) {
+        if constexpr (literal->text != nullptr) {
+            static_assert(std::same_as<V, std::string>, "refql: text default requires a string");
+        } else {
+            constexpr auto value = [:literal->literal:];
+            using U = std::remove_cv_t<decltype(value)>;
+            if constexpr (integer_value<V> && integer_value<U>)
+                static_assert(std::in_range<V>(value), "refql: default out of range");
+            else
+                static_assert(std::same_as<U, V>, "refql: incompatible default type");
+        }
+    }
+    if constexpr (clock.has_value()) {
+        static_assert(clock->value >= current_date && clock->value <= current_timestamp);
+        static_assert(std::same_as<V, std::string> ||
+                      (std::same_as<V, std::chrono::sys_seconds> && clock->value == current_timestamp),
+                      "refql: incompatible clock default");
+    }
+    if constexpr (formula.has_value())
+        static_assert(formula->storage == generation_storage::stored || formula->storage == generation_storage::virtual_);
     static_assert(!generated || std::same_as<type, std::int64_t>,
                   "refql: generated key requires std::int64_t");
     constexpr bool distinct = annotation<unique>(Field).has_value();
@@ -316,7 +381,9 @@ consteval column_metadata describe_column()
         .unique = distinct,
         .indexed = index,
         .reference = describe_reference<Field>(),
-        .integer = integer_value<typename unwrap_optional<type>::type>
+        .integer = integer_value<typename unwrap_optional<type>::type>,
+        .write = generated ? column_write::identity : formula ? column_write::generated :
+                 literal || clock ? column_write::defaulted : column_write::ordinary
     };
 }
 
@@ -413,6 +480,8 @@ struct entity_descriptor
             for (auto j : key_columns) {
                 if (result[j].nullable)
                     throw "refql: primary key cannot be optional";
+                if (result[j].write != column_write::ordinary)
+                    throw "refql: composite key cannot have a default or formula";
                 result[j].primary_key = true;
             }
         }
@@ -508,7 +577,7 @@ struct entity_descriptor
                 if (action < referential_action::none || action > referential_action::set_default)
                     throw "refql: unknown referential action";
                 if (!columns[i].nullable && (action == referential_action::set_null
-                                             || action == referential_action::set_default))
+                                             || (action == referential_action::set_default && columns[i].write != column_write::defaulted)))
                     throw "refql: SET NULL or SET DEFAULT requires optional foreign keys";
             }
             local.push_back(i);

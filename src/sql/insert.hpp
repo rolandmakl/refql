@@ -59,10 +59,14 @@ inline result<std::string> insert_sql(ast::insert_statement query, std::string_v
     sql.append("INSERT INTO ").append(schema).identifier(query.table.name).append(" AS dest");
     for (std::size_t i = 0; i < targets.size(); ++i) {
         auto index = targets[i];
-        if (index >= columns.size() || columns[index].generated || sql::contains(targets.first(i), index))
+        if (index >= columns.size() || !columns[index].insertable() || sql::contains(targets.first(i), index))
             return fail("invalid insert column");
         sql.append(i ? ", " : " (").identifier(columns[index].name);
     }
+    if (targets.size() < columns.size())
+        for (std::size_t i = 0; i < columns.size(); ++i)
+            if (columns[i].required() && !sql::contains(targets, i))
+                return fail("missing required insert column");
     if (targets.empty()) {
         if (query.source)
             return fail("no insert columns");

@@ -31,6 +31,31 @@ ra::task<std::string> round_trip(pool& workers)
     co_return std::move((*found)->label);
 }
 
+struct async_line
+{
+    int price;
+    [[=refql::default_value{3}]] int quantity;
+    [[=refql::generated_column{refql::field<^^async_line::price> * refql::field<^^async_line::quantity>}]] int total;
+};
+
+void partial_inserts(pool& workers)
+{
+    require(workers.submit([](auto& db) { return refql::create_table<async_line>(db); }).get());
+    constexpr auto price = refql::field<^^async_line::price>;
+    constexpr auto total = refql::field<^^async_line::total>;
+    auto add = refql::insert<async_line>().set(price, 7).returning(total);
+    CHECK(require(ra::execute(workers, add).get()).front() == 21);
+    auto dynamic = refql::dynamic_insert<async_line>();
+    require(dynamic.set("price", 8));
+    {
+        auto prepared = require(ra::prepare_insert(workers, dynamic.returning(total)).get());
+        auto pending = prepared.execute(dynamic.returning(total));
+        dynamic.set(refql::field<^^async_line::quantity>, 1);
+        CHECK(require(pending.get()).front() == 24);
+    }
+    require(workers.submit([](auto& db) { return db.execute("DROP TABLE async_line"); }).get());
+}
+
 int main()
 {
 #ifdef DB_sqlite
@@ -41,6 +66,7 @@ int main()
         return 77;
     auto workers = require(ra::make_pool(driver::connection_factory{info}));
 #endif
+    partial_inserts(workers);
     require(workers.submit([](auto& db) { return refql::create_table<entry>(db); }).get());
     entry obj{0, "one"};
     auto op = ra::insert(workers, obj);

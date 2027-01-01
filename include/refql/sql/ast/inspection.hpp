@@ -2,6 +2,7 @@
 #define REFQL_SQL_AST_INSPECTION_H
 
 #include <refql/error.hpp>
+#include <refql/metadata.hpp>
 #include <refql/sql/ast/diagnostic.hpp>
 
 namespace refql::sql::ast {
@@ -13,6 +14,7 @@ struct schema_expression
     std::string column;
     ast::context context;
     parse_result expression;
+    generation_storage storage = generation_storage::stored; // Only meaningful for generated columns.
 };
 
 } // namespace refql::sql::ast

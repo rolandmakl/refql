@@ -99,8 +99,9 @@ auto including_empty = refql::select(parent).left_join(child, fk).project(user, 
 Each link pairs a local SQL name with a reflected target member. The
 target must be one complete primary or unique group on one table.
 Types must agree after removing optional wrappers. Both `.on_delete()`
-and `.on_update()` default to NO ACTION. SET NULL and SET DEFAULT require
-all local components to be optional. With ordinary SQL foreign-key
+and `.on_update()` default to NO ACTION. SET NULL requires all local
+components to be optional. SET DEFAULT also accepts required components
+with explicit [database defaults](DEFAULTS.md). With ordinary SQL foreign-key
 semantics, a NULL in any component bypasses the match. Applications
 requiring all-or-none values must enforce that additional rule.
 

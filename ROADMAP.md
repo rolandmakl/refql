@@ -638,7 +638,32 @@ as individual expressions.
 
 ## M29 — Database defaults, partial inserts and generated columns
 
-Planned. Distinguish omitted fields from explicit NULL and supplied values. Reflect write restrictions, inspect existing definitions and validate the supported subset.
+[Database defaults and generated columns](docs/DEFAULTS.md) use the
+schema AST and the existing write operations. Omission is explicit.
+The database owns computation, callers own transactions and migrations.
+See [D117](docs/DECISIONS.md#d117--omission-database-defaults-and-generated-columns)
+and the [equivalent SQL measurements](docs/benchmarks/m29.md).
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| M29a | Distinguish ordinary, defaulted, identity and computed fields in the write policy. | Complete |
+| M29b | Reflect literal and clock defaults and generation formulas. | Complete |
+| M29c | Check table scope, dependencies, types, nullability and conflicting annotations. | Complete |
+| M29d | Attach sparse expression trees to CREATE TABLE and resolve them before execution. | Complete |
+| M29e | SQLite stored and virtual columns, native arithmetic and epoch seconds. | Complete |
+| M29f | PostgreSQL 17 stored columns, text and whole-second clock defaults. | Complete |
+| M29g | Inspect formulas and storage and compare catalog expressions. | Complete |
+| M29h | Report missing, unexpected, changed and indeterminate definitions in both validation modes. | Complete |
+| M29i | Skip computed members in CRUD and prohibit explicit assignment. | Complete |
+| M29j | Typed partial INSERT with required-field checks and DEFAULT VALUES. | Complete |
+| M29k | Dynamic insert targets, resolved fields and persistent errors. | Complete |
+| M29l | Omit defaulted or nullable fields from an owned record command. | Complete |
+| M29m | Preserve UPSERT, INSERT SELECT and RETURNING semantics. | Complete |
+| M29n | Align grouped widths, key order, pipelines, rowid keys and COPY. | Complete |
+| M29o | Exercise prepared plans, PMR, asynchronous execution and a non-SQL ADL consumer. | Complete |
+| M29p | Compile failures, schema round trips, drift and transaction tests. | Complete |
+| M29q | Compare partial inserts and computed RETURNING with equivalent parameterized SQL, including C++ allocations. | Complete |
+| M29r | Document usage, backend limits and decisions and check relocated packages. | Complete |
 
 ## M30 — CHECK constraints, partial indexes and expression indexes
 
@@ -1136,7 +1161,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M26 — Conditional and expression-based upserts | M26a–M26e complete ([guide](docs/RELATIONAL_QUERIES.md#conditional-upserts), [decision](docs/DECISIONS.md#d110--conditional-upserts), [benchmarks](docs/BENCHMARKS.md#m26-conditional-upserts)). |
 | M27 — SQL expression trees and parsing | M27a–M27p complete ([guide](docs/AST.md), [benchmarks](docs/BENCHMARKS.md#m27-sql-expression-trees)). |
 | M28 — AST-based query renderers | [M28a–M28j](#m28--ast-based-query-renderers) complete. [Paired renderer measurements](docs/benchmarks/m28.md). |
-| M29 — Database defaults, partial inserts and generated columns | Planned |
+| M29 — Database defaults, partial inserts and generated columns | [M29a–M29r](#m29--database-defaults-partial-inserts-and-generated-columns) complete. [SQL comparison](docs/benchmarks/m29.md). |
 | M30 — CHECK constraints, partial indexes and expression indexes | Planned |
 | M31 — Date, time and duration expressions | Planned |
 | M32 — Exact decimals and monetary values | Planned |

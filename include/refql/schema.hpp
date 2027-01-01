@@ -33,6 +33,12 @@ enum class schema_issue_kind
     enforcement_disabled,
     unsupported_definition,
     missing_view,
+    missing_default,
+    unexpected_default,
+    default_mismatch,
+    generation_mismatch,
+    generation_storage_mismatch,
+    expression_indeterminate,
 };
 
 struct schema_issue

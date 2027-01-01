@@ -36,6 +36,13 @@ struct [[=refql::table{"link"}]] sample_link
     [[=refql::foreign_key{^^sample::value}]] std::int64_t number;
 };
 
+struct partial
+{
+    [[=refql::default_value{3}]] std::int64_t quantity;
+    std::int64_t price;
+    [[=refql::generated_column{refql::field<^^partial::quantity> * refql::field<^^partial::price>}]] std::int64_t total;
+};
+
 struct summary { std::int64_t number; };
 
 template<class P, class Q>
@@ -50,6 +57,11 @@ int main()
         .where(refql::excluded(amount) > 3);
     if (refql::execute(target, merge).value() != 1 || refql::execute(target, merge.dynamic()).value() != 1)
         return 4;
+    auto partial_write = refql::insert<partial>().set(refql::field<^^partial::price>, 7);
+    auto runtime_write = refql::dynamic_insert<partial>();
+    if (!runtime_write.set("price", 7) || refql::execute(target, partial_write).value() != 1 ||
+        refql::execute(target, runtime_write).value() != 1)
+        return 5;
     auto assigned = refql::field<^^summary::number>;
     auto change = refql::update<summary>().where(assigned > 3).set(assigned, 8);
     if (refql::execute(target, change.dynamic()).value() != 2

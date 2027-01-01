@@ -26,6 +26,9 @@ struct reference_metadata
     bool logical = false;
 };
 
+enum class column_write { ordinary, defaulted, identity, generated };
+enum class generation_storage { stored, virtual_ };
+
 struct column_metadata
 {
     std::string_view name;
@@ -36,6 +39,15 @@ struct column_metadata
     bool indexed;
     std::optional<reference_metadata> reference;
     bool integer = false; // Built-in integer member, excluding bool and custom codecs.
+
+    column_write write = column_write::ordinary;
+
+    constexpr bool insertable() const noexcept
+    {
+        return !generated && write != column_write::identity && write != column_write::generated;
+    }
+    constexpr bool updatable() const noexcept { return !primary_key && insertable(); }
+    constexpr bool required() const noexcept { return insertable() && !nullable && write != column_write::defaulted; }
 
     constexpr const reference_metadata* constraint() const noexcept
     {
@@ -80,6 +92,21 @@ struct table_metadata
     std::span<const std::size_t> key_columns{};
     std::span<const key_metadata> unique_keys{};
     std::span<const relationship_metadata> relationships{};
+
+    constexpr std::size_t insert_width() const noexcept
+    {
+        std::size_t count = 0;
+        for (auto& column : columns) count += column.insertable();
+        return count;
+    }
+
+    // The key parameters follow the assignments.
+    constexpr std::size_t update_width() const noexcept
+    {
+        std::size_t count = 0;
+        for (auto& column : columns) count += column.primary_key || column.updatable();
+        return count;
+    }
 
     constexpr std::span<const std::size_t> conflict_group(std::span<const std::size_t> fields) const
     {

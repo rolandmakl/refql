@@ -2,6 +2,7 @@
 #include "identifier.hpp"
 #include "inspect.hpp"
 #include "../sql/indexes.hpp"
+#include "column_expression.hpp"
 
 namespace refql::postgres {
 namespace {
@@ -20,6 +21,7 @@ struct field
     std::string declared;
     bool required;
     std::string identity;
+    bool has_expression;
     bool unsupported;
 };
 
@@ -64,11 +66,11 @@ void compare(schema_report& report, table_definition table, validation_mode mode
         return std::ranges::contains(table.columns, name, &column_metadata::name);
     };
     for (const auto& f : fields) {
-        if (!known(f.name) && (exact || f.required))
+        if (!known(f.name) && (exact || (f.required && !f.has_expression)))
             issues.push_back({issue::unexpected_column, f.name, "absent", f.declared});
         if (f.unsupported)
             issues.push_back({issue::unsupported_definition, f.name, "plain column",
-                              "default, generated expression, modifier or nondefault collation"});
+                              "modifier or nondefault collation"});
     }
     for (const auto& idx : indexes) {
         if (!known(idx.column_name) && (exact || idx.unique_key))
@@ -153,13 +155,19 @@ result<schema_report> execute_validate_table(connection& db, table_definition ta
         SELECT a.attname::text AS name, a.atttypid::int AS type_id,
                pg_catalog.format_type(a.atttypid, a.atttypmod) AS declared,
                a.attnotnull AS required, a.attidentity::text AS identity,
-               (a.atthasdef OR a.attgenerated <> '' OR a.atttypmod <> -1
+               (a.atthasdef OR a.attgenerated <> '') AS has_expression,
+               (a.atttypmod <> -1
                 OR a.attcollation <> t.typcollation) AS unsupported
         FROM tab JOIN pg_catalog.pg_attribute a ON a.attrelid = tab.oid
         JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
         WHERE a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum)");
     if (!fields)
         return refql::unexpected(std::move(fields.error()));
+
+    if (!table.expressions.empty() || std::ranges::any_of(*fields, &field::has_expression)) {
+        if (auto valid = detail::column_expressions.validate(db, table, mode, report); !valid)
+            return unexpected(std::move(valid.error()));
+    }
 
     auto indexes = inspect<sql::index_column>(db, params, R"(
         SELECT idx.relname::text AS name, coalesce(a.attname::text, '') AS column_name,

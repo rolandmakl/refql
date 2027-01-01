@@ -103,6 +103,14 @@ creation and caller-owned transactions. M5 retains assigned keys by default.
 An explicit generated `std::int64_t` key uses the SQLite rowid. Applications
 own migrations.
 
+[M29](docs/DEFAULTS.md) separates the write policy in `column_metadata`
+from the sparse expression list on `sql::ast::create_table`. Each backend
+resolves the schema AST against its codec types. INSERT commands pass
+ordered destination positions through the existing ADL operation. Both
+drivers omit identity and computed fields before allocating parameter
+slots. Explicit validation compares the catalog AST with the declared
+definition. This adds no catalog access to a write.
+
 M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
 groups. Each primary component is immutable through updates. The group
 establishes uniqueness. The C++26 layer owns typed key values and maps

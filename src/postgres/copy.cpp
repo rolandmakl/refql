@@ -286,7 +286,7 @@ copy_insert::copy_insert(connection& db, table_definition table)
 {
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
         const auto& column = table.columns[i];
-        if (column.generated)
+        if (!column.insertable())
             continue;
         if (!columns_.empty())
             sql_ += ", ";

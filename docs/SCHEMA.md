@@ -64,6 +64,9 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | `column{"display_name"}` | Override the member name for DDL and result matching. |
 | `primary_key{}` | One optional key declaration per table. Its value must be supplied and non-NULL. |
 | `primary_key{.generated = true}` | M5 opt-in for a generated `std::int64_t` key. |
+| `default_value{1}` | Supply a literal when an INSERT omits the column. |
+| `default_expression{refql::current_timestamp}` | Use the database clock. |
+| `generated_column{formula}` | Compute a read-only column in the database. |
 | `unique{}` | Add a single-column UNIQUE constraint. SQLite permits multiple NULLs. |
 | `composite_primary_key{"team", "user"}` | Define the supplied, non-null [primary key group](COMPOSITE_KEYS.md). |
 | `composite_unique{"team", "alias"}` | Require uniqueness of the complete pair. |
@@ -74,6 +77,9 @@ CREATE INDEX "refql_5_users_display_name" ON "users" ("display_name")
 | `foreign_key{^^user::id}` | Reference a persisted primary or unique member. |
 | `not_null{}` | Assert the default for a non-optional value. A conflict with `std::optional` is an error. |
 | `transient{}` | Skip the member for DDL, codec checks, binding and decoding. Its default initializer runs when reading a record. |
+
+See [defaults and generated columns](DEFAULTS.md) for formulas, supported
+literal and clock types, partial writes and backend-specific storage.
 
 Use the `refql::` prefix as in the example. All persisted non-optional fields
 are NOT NULL. Optional fields are nullable. Columns use the [codec](CODECS.md)
@@ -168,8 +174,8 @@ target. A self-reference may name an earlier member of the same record.
 
 The generated clause is `REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE CASCADE`.
 Both actions default to `referential_action::none` (NO ACTION). Other choices are `restrict`, `cascade`,
-`set_null` and `set_default`. The last two require an optional source because
-refql generates no SQL defaults. Use `indexed` explicitly to index a child key.
+`set_null` and `set_default`. SET NULL requires an optional source. SET DEFAULT
+also accepts a required source with an explicit database default. Use `indexed` explicitly to index a child key.
 
 Create each table explicitly. Opening a connection enables enforcement even
 for hand-written SQL. The annotation does not load related objects or issue

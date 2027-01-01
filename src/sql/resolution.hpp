@@ -83,6 +83,8 @@ class resolver
         if (options_.context == context::generated_column &&
             (rules_.fold_quoted ? name == lowercase(options_.target) : field.name == options_.target))
             return fail(failure::circular_dependency, "generated column references itself");
+        if (options_.context == context::generated_column && field.write == column_write::generated)
+            return fail(failure::circular_dependency, "generated columns cannot depend on generated columns");
         if (field.name.empty() || field.name.find('\0') != field.name.npos)
             return fail(failure::unknown_column, "invalid persisted name");
         if (types_[index] == kind::unknown)

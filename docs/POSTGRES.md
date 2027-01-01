@@ -209,9 +209,10 @@ The [inspector](../src/postgres/validation.cpp) reads the PostgreSQL catalogs
 using bound table names. It compares ordinary tables, persisted columns,
 exact physical types, nullability, identity mode, primary and unique keys,
 ordinary btree indexes including [composite indexes](SCHEMA.md#composite-indexes) and [composite or scalar foreign keys](COMPOSITE_KEYS.md) with update/delete
-actions. It reports unsupported shapes such as partial or expression indexes,
-column defaults, generated expressions, deferrable or unvalidated references.
-Compatible mode tolerates extra ordinary nullable columns and extra supported
+actions. It compares [defaults and generated expressions](DEFAULTS.md)
+using the schema parser. It reports unsupported shapes such as partial or
+expression indexes and deferrable or unvalidated references.
+Compatible mode tolerates extra nullable or defaulted columns and extra supported
 nonunique indexes. Composite indexes must match the declared column order,
 directions and NULL placement on nullable columns. Custom operator classes and
 included columns are unsupported. Binary decoding still requires the declared physical type.

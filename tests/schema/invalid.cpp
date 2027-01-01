@@ -172,3 +172,31 @@ void invalid_groups()
     (void)refql::entity_descriptor<mixed_target>::metadata;
     (void)refql::entity_descriptor<invalid_action>::metadata;
 }
+
+struct key_default { [[=refql::primary_key{}, =refql::default_value{1}]] int id; };
+struct out_of_range { [[=refql::default_value{90000}]] std::int16_t qty; };
+struct wrong_text { [[=refql::default_value{"10"}]] int qty; };
+struct wrong_clock { [[=refql::default_expression{refql::current_date}]] int time; };
+struct wrong_formula {
+    int price;
+    [[=refql::generated_column{refql::field<^^wrong_formula::price> * 2}]] std::string total;
+};
+struct nullable_formula {
+    std::optional<int> price;
+    [[=refql::generated_column{refql::field<^^nullable_formula::price> * 2}]] int total;
+};
+struct foreign_formula {
+    int price;
+    [[=refql::generated_column{refql::field<^^wrong_formula::price> * 2}]] int total;
+};
+
+void invalid_defaults()
+{
+    (void)refql::entity_descriptor<key_default>::metadata;
+    (void)refql::entity_descriptor<out_of_range>::metadata;
+    (void)refql::entity_descriptor<wrong_text>::metadata;
+    (void)refql::entity_descriptor<wrong_clock>::metadata;
+    (void)refql::sqlite::schema_sql<wrong_formula>();
+    (void)refql::sqlite::schema_sql<nullable_formula>();
+    (void)refql::sqlite::schema_sql<foreign_formula>();
+}

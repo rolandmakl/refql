@@ -40,8 +40,7 @@ inline result<void> append_change(builder& sql, ast::mutation_statement query, s
     std::size_t expression = 0;
     for (std::size_t i = 0; i < query.assignments.size(); ++i) {
         auto index = query.assignments[i];
-        if (index >= query.table.columns.size() || query.table.columns[index].primary_key
-            || query.table.columns[index].generated || sql::contains(keys, index)
+        if (index >= query.table.columns.size() || !query.table.columns[index].updatable() || sql::contains(keys, index)
             || sql::contains(query.assignments.first(i), index))
             return fail("invalid or duplicate assignment");
         sql.append(i ? ", " : " SET ");

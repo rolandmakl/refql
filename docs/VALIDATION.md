@@ -55,7 +55,7 @@ A simple unique index satisfies a single-column UNIQUE declaration.
 | Property | Exact | Compatible |
 |---|---|---|
 | Declared type | Same spelling after uppercasing | Same SQLite affinity for non-key columns, exact spelling for primary keys |
-| Extra columns | Report all | Allow nullable non-key columns |
+| Extra columns | Report all | Allow ordinary non-key columns that are nullable or have defaults |
 | Extra supported non-unique indexes, including composite indexes | Report all | Allow |
 | Required columns, nullability, primary keys, uniqueness, declared indexes | Must match | Must match |
 | Foreign-key columns, explicit targets and actions | Must match | Must match |
@@ -70,7 +70,7 @@ insert the mapped columns. Full-record decoding still requires exactly those
 columns. The codec checks on actual database values still apply.
 
 Both modes report unsupported definitions for views, virtual tables, STRICT
-and WITHOUT ROWID tables, hidden or generated columns, defaults on mapped
+and WITHOUT ROWID tables, hidden virtual-table columns, unmapped generated
 columns, repeated scalar foreign keys on one column, partial indexes,
 expressions and non-BINARY collations. Both modes check the order of
 [primary, unique and foreign key groups](COMPOSITE_KEYS.md), including
@@ -84,7 +84,9 @@ declared, disabled enforcement on the connection is also an issue.
 Inspection uses SQLite's [table_list](https://www.sqlite.org/pragma.html#pragma_table_list)
 (available from SQLite 3.37), table_xinfo, index_list, index_xinfo and
 foreign_key_list. Table names are bound parameters. It compares the
-properties above without parsing CREATE statements. It cannot certify
+properties above using catalog queries. Mapped [defaults and generated
+columns](DEFAULTS.md#inspect-and-validate) also use the schema expression
+parser. SQLite generation formulas are extracted from the CREATE text. It cannot certify
 equivalence of arbitrary DDL, including CHECK constraints, triggers, unindexed
 collations, conflict policies or foreign-key deferral. Validate each parent
 table separately. To check for existing orphaned rows, call

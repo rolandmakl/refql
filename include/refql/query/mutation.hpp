@@ -24,8 +24,7 @@ template<class T, class F, class V, class Scope = single_scope<T, void>>
 concept assignable_field = std::same_as<typename F::owner_type, T>
     && std::same_as<F, field_expression<F::member, typename F::role_type>>
     && (single_scope<T, void>::template accepts<T, typename F::role_type>())
-    && (!entity_descriptor<T>::columns[F::index].primary_key)
-    && (!entity_descriptor<T>::columns[F::index].generated)
+    && (entity_descriptor<T>::columns[F::index].updatable())
     && (computed_assignment<T, F, V, Scope>
         || (requires { typename Scope::stored_scope; } && typed_field<std::remove_cvref_t<V>>
             && in_scope<std::remove_cvref_t<V>, Scope>

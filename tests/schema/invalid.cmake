@@ -32,6 +32,13 @@ foreach(reason IN ITEMS
         "transient field cannot have column attributes"
         "primary key cannot be optional"
         "generated key requires std::int64_t"
+        "conflicting key, default or generation policies"
+        "default out of range"
+        "text default requires a string"
+        "incompatible clock default"
+        "incompatible generated type"
+        "nullable formula requires an optional column"
+        "expected an unqualified column of the schema table"
         "not_null conflicts with std::optional"
         "multiple primary keys"
         "table annotation belongs on the record type"
@@ -44,3 +51,13 @@ foreach(reason IN ITEMS
         message(FATAL_ERROR "Missing diagnostic for '${reason}'\n${diagnostics}")
     endif()
 endforeach()
+
+# GCC can stop expanding the first formula after unrelated diagnostics.
+execute_process(
+    COMMAND "${CXX}" -std=c++26 -freflection -fsyntax-only -fno-diagnostics-show-caret "-I${INCLUDE_DIR}"
+            "${CMAKE_CURRENT_LIST_DIR}/chained.cpp"
+    RESULT_VARIABLE status
+    ERROR_VARIABLE diagnostics)
+if(status EQUAL 0 OR NOT diagnostics MATCHES "refql: generated columns cannot depend on generated columns")
+    message(FATAL_ERROR "Missing diagnostic for chained generated columns\n${diagnostics}")
+endif()

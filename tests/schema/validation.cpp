@@ -62,7 +62,7 @@ void inspect_drift()
     CHECK(has(report, issue::primary_key_mismatch, "id"));
     CHECK(has(report, issue::unique_mismatch, "name"));
     CHECK(has(report, issue::nullability_mismatch, "name"));
-    CHECK(has(report, issue::unsupported_definition, "score"));
+    CHECK(has(report, issue::unexpected_default, "score"));
 }
 
 void inspect_compatibility()

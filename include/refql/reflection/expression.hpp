@@ -14,7 +14,7 @@ namespace ast = sql::ast;
 
 // Generate source ranges and postorder nodes together. Schema constants are
 // explicit input to this conversion. Query parameters still use the M25 path.
-template<table_entity T>
+template<table_entity T, bool Generating = false>
 class schema_builder
 {
     using id = ast::id;
@@ -44,6 +44,9 @@ class schema_builder
     {
         static_assert(std::same_as<Owner, T> && std::same_as<Role, unqualified>,
                       "refql: expected an unqualified column of the schema table");
+        if constexpr (Generating && std::same_as<Owner, T>)
+            static_assert(entity_descriptor<T>::columns[Index].write != column_write::generated,
+                          "refql: generated columns cannot depend on generated columns");
         auto start = position();
         ast::detail::quote(text(), entity_descriptor<T>::columns[Index].name, '"');
         return push(start, ast::column{{range(start)}});
@@ -54,6 +57,14 @@ class schema_builder
     {
         using F = field_expression<Member, Role>;
         return field_node<typename F::owner_type, Role, F::index>();
+    }
+
+    constexpr id emit(clock_value value)
+    {
+        auto start = position();
+        text() += value == current_date ? "CURRENT_DATE" :
+                  value == current_time ? "CURRENT_TIME" : "CURRENT_TIMESTAMP";
+        return push(start, ast::special{static_cast<ast::special_value_kind>(value)});
     }
 
     template<class V> requires (std::is_arithmetic_v<V> || std::same_as<V, std::string>)

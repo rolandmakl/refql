@@ -22,7 +22,7 @@ inline std::string insert_record(const ast::record_statement& statement, std::st
 {
     const auto& table = statement.table;
     const auto count = statement.count;
-    const auto width = table.columns.size() - table.columns[table.key_index].generated;
+    const auto width = table.insert_width();
     builder out(80 + width * 20 + count * (2 + width * 6));
     out.append("INSERT INTO ").append(schema).identifier(table.name);
     if (!width) {
@@ -30,7 +30,7 @@ inline std::string insert_record(const ast::record_statement& statement, std::st
     } else {
         bool first = true;
         for (const auto& column : table.columns) {
-            if (column.generated)
+            if (!column.insertable())
                 continue;
             out.append(first ? " (" : ", ").identifier(column.name);
             first = false;
@@ -102,7 +102,7 @@ inline std::string record_sql(const ast::record_statement& statement, std::strin
     out.append(statement.kind == update ? "UPDATE " : "DELETE FROM ").append(schema).identifier(table.name);
     if (statement.kind == update) {
         for (const auto& column : table.columns) {
-            if (column.primary_key) continue;
+            if (!column.updatable()) continue;
             out.append(slot ? ", " : " SET ").identifier(column.name);
             parameter();
         }

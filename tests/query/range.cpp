@@ -16,6 +16,13 @@ refql::result<void> bind_value(writer& out, int index, std::int64_t value)
 refql::result<prepared_merge> prepare_insert_handle(connection&, refql::insert_description query)
 {
     using namespace refql;
+    if (query.table.name == "partial") {
+        if (query.columns.size() != 1 || query.columns[0] != 1 ||
+            query.table.columns[0].write != column_write::defaulted ||
+            query.table.columns[2].insertable())
+            return unexpected(error{1, 1, "wrong partial insert description", "prepare"});
+        return prepared_merge{true};
+    }
     auto change = query.on_conflict;
     using op = value_operation;
     constexpr auto domain = aggregate_input::i64;
@@ -31,11 +38,12 @@ refql::result<prepared_merge> prepare_insert_handle(connection&, refql::insert_d
     return prepared_merge{};
 }
 
-refql::result<std::int64_t> execute_mutation(prepared_merge&, refql::mutation_request<writer> request)
+refql::result<std::int64_t> execute_mutation(prepared_merge& plan, refql::mutation_request<writer> request)
 {
     writer out;
     if (auto bound = request.write(out); !bound)
         return refql::unexpected(std::move(bound.error()));
+    if (plan.partial) return std::int64_t(out.values == std::vector<std::int64_t>{7});
     if (out.values != std::vector<std::int64_t>{4, 8, 3})
         return refql::unexpected(refql::error{1, 1, "wrong conflict bindings", "bind"});
     return 1;

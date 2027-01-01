@@ -77,12 +77,11 @@ auto record_writer(const T& object, int first = 1)
 {
     return [&object, first](auto& writer) -> result<void> {
         using descriptor = entity_descriptor<T>;
-        constexpr bool skip_key = Update || descriptor::columns[descriptor::key_index].generated;
         int parameter = first;
         result<void> status;
         template for (constexpr auto i : std::views::iota(std::size_t{}, descriptor::members.size())) {
             constexpr auto field = descriptor::members[i];
-            if constexpr (!skip_key || !descriptor::columns[i].primary_key) {
+            if constexpr (Update ? descriptor::columns[i].updatable() : descriptor::columns[i].insertable()) {
                 status = bind_value(writer, parameter++, object.[:field:]);
                 if (!status) {
                     constexpr auto name = column_name_of(field);
@@ -156,8 +155,7 @@ template<class T, class Policy>
 concept grouped_insert = crud_entity<T> && bulk_options<Policy>::supported
     && (!bulk_options<Policy>::sized || match_keys<T>
         || (bulk_options<Policy>::output == bulk_output::count
-            && entity_descriptor<T>::columns.size() >
-               entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated));
+            && entity_descriptor<T>::metadata.insert_width() > 0));
 
 template<crud_entity T, bulk_output Output>
 using bulk_value = std::conditional_t<Output == bulk_output::count, std::int64_t, inserted_keys<T>>;
@@ -201,7 +199,7 @@ auto group_writer(std::span<const T> input)
 {
     return [input](auto& writer) -> result<void> {
         using descriptor = entity_descriptor<T>;
-        constexpr int width = descriptor::columns.size() - descriptor::columns[descriptor::key_index].generated;
+        constexpr int width = descriptor::metadata.insert_width();
         int first = 1;
         for (const auto& object : input) {
             if (auto bound = record_writer<false>(object, first)(writer); !bound)
@@ -459,7 +457,7 @@ template<crud_entity T, class DB, class Decoder = record_decoder<T>, class Rows 
 }
 
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
+    requires (entity_descriptor<T>::metadata.update_width() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] result<std::int64_t> update_impl(DB& db, table_metadata table, const T& object)
 {
     auto write = detail::record_writer<true>(object);
@@ -540,7 +538,7 @@ auto prepare_operation(DB& db)
 
 template<class DB, class T, class Policy>
 concept streamed_insert_policy = crud_entity<T> && !bulk_options<Policy>::supported
-    && (entity_descriptor<T>::columns.size() > entity_descriptor<T>::columns[entity_descriptor<T>::key_index].generated)
+    && (entity_descriptor<T>::metadata.insert_width() > 0)
     && requires(DB& db, const Policy& options) {
         prepare_streamed_insert(db, describe_table(db, std::type_identity<T>{}), options);
     };
@@ -665,7 +663,7 @@ class prepared_key_groups
                 if constexpr (Kind == crud_operation::update) {
                     if (auto status = record_writer<true>(value, slot)(writer); !status)
                         return status;
-                    slot += entity_descriptor<T>::columns.size();
+                    slot += entity_descriptor<T>::metadata.update_width();
                 } else {
                     if (auto status = bind_key<T>(writer, slot, value); !status)
                         return status;
@@ -1035,7 +1033,7 @@ template<crud_entity T, class DB>
 
 /// Write all persisted non-key members by primary key and return the affected row count.
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
+    requires (entity_descriptor<T>::metadata.update_width() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] result<std::int64_t> update(DB& db, const T& object)
 {
     return detail::update_impl<T>(db, describe_table(db, std::type_identity<T>{}), object);
@@ -1051,7 +1049,7 @@ template<crud_entity T, class DB, class K>
 
 /// Change distinct keys and report the sum of direct changes. Missing keys contribute zero.
 template<detail::change_entity T, class DB, class Policy = detail::default_bulk>
-    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size()) && detail::update_policy<T, DB, Policy>
+    requires (entity_descriptor<T>::metadata.update_width() > entity_descriptor<T>::key_columns.size()) && detail::update_policy<T, DB, Policy>
 [[nodiscard]] auto prepare_update_many(DB& db, std::size_t count, Policy options = {})
 {
     return detail::prepare_key_groups<T, crud_operation::update>(db, count, options);
@@ -1065,7 +1063,7 @@ template<detail::change_entity T, class DB, detail::change_policy Policy = detai
 
 template<class DB, std::ranges::contiguous_range R, class Policy = detail::default_bulk>
     requires std::ranges::sized_range<R> && detail::change_entity<std::ranges::range_value_t<R>>
-          && (entity_descriptor<std::ranges::range_value_t<R>>::columns.size() > entity_descriptor<std::ranges::range_value_t<R>>::key_columns.size())
+          && (entity_descriptor<std::ranges::range_value_t<R>>::metadata.update_width() > entity_descriptor<std::ranges::range_value_t<R>>::key_columns.size())
           && detail::update_policy<std::ranges::range_value_t<R>, DB, Policy>
 [[nodiscard]] result<std::int64_t> update_many(DB& db, R&& objects, Policy options = {})
 {
@@ -1108,7 +1106,7 @@ template<crud_entity T, class DB>
 }
 
 template<crud_entity T, class DB>
-    requires (entity_descriptor<T>::columns.size() > entity_descriptor<T>::key_columns.size())
+    requires (entity_descriptor<T>::metadata.update_width() > entity_descriptor<T>::key_columns.size())
 [[nodiscard]] auto prepare_update(DB& db)
 {
     return detail::prepare_operation<T, crud_operation::update>(db);
