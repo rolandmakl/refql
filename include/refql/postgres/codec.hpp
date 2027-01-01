@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
+#include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
 #include <cstring>
@@ -110,6 +110,82 @@ result<T> unpack(std::string_view bytes)
 }
 
 } // namespace detail
+
+using date = std::chrono::sys_days;
+using timestamp = std::chrono::local_time<std::chrono::microseconds>;
+using timestamptz = std::chrono::sys_time<std::chrono::microseconds>;
+
+using refql::time_of_day;
+
+template<>
+struct codec<date>
+{
+    static constexpr auto type = data_type::date;
+    static result<std::string> encode(const date&);
+    static result<date> decode(std::string_view);
+};
+
+template<>
+struct codec<time_of_day>
+{
+    static constexpr auto type = data_type::time;
+    static result<std::string> encode(const time_of_day&);
+    static result<time_of_day> decode(std::string_view);
+};
+
+template<>
+struct codec<timestamp>
+{
+    static constexpr auto type = data_type::timestamp;
+    static result<std::string> encode(const timestamp&);
+    static result<timestamp> decode(std::string_view);
+};
+
+template<>
+struct codec<timestamptz>
+{
+    static constexpr auto type = data_type::timestamptz;
+    static result<std::string> encode(const timestamptz&);
+    static result<timestamptz> decode(std::string_view);
+};
+
+template<refql::detail::fixed_duration T>
+struct codec<T>
+{
+    static constexpr auto type = data_type::bigint;
+    static result<std::string> encode(T value)
+    {
+        if (!std::in_range<std::int64_t>(value.count())) return codec_error("duration out of range");
+        return detail::pack<std::int64_t>(value.count());
+    }
+    static result<T> decode(std::string_view bytes)
+    {
+        auto n = detail::unpack<std::int64_t>(bytes);
+        if (!n || !std::in_range<typename T::rep>(*n)) return codec_error("invalid duration");
+        return T{*n};
+    }
+};
+
+template<>
+struct codec<std::chrono::sys_time<std::chrono::milliseconds>>
+{
+    using value_type = std::chrono::sys_time<std::chrono::milliseconds>;
+    static constexpr auto type = data_type::timestamptz;
+    static constexpr std::int64_t epoch = 946684800000;
+    static result<std::string> encode(value_type value)
+    {
+        auto n = value.time_since_epoch().count();
+        if (n < -211813488000000LL + epoch || n >= 9223371331200000LL + epoch)
+            return codec_error("timestamp outside PostgreSQL range");
+        return detail::pack<std::int64_t>((n - epoch) * 1000);
+    }
+    static result<value_type> decode(std::string_view bytes)
+    {
+        auto n = detail::unpack<std::int64_t>(bytes);
+        if (!n || *n % 1000 != 0) return codec_error("invalid or fractional millisecond timestamp");
+        return value_type{std::chrono::milliseconds{*n / 1000 + epoch}};
+    }
+};
 
 template<refql::detail::integer_value T>
 struct codec<T>

@@ -17,7 +17,11 @@ data_type storage(aggregate_input input)
     case real32: return data_type::real;
     case real64: return data_type::double_precision;
     case text: return data_type::text;
-    case timestamp: return data_type::timestamptz;
+    case timestamp: case timestamp_ms: case timestamp_us: return data_type::timestamptz;
+    case date: return data_type::date;
+    case clock_time: return data_type::time;
+    case span_days: case span_hours: case span_minutes: case span_seconds: case span_ms: case span_us:
+        return data_type::bigint;
     default: std::terminate();
     }
 }
@@ -32,19 +36,23 @@ void append_domain(sql::builder& out, aggregate_input input, auto field)
     case u16: bounds = " BETWEEN 0 AND 65535"; break;
     case u32: bounds = " BETWEEN 0 AND 4294967295"; break;
     case u64: bounds = " >= 0"; break;
-    case real32: case real64: case timestamp: break;
+    case real32: case real64: case date: case timestamp_us: case timestamp_ms: case timestamp: break;
     default: return;
     }
     out.append(" AND (");
     field();
     out.append(" IS NULL OR (");
-    if (input == timestamp) {
+    if (sql::ast::instant_domain(input) || input == date) {
         out.append("isfinite(");
         field();
-        out.append(") AND date_trunc('second', ");
-        field();
-        out.append(") = ");
-        field();
+        out.append(")");
+        if (input == timestamp || input == timestamp_ms) {
+            out.append(input == timestamp ? " AND date_bin(interval '1 second', "
+                                          : " AND date_bin(interval '1 millisecond', ");
+            field();
+            out.append(", timestamptz '2000-01-01 00:00:00+00') = ");
+            field();
+        }
     } else if (input == real32 || input == real64) {
         field();
         out.append(" > '-Infinity' AND ");

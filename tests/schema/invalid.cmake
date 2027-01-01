@@ -7,6 +7,7 @@ if(status EQUAL 0)
     message(FATAL_ERROR "Invalid schemas compiled successfully")
 endif()
 foreach(reason IN ITEMS
+        "statement time is unavailable in schema expressions"
         "expected a row-local Boolean schema predicate"
         "expected a row-local index key"
         "expected a persisted field"

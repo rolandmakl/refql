@@ -218,3 +218,13 @@ void invalid_objects()
     (void)refql::sqlite::schema_sql<invalid_check>();
     (void)refql::sqlite::schema_sql<invalid_index>();
 }
+
+struct invalid_clock { std::chrono::sys_seconds created; };
+consteval auto schema_of(std::type_identity<invalid_clock>)
+{
+    return refql::schema{refql::index{"current_time_key", refql::now()}};
+}
+void invalid_temporal()
+{
+    (void)refql::sqlite::schema_sql<invalid_clock>();
+}

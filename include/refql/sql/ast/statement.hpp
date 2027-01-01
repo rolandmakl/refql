@@ -40,7 +40,9 @@ enum class aggregate_kind : std::uint8_t { none, count_rows, count, count_distin
 // presence and need no conversion. These describe C++ types, not SQL types.
 enum class aggregate_input : std::uint8_t
 {
-    none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean
+    none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean,
+    date, clock_time, timestamp_ms, timestamp_us,
+    span_days, span_hours, span_minutes, span_seconds, span_ms, span_us
 };
 
 enum class assignment_kind : std::uint8_t { parameter, expression, column };
@@ -53,7 +55,12 @@ enum class value_operation : std::uint8_t {
     lower, upper, length, trim, concat, substring, replace,
     absolute, round, floor, ceil,
     equal, not_equal, less, less_equal, greater, greater_equal, is_null, is_not_null,
-    logical_not, logical_and, logical_or, reduction, group_key, related_count, schema_value
+    logical_not, logical_and, logical_or, reduction, group_key, related_count, schema_value,
+    statement_time, extract_year, extract_month, extract_day, extract_weekday, extract_ordinal,
+    extract_hour, extract_minute, extract_second, extract_microsecond, date_part, time_part,
+    start_week, start_month, start_quarter, start_year,
+    floor_day, floor_hour, floor_minute, floor_second, floor_ms, floor_us,
+    time_cast, span_cast, ticks, temporal_add, temporal_subtract, add_days, add_months, add_years
 };
 
 // Only the typed schema builder can publish a native expression. Its
@@ -97,7 +104,13 @@ struct scalar_node
     {
         using enum value_operation;
         switch (operation) {
+        case statement_time:
         case schema_value: case field: case parameter: case predicate: case reduction: case group_key: case related_count: return 0;
+        case extract_year: case extract_month: case extract_day: case extract_weekday: case extract_ordinal:
+        case extract_hour: case extract_minute: case extract_second: case extract_microsecond:
+        case date_part: case time_part: case start_week: case start_month: case start_quarter: case start_year:
+        case floor_day: case floor_hour: case floor_minute: case floor_second: case floor_ms: case floor_us:
+        case time_cast: case span_cast: case ticks:
         case negate: case convert: case lower: case upper: case length: case trim:
         case absolute: case floor: case ceil: case is_null: case is_not_null: case logical_not:
             return 1;

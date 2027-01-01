@@ -43,7 +43,10 @@ accessing its row.
 | `float`, `double` | REAL | Finite only. A REAL must be exactly representable in the requested type. For example, 0.1 stored as a double fails a float read, while a bound `0.1f` round-trips. |
 | `std::string` | TEXT | Sized UTF-8 bytes including embedded NUL. The caller supplies valid UTF-8. No independent validation or normalization. |
 | `std::vector<std::byte>` | BLOB | Preserves empty buffers and arbitrary byte values. |
-| `std::chrono::sys_seconds` | INTEGER | Signed whole Unix seconds since 1970-01-01 00:00:00 UTC. Negative counts are supported. Other precisions require an explicit conversion. |
+| `std::chrono::sys_seconds` | INTEGER | Signed whole Unix seconds since 1970-01-01 00:00:00 UTC. Negative counts are supported. |
+| `std::chrono::sys_days`, `sys_time<milliseconds>`, `sys_time<microseconds>` | INTEGER | Signed Unix ticks in the declared unit. See [temporal expressions](TEMPORAL.md). |
+| `refql::time_of_day` | INTEGER | Microseconds since midnight, from zero through 24:00 inclusive. |
+| Standard integer chrono durations from days through microseconds | INTEGER | Signed counts in the mapped unit. |
 | `std::optional<T>` | T's storage or NULL | Exactly one nullable layer. A malformed non-NULL value still fails. |
 
 Reads check the actual SQLite storage class after any affinity conversion by

@@ -153,6 +153,9 @@ object with both connection types in one process.
 | `std::string` | `text`, no embedded NUL |
 | `std::vector<std::byte>` | `bytea`, including empty data |
 | `std::chrono::sys_seconds` | `timestamptz`, whole seconds only |
+| `std::chrono::sys_time<milliseconds>`, `sys_time<microseconds>` | `timestamptz`, checked precision |
+| `std::chrono::sys_days`, `refql::time_of_day` | `date`, `time` |
+| Standard fixed durations from days through microseconds | `bigint` ticks in the [declared unit](TEMPORAL.md#storage) |
 | `std::optional<T>` | Same type, nullable |
 
 The [codecs](../include/refql/postgres/codec.hpp) check binary type OIDs,

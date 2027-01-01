@@ -29,10 +29,12 @@ inline bool valid_projection(projection_term term)
         return term.input == aggregate_input::none;
     case minimum:
     case maximum:
-        return term.input >= aggregate_input::i8 && term.input <= aggregate_input::timestamp;
+        return (term.input >= aggregate_input::i8 && term.input <= aggregate_input::timestamp)
+            || ast::temporal_domain(term.input);
     case sum:
     case average:
-        return term.input >= aggregate_input::i8 && term.input <= aggregate_input::real64;
+        return (term.input >= aggregate_input::i8 && term.input <= aggregate_input::real64)
+            || ast::duration_domain(term.input);
     }
     return false;
 }

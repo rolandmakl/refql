@@ -691,7 +691,28 @@ and the [equivalent SQL measurements](docs/benchmarks/m29.md).
 
 ## M31 — Date, time and duration expressions
 
-Planned. Define portable chrono operations and precision, range and UTC rules for both engines.
+[Temporal guide](docs/TEMPORAL.md) · [SQL comparison](docs/benchmarks/m31.md)
+
+| Step | Scope | Status |
+|---|---|---|
+| M31a | Define UTC instants, civil dates, times of day and fixed tick units. | Complete |
+| M31b | Add SQLite integer codecs through microseconds and retain whole Unix seconds. | Complete |
+| M31c | Reuse PostgreSQL native date, time and timestamp codecs and add fixed durations. | Complete |
+| M31d | Share temporal AST domains and validate result types in C++20. | Complete |
+| M31e | Type timestamp and duration arithmetic and propagate NULLs. | Complete |
+| M31f | Support dynamic field selection, checked arithmetic and result resolution. | Complete |
+| M31g | Extract calendar and clock components including ISO weekdays. | Complete |
+| M31h | Floor, truncate, convert precision and expose `duration_count<Unit>`. | Complete |
+| M31i | Implement calendar boundaries and clamped month and year shifts. | Complete |
+| M31j | Provide a statement clock independent of schema clock defaults. | Complete |
+| M31k | Evaluate checked integer and calendar operations on SQLite. | Complete |
+| M31l | Render PostgreSQL operations with explicit UTC rules. | Complete |
+| M31m | Support temporal groups, aggregates and windows. | Complete |
+| M31n | Exercise updates, RETURNING and relationship predicates. | Complete |
+| M31o | Verify prepared rebinding, streaming, borrowed views, async and PMR. | Complete |
+| M31p | Support native whole-second date and month/year boundaries in schema expressions. | Complete |
+| M31q | Test unsupported combinations, precision errors, leap dates, pre-epoch values and overflow. | Complete |
+| M31r | Compare with equivalent prepared SQL, document semantics and verify relocated packages. | Complete |
 
 ## M32 — Exact decimals and monetary values
 
@@ -1183,7 +1204,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M28 — AST-based query renderers | [M28a–M28j](#m28--ast-based-query-renderers) complete. [Paired renderer measurements](docs/benchmarks/m28.md). |
 | M29 — Database defaults, partial inserts and generated columns | [M29a–M29r](#m29--database-defaults-partial-inserts-and-generated-columns) complete. [SQL comparison](docs/benchmarks/m29.md). |
 | M30 — CHECK constraints, partial indexes and expression indexes | [M30a–M30q](#m30--check-constraints-partial-indexes-and-expression-indexes) complete. [SQL comparison](docs/benchmarks/m30.md). |
-| M31 — Date, time and duration expressions | Planned |
+| M31 — Date, time and duration expressions | [M31a–M31r](#m31--date-time-and-duration-expressions) complete. [SQL comparison](docs/benchmarks/m31.md). |
 | M32 — Exact decimals and monetary values | Planned |
 | M33 — JSON storage, extraction and manipulation | Planned |
 | M34 — Full-text search | Planned |

@@ -1,7 +1,7 @@
 #ifndef REFQL_RELATIONSHIP_OPERAND_H
 #define REFQL_RELATIONSHIP_OPERAND_H
 
-#include <chrono>
+#include <refql/temporal.hpp>
 #include <ranges>
 #include <refql/query/scope.hpp>
 #include <variant>
@@ -17,7 +17,10 @@ struct relationship_parameter
 {
     using scalar = std::variant<bool, signed char, unsigned char, short, unsigned short, int, unsigned,
         long, unsigned long, long long, unsigned long long, float, double, std::string,
-        std::vector<std::byte>, std::chrono::sys_seconds>;
+        std::vector<std::byte>, std::chrono::sys_seconds, std::chrono::sys_days, time_of_day,
+        std::chrono::sys_time<std::chrono::milliseconds>, std::chrono::sys_time<std::chrono::microseconds>,
+        std::chrono::days, std::chrono::hours, std::chrono::minutes, std::chrono::seconds,
+        std::chrono::milliseconds, std::chrono::microseconds>;
     scalar value;
     bool operator==(const relationship_parameter&) const = default;
 

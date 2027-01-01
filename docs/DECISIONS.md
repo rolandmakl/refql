@@ -2286,3 +2286,32 @@ also checks the corresponding spelling of those declared literals.
 Unknown expressions remain diagnosable. Neither schema inspection nor
 validation executes catalog expressions. See the [guide](CONSTRAINTS.md)
 and [measurements](benchmarks/m30.md).
+
+## D119 — UTC instants and fixed-duration expressions
+
+M31 keeps the whole-second contract from D087. The common type vocabulary
+now includes civil days, millisecond and microsecond UTC instants, time
+of day and fixed integer durations. PostgreSQL keeps its local timestamp
+and mixed interval codecs. A duration is stored as a signed count in the
+declared unit. This avoids assigning a fixed length to a calendar month
+and permits exact integer aggregation. The unit is part of the C++ type
+and the prepared expression shape. Physical schema inspection cannot
+infer it from a bare integer.
+
+Typed construction, runtime field selection and backend validation share
+the same temporal arithmetic rules. The query AST uses existing operation
+and domain fields. Amounts are bound values. A database statement clock
+is an explicit expression, so a long transaction can observe time advancing
+without changing how existing column defaults work. UTC calendar shifts
+clamp the civil day to the destination month. Explicit casts truncate
+toward zero, while floor rounds toward the earlier boundary.
+
+SQLite evaluates signed ticks and civil arithmetic in a checked C++20
+callback to retain microsecond precision. PostgreSQL uses UTC conversions
+and fixed-width bins to check the precision of timestamp fields. Stored
+schema expressions use only deterministic native SQL for supported direct
+calendar projections. A unary field projection keeps its type identity
+without a tuple, which lets GCC reflect the constant in an annotation.
+Both DDL and reusable query fragments lower the same projection so an
+expression index can match. See the [guide](TEMPORAL.md) and
+[SQL comparison](benchmarks/m31.md).

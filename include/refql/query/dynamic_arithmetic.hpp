@@ -11,7 +11,15 @@ template<class Scope> class dynamic_number;
 namespace detail {
 
 using numeric_parameter = std::variant<signed char, unsigned char, short, unsigned short, int, unsigned,
-                                       long, unsigned long, long long, unsigned long long, float, double>;
+                                       long, unsigned long, long long, unsigned long long, float, double,
+                                       std::chrono::sys_days, std::chrono::sys_seconds, time_of_day,
+                                       std::chrono::sys_time<std::chrono::milliseconds>,
+                                       std::chrono::sys_time<std::chrono::microseconds>,
+                                       std::chrono::days, std::chrono::hours, std::chrono::minutes,
+                                       std::chrono::seconds, std::chrono::milliseconds, std::chrono::microseconds>;
+
+template<class F>
+concept arithmetic_field = numeric_field<F> || (typed_field<F> && temporal<typename F::value_type>);
 
 struct numeric_bindings : scalar_tag
 {
@@ -19,7 +27,13 @@ struct numeric_bindings : scalar_tag
 
     void visit(auto& bind) const
     {
-        for (const auto& value : parameters) std::visit(bind, value);
+        // A numeric-only ADL writer need not implement every clock codec.
+        for (const auto& value : parameters) {
+            std::visit([&]<class T>(const T& v) {
+                if constexpr (temporal<T>) bind(relationship_parameter{v});
+                else bind(v);
+            }, value);
+        }
     }
 };
 
@@ -91,6 +105,8 @@ struct numeric_operations
     {
         auto expr = std::move(self).numeric();
         if (!expr) return refql::unexpected(std::move(expr.error()));
+        if (sql::ast::temporal_domain(expr->domain()))
+            return refql::unexpected(error{-1, -1, "use a temporal conversion", "expression"});
         return std::move(*expr).template convert<T>();
     }
 
@@ -128,6 +144,24 @@ class dynamic_number : public detail::numeric_operations<Scope>
         return refql::unexpected(error{-1, -1, "incompatible numeric type or nullability", "expression"});
     }
 
+    bool temporal_combine(value_operation& op, aggregate_input right)
+    {
+        if (op != value_operation::add && op != value_operation::subtract) return false;
+        op = op == value_operation::add ? value_operation::temporal_add : value_operation::temporal_subtract;
+        auto output = sql::ast::temporal_result(op, domain(), right);
+        if (output == aggregate_input::none) return false;
+        template for (constexpr auto i : std::views::iota(0u, unsigned(std::variant_size_v<detail::numeric_parameter>))) {
+            using V = std::variant_alternative_t<i, detail::numeric_parameter>;
+            if constexpr (detail::temporal<V>) {
+                if (detail::scalar_domain<V>() == output) {
+                    sample_.template emplace<V>();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     result<dynamic_number> negative() &&
     {
         if (!std::visit([](auto v) { return std::is_signed_v<decltype(v)>; }, sample_))
@@ -145,7 +179,7 @@ class dynamic_number : public detail::numeric_operations<Scope>
     }
 
 public:
-    template<detail::numeric_field F> requires detail::in_scope<F, Scope>
+    template<detail::arithmetic_field F> requires detail::in_scope<F, Scope>
     explicit dynamic_number(F)
         : nodes_{{value_operation::field, detail::scalar_domain<typename F::value_type>(),
                   detail::projected_column<Scope, F>()}},
@@ -160,7 +194,7 @@ public:
 
     [[nodiscard]] result<dynamic_number> numeric() && { return std::move(*this); }
 
-    template<class T> requires detail::numeric_type<detail::number_type<T>>
+    template<class T> requires (detail::numeric_type<detail::number_type<T>> || detail::temporal<detail::number_type<T>>)
     [[nodiscard]] auto as(this auto self) -> result<detail::resolved_scalar<Scope, T>>
     {
         if (!std::holds_alternative<detail::number_type<T>>(self.sample_) || self.nullable_ != detail::is_optional<T>)
@@ -176,12 +210,20 @@ public:
         if constexpr (requires { { std::move(rhs).numeric() } -> std::same_as<result<dynamic_number>>; }) {
             auto right = std::move(rhs).numeric();
             if (!right) return refql::unexpected(std::move(right.error()));
-            if (right->sample_.index() != sample_.index()) return invalid();
+            if (sql::ast::temporal_domain(domain()) || sql::ast::temporal_domain(right->domain())) {
+                if (!temporal_combine(op, right->domain())) return invalid();
+            } else if (right->sample_.index() != sample_.index()) return invalid();
             nodes_.reserve_append(right->nodes_.size() + 1);
             nodes_.append_range(right->nodes_);
             parameters_.append_range(right->parameters_);
             nullable_ |= right->nullable_;
+        } else if constexpr (detail::temporal<decltype(rhs)>) {
+            constexpr auto other = detail::scalar_domain<decltype(rhs)>();
+            if (!temporal_combine(op, other)) return invalid();
+            parameters_.emplace_back(std::in_place_type<decltype(rhs)>, rhs);
+            nodes_.push_back({value_operation::parameter, other});
         } else {
+            if (sql::ast::temporal_domain(domain())) return invalid();
             auto ok = std::visit([&]<class V>(V) {
                 if constexpr (detail::compatible_operand<V, decltype(rhs)>) {
                     parameters_.emplace_back(std::in_place_type<V>, rhs);

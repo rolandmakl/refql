@@ -131,10 +131,10 @@ template<detail::row_value T> requires (!std::same_as<typename T::value_type, bo
 template<detail::row_value T> requires (!std::same_as<typename T::value_type, bool>)
 [[nodiscard]] auto max(T value) { return detail::reduce<aggregate_kind::maximum>(std::move(value)); }
 
-template<detail::row_value T> requires detail::number<T>
+template<detail::row_value T> requires (detail::number<T> || detail::fixed_duration<typename T::value_type>)
 [[nodiscard]] auto sum(T value) { return detail::reduce<aggregate_kind::sum>(std::move(value)); }
 
-template<detail::row_value T> requires detail::number<T>
+template<detail::row_value T> requires (detail::number<T> || detail::fixed_duration<typename T::value_type>)
 [[nodiscard]] auto avg(T value) { return detail::reduce<aggregate_kind::average>(std::move(value)); }
 
 } // namespace refql

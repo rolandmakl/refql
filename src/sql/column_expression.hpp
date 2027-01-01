@@ -2,6 +2,7 @@
 #define REFQL_SQL_COLUMN_EXPRESSION_H
 
 #include <refql/schema.hpp>
+#include "temporal_schema.hpp"
 #include <refql/sql/ast/comparison.hpp>
 #include <refql/sql/ast/statement.hpp>
 
@@ -19,12 +20,28 @@ struct column_rules
     bool (*equivalent_default)(ast::tree_view, ast::tree_view) = nullptr;
     std::optional<ast::parse_result> (*catalog_literals)(ast::tree_view) = nullptr;
 
+    bool postgres = false;
+
+    ast::resolution_result declared(ast::tree_view tree, const Definition& table, ast::resolution_options options) const
+    {
+        if (!std::ranges::any_of(tree.nodes(), [&](auto& n) {
+                auto f = std::get_if<ast::function>(&n.value);
+                return f && calendar_function(tree.text(f->name));
+            })) return resolve(tree, table, options);
+        builder sql(tree.source().size() + 64);
+        append_schema_fragment(sql, tree, postgres, [&](auto& n) { sql.append(tree.source(n.source)); });
+        auto native = parse(std::move(sql).finish(), {});
+        if (!native) return unexpected(ast::semantic_error{ast::semantic_error_kind::unsupported_backend_feature,
+                                                         {}, native.error().message});
+        return resolve(*native, table, options);
+    }
+
     result<std::string> expression(const Definition& table, const ast::column_expression& entry) const
     {
         const auto& column = table.columns[entry.index];
         const bool generated = column.write == column_write::generated;
         const auto context = generated ? ast::context::generated_column : ast::context::column_default;
-        auto resolved = resolve(entry.expression, table, {context, column.name});
+        auto resolved = declared(entry.expression, table, {context, column.name});
         if (!resolved)
             return unexpected(error{-1, -1, resolved.error().message, "create table"});
         return render(*resolved, entry);

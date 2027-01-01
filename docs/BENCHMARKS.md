@@ -935,3 +935,10 @@ The [100,000-row comparison](benchmarks/m30.md) measures prepared SQL,
 typed and dynamic lookups with full, partial and absent expression indexes.
 It also records the four query plans, index sizes and native write costs
 with and without a CHECK.
+
+## M31 Dates, times and durations
+
+Run `./dev sqlite benchmark-temporal` or `./dev postgres benchmark-temporal`.
+The [100,000-event comparison](benchmarks/m31.md) reports prepared
+projection and monthly grouping costs for native SQL, SQL with input
+checks, typed queries and runtime-resolved queries.

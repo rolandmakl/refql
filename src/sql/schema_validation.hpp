@@ -24,7 +24,7 @@ result<std::vector<index_column>> compare_objects(auto& db, const column_rules<D
             add(issue::expression_indeterminate, name, expected.source(), actual.error().message);
             return;
         }
-        auto left = rules.resolve(expected, table, {context, {}});
+        auto left = rules.declared(expected, table, {context, {}});
         auto right = rules.resolve(*actual, table, {context, {}});
         if (!left || !right) {
             add(issue::expression_indeterminate, name, expected.source(), actual->source());

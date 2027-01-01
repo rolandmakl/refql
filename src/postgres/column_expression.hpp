@@ -74,7 +74,7 @@ inline std::optional<sql::ast::parse_result> catalog_literals(sql::ast::tree_vie
 }
 
 inline constexpr sql::column_rules<table_definition> column_expressions{
-    resolve_expression, render_column, parse_expression, equivalent_default, catalog_literals
+    resolve_expression, render_column, parse_expression, equivalent_default, catalog_literals, true
 };
 
 } // namespace refql::postgres::detail

@@ -164,7 +164,8 @@ class resolver
         } else if (target == kind::bigint) name = "integer";
         else if (target == kind::double_precision) name = "real";
         auto input = type(item.operand);
-        if (rules_.fixed_types && !compatible(input.kind, target) && target != kind::text && input.kind != kind::text)
+        if (rules_.fixed_types && !compatible(input.kind, target) && target != kind::text && input.kind != kind::text
+            && !(input.kind == kind::timestamp && target == kind::date))
             return fail(failure::invalid_cast, "unsupported SQL cast");
         // A declared SQLite affinity gives no guarantee of the runtime storage class.
         bool identity = rules_.fixed_types && target == input.kind && target != kind::text &&
@@ -256,7 +257,29 @@ class resolver
             return fail(failure::non_deterministic_expression, "volatile function " + name);
 
         ast::type result;
-        if (name == "coalesce" || name == "nullif") {
+        if (rules_.fixed_types && (name == "timezone" || name == "date_trunc")) {
+            if (args.size() != 2) return arity();
+            auto unit = args[0];
+            if (auto cast = std::get_if<ast::cast>(&tree_.node(unit).value)) unit = cast->operand;
+            auto literal = std::get_if<ast::literal>(&tree_.node(unit).value);
+            if (!literal || type(args[0]).kind != kind::text) return incompatible();
+            auto text = tree_.text(literal->value);
+            if (name == "timezone") {
+                if (text != "'UTC'" || type(args[1]).kind != kind::timestamptz) return incompatible();
+            } else if ((text != "'month'" && text != "'year'") || type(args[1]).kind != kind::timestamp)
+                return incompatible();
+            result = {kind::timestamp, type(args[1]).nullable};
+        } else if (!rules_.fixed_types && name == "unixepoch" && args.size() == 3) {
+            auto literal = [&](auto id) {
+                auto item = std::get_if<ast::literal>(&tree_.node(id).value);
+                return item ? tree_.text(item->value) : std::string_view{};
+            };
+            auto start = literal(args[2]);
+            if (type(args[0]).kind != kind::bigint || literal(args[1]) != "'unixepoch'"
+                || (start != "'start of day'" && start != "'start of month'" && start != "'start of year'"))
+                return incompatible();
+            result = {kind::bigint, true};
+        } else if (name == "coalesce" || name == "nullif") {
             if (args.size() < 2 || (name == "nullif" && args.size() != 2)) return arity();
             result = type(args.front());
             for (auto arg : args.subspan(1)) {

@@ -4,6 +4,8 @@
 #include <vector>
 #include <refql/query/description.hpp>
 #include "builder.hpp"
+#include "temporal.hpp"
+#include "temporal_schema.hpp"
 
 namespace refql::sql {
 
@@ -18,6 +20,11 @@ inline arithmetic_domain postgres_domain(aggregate_input domain)
 {
     using enum aggregate_input;
     switch (domain) {
+    case date: return {"date"};
+    case clock_time: return {"time"};
+    case timestamp: case timestamp_ms: case timestamp_us: return {"timestamptz"};
+    case span_days: case span_hours: case span_minutes: case span_seconds: case span_ms: case span_us:
+        return {"bigint"};
     case i8: return {"smallint", " BETWEEN -128 AND 127"};
     case text: return {"text"};
     case boolean: return {"boolean"};
@@ -52,7 +59,10 @@ inline constexpr const char* sqlite_check_name(aggregate_input domain, bool divi
     case real64: return divisor ? "refql_divisor_f64" : "refql_f64";
     case boolean: return "refql_bool";
     case text: return "refql_text";
-    case timestamp: return "refql_i64";
+    case clock_time: return "refql_time";
+    case date: case timestamp: case timestamp_ms: case timestamp_us:
+    case span_days: case span_hours: case span_minutes: case span_seconds: case span_ms: case span_us:
+        return "refql_i64";
     default: return nullptr;
     }
 }
@@ -81,17 +91,21 @@ inline bool valid_arguments(const ast::scalar_node& node)
         return true;
     };
     if (node.operation == schema_value)
-        return node.fragment && !node.fragment->fields.empty() && (numeric(type) || type == text || type == boolean);
+        return node.fragment && !node.fragment->fields.empty() && (numeric(type) || type == text || type == boolean || ast::temporal_domain(type));
     if (node.arguments && node.arguments != count) return false;
+    if (ast::temporal_operation(node.operation))
+        return ast::valid_temporal(node.operation, type, count ? arg(0) : aggregate_input::none,
+                                  count == 2 ? arg(1) : aggregate_input::none);
     switch (node.operation) {
     case related_count: return type == i64;
-    case reduction: return type == timestamp || numeric(type) || type == text;
-    case field: case parameter: case group_key: return numeric(type) || type == text || type == boolean;
+    case reduction: return ast::temporal_domain(type) || numeric(type) || type == text;
+    case field: case parameter: case group_key: return ast::temporal_domain(type) || numeric(type) || type == text || type == boolean;
     case predicate: return type == boolean;
     case negate:
         return same() && numeric(type) && type != u8 && type != u16 && type != u32 && type != u64;
     case modulo: return same() && type >= i8 && type <= u64;
-    case absolute: case add: case subtract: case multiply: case divide: return same() && numeric(type);
+    case absolute: return same() && (numeric(type) || ast::duration_domain(type));
+    case add: case subtract: case multiply: case divide: return same() && numeric(type);
     case convert: return numeric(type) && numeric(arg(0));
     case coalesce: case concat: return count >= 2 && same() && (node.operation != concat || type == text);
     case nullif: return same();
@@ -137,7 +151,7 @@ inline bool valid_program(ast::scalar_view program, aggregate_input domain, auto
                 if (!allowed(column_ref{node.arguments, index})) return false;
             sourced = true;
         }
-        if (node.operation == group_key) sourced = true;
+        if (node.operation == group_key || node.operation == statement_time) sourced = true;
         if (node.operation == predicate || node.operation == reduction || node.operation == related_count) {
             if (conditions >= program.conditions.size()
                 || (node.operation == related_count) != (program.conditions[conditions].test == relationship_test::count)
@@ -231,6 +245,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
     std::size_t test = 0;
     auto enter = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
+        if (ast::temporal_operation(op)) return append_temporal(out, node, pg, segment::before);
         if (external_value(op)) {
             if (op == group_key) column(node.column);
             else condition(program.conditions[test++]);
@@ -253,18 +268,34 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
             // builder. Render column leaves with the query source aliases.
             auto tree = node.fragment->expression;
             auto fields = node.fragment->fields;
-            std::size_t start = 0;
-            for (auto& part : tree.nodes()) {
-                if (!std::holds_alternative<ast::column>(part.value)) continue;
-                out.append(tree.source().substr(start, part.source.offset - start));
+            append_schema_fragment(out, tree, pg, [&](const auto&) {
                 column(column_ref{node.arguments, fields.front()});
                 fields = fields.subspan(1);
-                start = part.source.offset + part.source.length;
-            }
-            out.append(tree.source().substr(start));
-        } else if (op == field)
-            column(node.column);
-        else if (op == predicate)
+            });
+        } else if (op == field) {
+            // TIMESTAMPTZ has no record of the C++ field precision.
+            // Reject invalid input even if extraction would hide it.
+            auto type = node.domain;
+            if (pg && (ast::instant_domain(type) || type == aggregate_input::date)) {
+                out.append("(CASE WHEN NOT isfinite(");
+                column(node.column);
+                out.append(")");
+                if (type == aggregate_input::timestamp || type == aggregate_input::timestamp_ms) {
+                    // A fixed-width bin checks fractional precision without
+                    // converting the date through a session time zone.
+                    out.append(type == aggregate_input::timestamp ? " OR date_bin(interval '1 second', "
+                                                                 : " OR date_bin(interval '1 millisecond', ");
+                    column(node.column);
+                    out.append(", timestamptz '2000-01-01 00:00:00+00') <> ");
+                    column(node.column);
+                }
+                out.append(" THEN ('invalid temporal value ' || ");
+                column(node.column);
+                out.append("::text)::").append(domain.type).append(" ELSE ");
+                column(node.column);
+                out.append(" END)");
+            } else column(node.column);
+        } else if (op == predicate)
             condition(program.conditions[test++]);
         else if (op == parameter) {
             out.parameter(prefix, ++slot);
@@ -279,10 +310,12 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         }
     };
     auto between = [&](const ast::scalar_node& parent, const ast::scalar_node& child) {
+        if (ast::temporal_operation(parent.operation)) return append_temporal(out, parent, pg, segment::between);
         out.append(value_separator(parent, child, pg));
     };
     auto leave = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
+        if (ast::temporal_operation(op)) return append_temporal(out, node, pg, segment::after);
         if (external_value(op) || op == schema_value) return;
         const auto domain = postgres_domain(node.domain);
         if (node.links.first) {

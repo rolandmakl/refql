@@ -51,6 +51,7 @@ Run from the checkout on Linux or WSL.
 | Benchmark [query rendering](docs/benchmarks/m28.md) | — | `./dev sqlite benchmark-renderer` | `./dev postgres benchmark-renderer` |
 | Benchmark [conditional upserts](docs/BENCHMARKS.md#m26-conditional-upserts) | — | `./dev sqlite benchmark-upsert` | `./dev postgres benchmark-upsert` |
 | Benchmark [CHECK and expression indexes](docs/benchmarks/m30.md) | — | `./dev sqlite benchmark-constraints` | `./dev postgres benchmark-constraints` |
+| Benchmark [temporal queries](docs/benchmarks/m31.md) | — | `./dev sqlite benchmark-temporal` | `./dev postgres benchmark-temporal` |
 | Benchmark synchronous pools | — | `./dev sqlite benchmark-pool` | `./dev postgres benchmark-pool` |
 
 Each backend includes the common code. Omit the backend to work without
@@ -86,6 +87,7 @@ target_link_libraries(notes PRIVATE refql::sqlite_mapping)
 - [Savepoints, SQL views and schema inspection](docs/RELATIONS.md)
 - [Defaults, partial inserts and generated columns](docs/DEFAULTS.md)
 - [CHECK constraints, partial indexes and expression indexes](docs/CONSTRAINTS.md)
+- [Dates, UTC timestamps, times of day and durations](docs/TEMPORAL.md)
 - [Parsing and comparing defaults and generated expressions](docs/AST.md)
 - [Loading related records](docs/RELATIONSHIP_LOADING.md) with direct, nested and many-to-many includes
 - [Filtering and counting related records](docs/RELATIONSHIP_PREDICATES.md) with direct and junction paths

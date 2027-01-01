@@ -19,16 +19,6 @@ struct json { std::string text; bool operator==(const json&) const = default; };
 struct jsonb { std::string text; bool operator==(const jsonb&) const = default; };
 struct numeric { std::string text; bool operator==(const numeric&) const = default; };
 
-using date = std::chrono::sys_days;
-using timestamp = std::chrono::local_time<std::chrono::microseconds>;
-using timestamptz = std::chrono::sys_time<std::chrono::microseconds>;
-
-struct time_of_day
-{
-    std::chrono::microseconds since_midnight{};
-    auto operator<=>(const time_of_day&) const = default;
-};
-
 struct interval
 {
     std::int32_t months{};
@@ -67,38 +57,6 @@ struct codec<numeric>
     static constexpr auto type = data_type::numeric;
     static result<std::string> encode(const numeric&);
     static result<numeric> decode(std::string_view);
-};
-
-template<>
-struct codec<date>
-{
-    static constexpr auto type = data_type::date;
-    static result<std::string> encode(const date&);
-    static result<date> decode(std::string_view);
-};
-
-template<>
-struct codec<time_of_day>
-{
-    static constexpr auto type = data_type::time;
-    static result<std::string> encode(const time_of_day&);
-    static result<time_of_day> decode(std::string_view);
-};
-
-template<>
-struct codec<timestamp>
-{
-    static constexpr auto type = data_type::timestamp;
-    static result<std::string> encode(const timestamp&);
-    static result<timestamp> decode(std::string_view);
-};
-
-template<>
-struct codec<timestamptz>
-{
-    static constexpr auto type = data_type::timestamptz;
-    static result<std::string> encode(const timestamptz&);
-    static result<timestamptz> decode(std::string_view);
 };
 
 template<>

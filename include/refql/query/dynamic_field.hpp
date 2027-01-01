@@ -115,7 +115,7 @@ public:
 
     [[nodiscard]] result<dynamic_number<Scope>> numeric() const
     {
-        return visit<dynamic_number<Scope>>([]<detail::numeric_field F>(F f) { return dynamic_number<Scope>(f); });
+        return visit<dynamic_number<Scope>>([]<detail::arithmetic_field F>(F f) { return dynamic_number<Scope>(f); });
     }
 
     template<class V> requires detail::scalar_type_supported<detail::number_type<V>>

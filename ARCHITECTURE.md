@@ -119,6 +119,13 @@ field references. The renderer qualifies those fields at the query source
 and keeps runtime parameters in the ordinary binding traversal. Catalog
 syntax is input to explicit inspection and comparison only.
 
+[M31](docs/TEMPORAL.md) uses scalar operation and domain IDs for UTC
+instants, dates, times of day and fixed-duration units. A common C++20
+result table checks temporal arithmetic during typed construction, runtime
+field selection and driver validation. This preserves the existing node
+layout and ADL dispatch. Schema expressions have a smaller deterministic
+subset that uses native SQL in both DDL and indexed lookups.
+
 M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
 groups. Each primary component is immutable through updates. The group
 establishes uniqueness. The C++26 layer owns typed key values and maps
@@ -154,6 +161,7 @@ initial mapping, with the linked contracts governing conversion and ownership.
 | Byte buffers | BLOB | Distinguish empty BLOB from NULL |
 | `std::optional<T>` | T or NULL | SQL NULL is not a default value |
 | `std::chrono::sys_seconds` | INTEGER | Whole Unix seconds |
+| Other [temporal values](docs/TEMPORAL.md#storage) | INTEGER | Signed ticks in a known unit or microseconds since midnight |
 | Enums / strong types | Explicit codec | Do not assume representation is stable |
 
 SQLite storage classes and column affinities are not the same as a statically enforced C++ type system. Use checked conversions, test mismatches and overflow, and consider STRICT tables where useful without making them a hidden assumption.

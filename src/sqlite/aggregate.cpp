@@ -2,6 +2,7 @@
 #include "../sql/select.hpp"
 
 #include "state.hpp"
+#include "temporal.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -32,8 +33,9 @@ bool valid_integer(sqlite3_int64 number, aggregate_input input) noexcept
     case i32: return std::in_range<std::int32_t>(number);
     case u32: return std::in_range<std::uint32_t>(number);
     case u64: return number >= 0;
-    case i64:
-    case timestamp: return true;
+    case clock_time: return number >= 0 && number <= 86400000000LL;
+    case i64: case date: case timestamp: case timestamp_ms: case timestamp_us:
+    case span_days: case span_hours: case span_minutes: case span_seconds: case span_ms: case span_us: return true;
     default: return false;
     }
 }
@@ -80,7 +82,7 @@ void checked_scalar(sqlite3_context* context, int, sqlite3_value** args) noexcep
         const auto n = sqlite3_value_int64(value);
         if (!valid_integer(n, Domain)) return mismatch(context);
         if (Divisor && n == 0) return sqlite3_result_error(context, "division by zero", -1);
-        if constexpr (Domain == i64 || Domain == u64 || Domain == u32)
+        if constexpr (Domain == i64 || Domain == u64 || Domain == u32 || Domain == clock_time)
             sqlite3_result_int64(context, n);
         else
             sqlite3_result_int(context, static_cast<int>(n));
@@ -166,6 +168,9 @@ result<void> register_aggregate_check(sqlite3* db)
     numbers.operator()<i8, u8, i16, u16, i32, u32, i64, u64, real32, real64>();
     add.operator()<boolean>();
     add.operator()<text>();
+    add.operator()<clock_time>();
+    if (rc == SQLITE_OK)
+        rc = sqlite3_create_function_v2(db, "refql_temporal", -1, flags, nullptr, temporal_value, nullptr, nullptr, nullptr);
     if (rc == SQLITE_OK)
         rc = sqlite3_create_function_v2(db, "refql_convert", 2, flags, nullptr, convert_value, nullptr, nullptr, nullptr);
     if (rc == SQLITE_OK)

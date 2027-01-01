@@ -34,7 +34,8 @@ static_assert(!codable<char> && !codable<long double>);
 static_assert(!codable<std::string_view> && !codable<std::span<const std::byte>>);
 static_assert(!codable<std::optional<std::optional<int>>>);
 static_assert(!codable<std::optional<unmapped>>);
-static_assert(!codable<sys_time<milliseconds>>);
+static_assert(codable<sys_time<milliseconds>> && codable<sys_time<microseconds>>);
+static_assert(!codable<sys_time<nanoseconds>>);
 
 template<class T>
 concept can_bind = requires(statement& stmt, const T& value) {

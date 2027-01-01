@@ -1,7 +1,7 @@
 #ifndef REFQL_REFLECTION_EXPRESSION_H
 #define REFQL_REFLECTION_EXPRESSION_H
 
-#include <refql/query/scalar.hpp>
+#include <refql/query/temporal.hpp>
 #include <refql/sql/ast.hpp>
 #include <refql/sql/ast/detail/builder.hpp>
 
@@ -58,6 +58,9 @@ class schema_builder
         using F = field_expression<Member, Role>;
         return field_node<typename F::owner_type, Role, F::index>();
     }
+
+    template<value Op, typed_field F>
+    constexpr id emit(calendar_field<Op, F> field) { return emit(field.expression()); }
 
     template<auto Build>
     constexpr id emit(schema_token<Build>) { return emit(Build()); }
@@ -180,6 +183,9 @@ class schema_builder
     static constexpr std::string_view name(value operation)
     {
         switch (operation) {
+        case value::date_part: return "utc_date";
+        case value::start_month: return "utc_month";
+        case value::start_year: return "utc_year";
         case value::lower: return "lower";
         case value::upper: return "upper";
         case value::trim: return "trim";
@@ -201,6 +207,11 @@ class schema_builder
     {
         auto start = position();
         constexpr auto count = sizeof...(A);
+        if constexpr (Op == value::date_part || Op == value::start_month || Op == value::start_year) {
+            static_assert(((typed_field<A> && std::same_as<scalar_type_t<A>, std::chrono::sys_seconds>) && ...),
+                          "refql: temporal schema functions require a whole-second column");
+        }
+        static_assert(Op != value::statement_time, "refql: statement time is unavailable in schema expressions");
         if constexpr (Op == value::conditional) {
             text() += "CASE";
             std::array<id, count> args;

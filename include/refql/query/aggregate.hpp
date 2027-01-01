@@ -1,7 +1,8 @@
 #ifndef REFQL_AGGREGATE_H
 #define REFQL_AGGREGATE_H
 
-#include <chrono>
+#include <refql/temporal.hpp>
+#include <refql/sql/ast/temporal.hpp>
 #include <concepts>
 #include <cstdint>
 #include <limits>
@@ -32,8 +33,8 @@ consteval aggregate_input input_domain()
         return real64;
     else if constexpr (std::same_as<T, std::string>)
         return text;
-    else if constexpr (std::same_as<T, std::chrono::sys_seconds>)
-        return timestamp;
+    else if constexpr (temporal<T>)
+        return sql::ast::temporal_domain<T>();
     else if constexpr (integer_value<T>) {
         constexpr int bits = std::numeric_limits<T>::digits + std::signed_integral<T>;
         if constexpr (bits == 8)  return std::signed_integral<T> ? i8 : u8;
@@ -106,7 +107,8 @@ struct aggregate_expression
             if constexpr (Kind == aggregate_kind::average)
                 return std::type_identity<std::optional<double>>{};
             else if constexpr (Kind == aggregate_kind::sum) {
-                using total = std::conditional_t<std::integral<value>, std::int64_t, double>;
+                using total = std::conditional_t<fixed_duration<value>, value,
+                    std::conditional_t<std::integral<value>, std::int64_t, double>>;
                 return std::type_identity<std::optional<total>>{};
             } else {
                 return std::type_identity<std::optional<value>>{};
@@ -224,13 +226,13 @@ template<detail::ordered_field Field>
     return detail::aggregate_expression<aggregate_kind::maximum, Field>{};
 }
 
-template<detail::numeric_field Field>
+template<detail::typed_field Field> requires (detail::numeric_field<Field> || detail::fixed_duration<typename Field::value_type>)
 [[nodiscard]] constexpr auto sum(Field)
 {
     return detail::aggregate_expression<aggregate_kind::sum, Field>{};
 }
 
-template<detail::numeric_field Field>
+template<detail::typed_field Field> requires (detail::numeric_field<Field> || detail::fixed_duration<typename Field::value_type>)
 [[nodiscard]] constexpr auto avg(Field)
 {
     return detail::aggregate_expression<aggregate_kind::average, Field>{};

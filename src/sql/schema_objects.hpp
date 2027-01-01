@@ -13,7 +13,7 @@ result<void> append_objects(const column_rules<Definition>& rules, const Definit
 {
     using enum ast::context;
     auto render = [&](ast::tree_view tree, ast::context context) -> result<std::string> {
-        auto resolved = rules.resolve(tree, table, {context, {}});
+        auto resolved = rules.declared(tree, table, {context, {}});
         if (!resolved) return unexpected(error{-1, -1, resolved.error().message, "create table"});
         return rules.render(*resolved, {0, tree});
     };

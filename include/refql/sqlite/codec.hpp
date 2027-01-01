@@ -6,7 +6,7 @@
 #include <refql/refql.hpp>
 #include <refql/sqlite/statement.hpp>
 
-#include <chrono>
+#include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -186,20 +186,31 @@ struct codec<std::vector<std::byte>> : detail::builtin_reader<std::vector<std::b
     }
 };
 
-template<>
-struct codec<std::chrono::sys_seconds> : detail::builtin_reader<std::chrono::sys_seconds, storage_class::integer>
+template<refql::detail::temporal T>
+struct codec<T> : detail::builtin_reader<T, storage_class::integer>
 {
-    static result<void> bind(statement& stmt, int index, std::chrono::sys_seconds value)
+    static result<void> bind(statement& stmt, int index, T value)
     {
-        return bind_value(stmt, index, value.time_since_epoch().count());
+        if constexpr (refql::detail::fixed_duration<T>)
+            return bind_value(stmt, index, value.count());
+        else if constexpr (std::same_as<T, time_of_day>) {
+            if (value.since_midnight.count() < 0 || value.since_midnight > std::chrono::days{1})
+                return codec_error("invalid time");
+            return bind_value(stmt, index, value.since_midnight.count());
+        } else
+            return bind_value(stmt, index, value.time_since_epoch().count());
     }
 
-    static result<std::chrono::sys_seconds> decode(std::int64_t value)
+    static result<T> decode(std::int64_t value)
     {
-        using namespace std::chrono;
-        return codec<seconds::rep>::decode(value).transform([](seconds::rep count) {
-            return sys_seconds{seconds{count}};
-        });
+        if constexpr (std::same_as<T, time_of_day>) {
+            if (value < 0 || value > 86400000000LL) return codec_error("invalid time");
+            return time_of_day{std::chrono::microseconds{value}};
+        } else {
+            if (!std::in_range<typename T::rep>(value)) return codec_error("temporal value out of range");
+            if constexpr (refql::detail::fixed_duration<T>) return T{value};
+            else return T{typename T::duration{value}};
+        }
     }
 };
 
