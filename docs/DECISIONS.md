@@ -2345,3 +2345,26 @@ and remainder for averaging. Round once at the requested scale. Keep
 persistent expressions within a deterministic native subset so other
 connections can write without installing refql callbacks. See the
 [guide](DECIMALS.md) and [measurements](benchmarks/m32.md).
+
+## D121 — PostgreSQL decimal aggregates
+
+The physical type of a mapped column is fixed for one execution.
+For a direct decimal sum, inspect the field of a typed NULL of the
+relation's row type in an uncorrelated subquery. PostgreSQL can evaluate
+this as an InitPlan. The guard stays inside the aggregate's FILTER, after
+the user's condition. A participating row with the wrong type still fails
+with SQLSTATE 22P02 even when its value is NULL. An empty input needs
+no check. A prepared statement sees a changed column type on replanning.
+This requires no client-side schema cache or additional database call.
+
+An average counts the same field with the same filter and frame as its
+checked sum. Computed inputs retain their expression in both aggregates
+because an operation such as COALESCE can change which rows contribute.
+For eligible direct field averages, an inner SELECT names the wide sum
+and count once. This keeps repeated copies of the guard subquery out of
+the rounding expression. The outer SELECT applies scaling, exact quotient
+and remainder, the requested rounding rule and the final BIGINT cast.
+
+Ordered and window queries keep rounding at the original query level.
+CTE fields have no independent relation type, so they retain the original
+input check. See the [measurements](benchmarks/m32.md#p9-postgresql-decimal-aggregates).

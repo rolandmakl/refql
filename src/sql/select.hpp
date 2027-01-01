@@ -674,6 +674,12 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
 {
     auto sources = query.sources;
     auto column = [&](column_ref c) { append_column(sql, sources, c); };
+    auto decimal_sum = [&](column_ref c, std::string_view filter) {
+        sql.append("SUM(");
+        column(c);
+        sql.append(")");
+        append_decimal_filter(sql, schema, sources[c.source_index], c.field_index, filter);
+    };
     auto over = [&](projection_term term) {
         auto spec = query.windows[term.window_index];
         append_over(sql, spec, prefix, slot, [&](column_ref c) {
@@ -692,7 +698,12 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             append_column(sql, sources, term.column);
         else if (term.aggregate == aggregate_kind::count_rows)
             sql.append("COUNT(*)");
-        else
+        else if (prefix == '$' && term.aggregate == aggregate_kind::sum && ast::decimal_domain(term.input)
+                 && !sources[term.column.source_index].cte) {
+            sql.append("(");
+            decimal_sum(term.column, {});
+            suffix = ")::bigint";
+        } else
             suffix = aggregate(sql, sources, term, {}, {});
         if (term.window != window_kind::none)
             over(term);
@@ -719,14 +730,18 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
         if (c.source_index == column_ref::computed) sql.append(keys[c.field_index]);
         else column(c);
     };
+    auto subexpression = [&](const ast::condition& arg) {
+        builder text(64);
+        text.scope = sql.scope;
+        append_scalar(text, arg.expression(), sources, schema, prefix, slot);
+        return std::move(text).finish();
+    };
+    auto reduction_filter = [&](const ast::condition& test) {
+        return test.nested.size() > std::size_t(test.reduction.computed())
+            ? subexpression(test.nested.back()) : std::string{};
+    };
     auto scalar = [&](ast::scalar_view program, projection_term term = {}) {
         auto kind = term.window;
-        auto subexpression = [&](const ast::condition& arg) {
-            builder text(64);
-            text.scope = sql.scope;
-            append_scalar(text, arg.expression(), sources, schema, prefix, slot);
-            return std::move(text).finish();
-        };
         auto leaf = [&](const ast::condition& test) {
             if (test.test == relationship_test::count)
                 return append_related(sql, test, sources, test.outer_source, schema, prefix, slot);
@@ -738,25 +753,31 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             }
             auto t = test.reduction;
             bool computed = t.computed();
+            auto field = prefix == '$' && ast::decimal_domain(t.input) ? decimal_field(test) : nullptr;
+            if (field && t.aggregate == aggregate_kind::sum && !sources[field->source_index].cte) {
+                sql.append("(");
+                decimal_sum(*field, reduction_filter(test));
+                if (kind == window_kind::aggregate) over(term);
+                sql.append(")::bigint");
+                return;
+            }
             auto input = computed ? subexpression(test.nested.front()) : std::string{};
-            auto filter = test.nested.size() > std::size_t(computed) ? subexpression(test.nested.back()) : std::string{};
+            auto filter = reduction_filter(test);
             if (prefix == '$' && t.aggregate == aggregate_kind::average && ast::decimal_domain(t.input)) {
-                // Both aggregates use exactly the same bound input, FILTER and frame.
-                // Reuse the SQL fragment so placeholders keep their original slots.
+                // SUM checks every participating coefficient. COUNT only
+                // needs its nullness. Share placeholders, FILTER and frame.
                 auto pos = sql.size();
                 if (!filter.empty()) sql.append(" FILTER (WHERE ").append(filter).append(")");
                 if (kind == window_kind::aggregate) over(term);
                 auto tail = sql.take_suffix(pos);
-                auto shift = int(ast::decimal_scale(t.domain)) - int(ast::decimal_scale(t.input));
-                sql.append("(SUM(").append(input).append(")").append(tail);
-                decimal_factor(sql, shift);
-                sql.append(")");
-                auto n = sql.take_suffix(pos);
-                sql.append("NULLIF(COUNT(").append(input).append(")").append(tail).append("::numeric");
-                decimal_factor(sql, -shift);
-                sql.append(",0)");
-                auto d = sql.take_suffix(pos);
-                append_ratio(sql, n, d, t.mode);
+                sql.append("SUM(").append(input).append(")").append(tail);
+                auto sum = sql.take_suffix(pos);
+                sql.append("COUNT(");
+                if (field) column(*field);
+                else sql.append(input);
+                sql.append(")").append(tail);
+                auto count = sql.take_suffix(pos);
+                append_decimal_mean(sql, t, sum, count);
                 return;
             }
             auto suffix = aggregate(sql, sources, t, input, filter);
@@ -776,12 +797,10 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             over(term);
         }
     };
-    sql.append(query.distinct ? "SELECT DISTINCT " : "SELECT ");
-    bool first = true;
+    const bool outer = prefix == '$' && std::is_same_v<Extension, std::nullptr_t>
+                       && begin_decimal_projection(sql, query);
+    sql.append(query.distinct && !outer ? "SELECT DISTINCT " : "SELECT ");
     auto project = [&](projection_term term) {
-        if (!first)
-            sql.append(", ");
-        first = false;
         if (term.related_count) {
             append_related(sql, query.projected_counts[term.value_index], sources, term.column.source_index, schema, prefix, slot);
             return;
@@ -791,17 +810,34 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             return;
         }
         expression(term);
-        if (term.aggregate == aggregate_kind::none && term.window == window_kind::none) {
+        if (!outer && term.aggregate == aggregate_kind::none && term.window == window_kind::none) {
             auto& table = sources[term.column.source_index].table;
             sql.append(" AS ").identifier(table.columns[term.column.field_index].name);
         }
     };
     if (query.projection.empty()) {
-        for (std::size_t i = 0; i < sources.front().table.columns.size(); ++i)
+        for (std::size_t i = 0; i < sources.front().table.columns.size(); ++i) {
+            if (i) sql.append(", ");
             project({{0, i}});
+        }
     } else {
-        for (auto field : query.projection)
-            project(field);
+        for (std::size_t i = 0; i < query.projection.size(); ++i) {
+            if (i) sql.append(", ");
+            auto term = query.projection[i];
+            if (auto test = outer ? projected_mean(query, term) : nullptr) {
+                auto field = *decimal_field(*test);
+                auto filter = reduction_filter(*test);
+                decimal_sum(field, filter);
+                sql.append(" AS n").number(i).append(", COUNT(");
+                column(field);
+                sql.append(")");
+                if (!filter.empty()) sql.append(" FILTER (WHERE ").append(filter).append(")");
+                sql.append(" AS d").number(i);
+            } else {
+                project(term);
+                if (outer) sql.append(" AS v").number(i);
+            }
+        }
     }
     if constexpr (!std::is_same_v<Extension, std::nullptr_t>)
         extension.project(sql);
@@ -816,7 +852,7 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
     }
     if (!extra_condition.empty())
         sql.append(query.predicate.empty() ? " WHERE " : " AND ").append(extra_condition);
-    first = true;
+    bool first = true;
     for (auto key : query.grouping) {
         sql.append(first ? " GROUP BY " : ", ");
         first = false;
@@ -840,6 +876,7 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
             expression(sort.expression());
         ordering(sql, sort);
     }
+    if (outer) sql.append(") AS r");
 }
 
 inline result<void> create_view(auto& db, std::string_view schema, ast::create_view definition,

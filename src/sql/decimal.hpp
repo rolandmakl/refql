@@ -1,6 +1,7 @@
 #ifndef REFQL_SQL_DECIMAL_H
 #define REFQL_SQL_DECIMAL_H
 
+#include <algorithm>
 #include "temporal.hpp"
 
 namespace refql::sql {
@@ -71,6 +72,87 @@ inline void append_ratio(builder& out, std::string_view n, std::string_view d, r
         out.append(" ELSE 0 END");
     }
     out.append(")::bigint");
+}
+
+// PostgreSQL can evaluate this uncorrelated check as an InitPlan. Use
+// the actual relation's row type, including after a prepared replan.
+// Keep it inside FILTER so empty and excluded inputs never demand it.
+inline void append_decimal_filter(builder& out, std::string_view schema, const ast::source& source,
+                                  std::size_t field, std::string_view filter)
+{
+    auto type = [&] {
+        out.append("pg_typeof((NULL::").append(schema).identifier(source.table.name)
+           .append(").").identifier(source.table.columns[field].name).append(")");
+    };
+    out.append(" FILTER (WHERE ");
+    if (!filter.empty()) out.append("CASE WHEN ").append(filter).append(" THEN ");
+    out.append("(SELECT CASE WHEN ");
+    type();
+    out.append(" = 'bigint'::regtype THEN TRUE ELSE ('refql invalid aggregate input of type ' || ");
+    type();
+    out.append("::text)::boolean END)");
+    if (!filter.empty()) out.append(" ELSE FALSE END");
+    out.append(")");
+}
+
+// Only a single field has the same NULL behavior as its unguarded
+// column. Arithmetic, CASE and other computed inputs keep their checks.
+inline const ast::column_id* decimal_field(const ast::condition& test)
+{
+    if (!test.reduction.computed()) return &test.reduction.column;
+    const auto& input = test.nested.front().scalar;
+    if (input.size() != 1 || input.front().operation != ast::value_operation::field) return nullptr;
+    return &input.front().column;
+}
+
+inline void append_decimal_mean(builder& out, ast::projection_term term, std::string_view sum,
+                                std::string_view count)
+{
+    auto shift = int(ast::decimal_scale(term.domain)) - int(ast::decimal_scale(term.input));
+    auto pos = out.size();
+    out.append("(").append(sum);
+    decimal_factor(out, shift);
+    out.append(")");
+    auto n = out.take_suffix(pos);
+    out.append("NULLIF(").append(count).append("::numeric");
+    decimal_factor(out, -shift);
+    out.append(",0)");
+    auto d = out.take_suffix(pos);
+    append_ratio(out, n, d, term.mode);
+}
+
+// A repeated scalar subquery creates distinct aggregate filters in the
+// PostgreSQL planner. Name the two exact intermediates once and reference
+// them from the outer rounding expression. No extra statement or CTE.
+inline const ast::condition* projected_mean(const ast::select_statement& query, ast::projection_term term)
+{
+    if (term.aggregate != ast::aggregate_kind::average || !term.computed()) return nullptr;
+    const auto& test = query.expressions[term.value_index].conditions.front();
+    if (!ast::decimal_domain(test.reduction.input)) return nullptr;
+    auto field = decimal_field(test);
+    return field && !query.sources[field->source_index].cte ? &test : nullptr;
+}
+
+inline bool begin_decimal_projection(builder& out, const ast::select_statement& query)
+{
+    // Keep ordered queries at their original level. Each split mean adds
+    // one target, so leave very wide lists within PostgreSQL's 1664 limit.
+    if (query.expressions.empty() || !query.windows.empty() || !query.ordering.empty()
+        || query.projection.size() > 1664 / 2
+        || !std::ranges::any_of(query.projection, [&](auto term) { return projected_mean(query, term) != nullptr; }))
+        return false;
+    out.append(query.distinct ? "SELECT DISTINCT " : "SELECT ");
+    for (std::size_t i = 0; i < query.projection.size(); ++i) {
+        if (i) out.append(", ");
+        if (auto mean = projected_mean(query, query.projection[i])) {
+            auto index = std::to_string(i);
+            append_decimal_mean(out, mean->reduction, "r.n" + index, "r.d" + index);
+        } else {
+            out.append("r.v").number(i);
+        }
+    }
+    out.append(" FROM (");
+    return true;
 }
 
 inline void append_decimal(builder& out, const ast::scalar_node& node, bool pg, segment part)

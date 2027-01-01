@@ -61,6 +61,7 @@ postgres_test(views refql::postgres_mapping)
 postgres_test(keyset refql::postgres_mapping)
 postgres_test(grouping refql::postgres_mapping)
 postgres_test(aggregates refql::postgres_mapping)
+postgres_test(decimal_aggregates refql::postgres_mapping)
 postgres_test(custom refql::postgres_mapping)
 
 # Both fixtures temporarily create the same public table.

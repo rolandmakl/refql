@@ -1173,6 +1173,18 @@ prototype covered only 32-bit addition and multiplication.
 See [D111](docs/DECISIONS.md#d111--postgresql-one-shot-writes) for the
 protocol and ownership decisions.
 
+## P9 — PostgreSQL decimal aggregates
+
+| Step | Scope | Status |
+|---|---|---|
+| P9a | Check the physical coefficient type once per aggregate with a demand-driven PostgreSQL InitPlan. Share the direct SUM path across typed and dynamic fields. | Complete |
+| P9b | Count non-NULL field values directly when SUM already validates the same inputs. Preserve computed inputs, filters and window frames. | Complete |
+| P9c | Project the wide sum and count once for eligible averages, then apply exact scaling and rounding in the outer query. | Complete |
+
+See [D121](docs/DECISIONS.md#d121--postgresql-decimal-aggregates),
+[regression tests](tests/postgres/decimal_aggregates.cpp) and the
+[before and after comparison](docs/benchmarks/m32.md#p9-postgresql-decimal-aggregates).
+
 ## Cross-cutting learning track
 
 Use the milestones to learn concepts, constant evaluation, ranges, `std::expected`, reflection, annotations, expansion statements, and query expression templates in their natural contexts. Explore modules, coroutines, explicit object parameters, structured-binding packs, and sender/receiver execution as optional experiments. In particular, wrapping synchronous SQLite calls in coroutines does not inherently create non-blocking database I/O; any async layer must have explicit execution and cancellation semantics.
@@ -1270,3 +1282,4 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | S5 — SQLite relationship indexes and table layout | Deferred |
 | S6 — SQLite checked arithmetic | S6a and S6b complete. S6c deferred. |
 | P8 — PostgreSQL one-shot writes | P8a–P8f complete. P8g deferred. |
+| P9 — PostgreSQL decimal aggregates | [P9a–P9c](#p9--postgresql-decimal-aggregates) complete. |
