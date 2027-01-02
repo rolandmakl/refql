@@ -248,6 +248,9 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         if (ast::document_domain(node.domain) || node.domain == aggregate_input::json_category) return false;
         if (pg || node.native_test || node.operation == schema_value) return false;
         auto op = node.operation;
+        // A JSON decoder already checks width and storage class. Keep
+        // the additional zero test when this value is a divisor.
+        if (op == json_value && sqlite_json_check(node.domain, out.json_support)) return divisor(node);
         if ((op != coalesce && op != nullif && op != conditional) || divisor(node)) return true;
         // A pass-through needs a wrapper when a branch supplies an unchecked value.
         for (auto *p = &node - node.links.first;; p += p->links.next) {

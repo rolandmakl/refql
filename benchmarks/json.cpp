@@ -180,6 +180,48 @@ void compare_reads(db_type& db, std::ostream& csv, std::string column)
         });
 }
 
+// Keep the original integer fixture unchanged. The second fixture puts
+// a boolean and a string in every document for the other scalar paths.
+struct m33_properties
+{
+    [[=refql::primary_key{}]] int id;
+    refql::json raw;
+    refql::jsonb data;
+};
+
+template<auto Field>
+void compare_properties(db_type& db, std::ostream& csv, std::string column)
+{
+    constexpr auto key = refql::field<^^m33_properties::id>;
+    auto fixed = refql::select<m33_properties>().order_by(key.ascending());
+    auto dyn = refql::dynamic_select<m33_properties>();
+    dyn.order_by(key.ascending());
+    auto field = take(dyn.resolve_as<typename decltype(Field)::value_type>(column));
+    auto compare = [&]<class T>(std::string member, std::string label) {
+        constexpr bool flag = std::same_as<T, bool>;
+#ifdef DB_sqlite
+        auto raw = "json_extract(" + column + ",'$.'||?1)";
+        auto kind = "json_type(" + column + ",'$.'||?1)";
+        auto checked = "CASE WHEN " + kind + (flag ? " IN ('true','false')" : "='text'") +
+            " THEN " + (flag ? "refql_bool(" : "refql_text(") + raw + ") WHEN " + kind +
+            " IS NULL OR " + kind + "='null' THEN NULL ELSE json('') END";
+#else
+        auto raw = "(" + column + " ->> $1::text)" + (flag ? "::boolean" : "");
+        auto kind = (column == "raw" ? "json_typeof(" : "jsonb_typeof(") + column + " -> $1::text)";
+        auto checked = "CASE WHEN " + kind + (flag ? "='boolean'" : "='string'") + " THEN " + raw +
+            " WHEN " + kind + " IS NULL OR " + kind + "='null' THEN NULL ELSE ('bad type '||" + kind +
+            ")::integer::text" + (flag ? "::boolean" : "") + " END";
+#endif
+        auto select = [](const auto& expr) { return "SELECT " + expr + " FROM m33_properties ORDER BY id"; };
+        measure(db, csv, label + "_" + column, select(raw),
+            fixed.project(refql::json_value<T>(Field, {member})),
+            dyn.project(refql::json_value<T>(field, {member})),
+            [&](auto& writer) { take(bind_value(writer, 1, member)); }, select(checked));
+    };
+    compare.template operator()<bool>("live", "boolean");
+    compare.template operator()<std::string>("title", "string");
+}
+
 void compare(db_type& db, std::ostream& csv)
 {
     compare_reads<refql::field<^^m33_document::raw>>(db, csv, "raw");
@@ -216,6 +258,18 @@ void compare(db_type& db, std::ostream& csv)
         refql::select<indexed_document>().where(score == 42).order_by(key.ascending()).project(key),
         dyn.order_by(key.ascending()).project(key),
         [](auto& writer) { take(bind_value(writer, 1, 42)); });
+
+    take(refql::create_table<m33_properties>(db));
+    auto properties = R"(SELECT id,'{"live":'||CASE WHEN id%2=0 THEN 'true' ELSE 'false' END||
+        ',"title":"item '||id||'","qty":99}' AS doc FROM m33_document)";
+#ifdef DB_sqlite
+    take(db.execute(std::string("INSERT INTO m33_properties SELECT id,doc,jsonb(doc) FROM (") + properties + ")"));
+#else
+    take(db.execute(std::string("INSERT INTO m33_properties SELECT id,doc::json,doc::jsonb FROM (") + properties + ") s"));
+#endif
+    take(db.execute("ANALYZE m33_properties"));
+    compare_properties<refql::field<^^m33_properties::raw>>(db, csv, "raw");
+    compare_properties<refql::field<^^m33_properties::data>>(db, csv, "data");
 }
 
 } // namespace bench

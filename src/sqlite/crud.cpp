@@ -1,5 +1,6 @@
 #include <refql/sqlite/operations.hpp>
 
+#include "aggregate.hpp"
 #include "identifier.hpp"
 #include "select.hpp"
 #include "../sql/find.hpp"
@@ -78,7 +79,7 @@ result<statement> prepare_mutation_handle(connection& db, sql::ast::mutation_sta
     if (!db.handle())
         return detail::failure(SQLITE_MISUSE, "prepare", "connection is closed");
     auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
-    auto text = sql::mutation_sql(query, "main.", '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG);
+    auto text = sql::mutation_sql(query, "main.", '?', maximum, SQLITE_MISUSE, SQLITE_TOOBIG, detail::json_support());
     if (!text)
         return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);

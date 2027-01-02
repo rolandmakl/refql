@@ -56,7 +56,7 @@ struct relationship_join
 // A fixed VALUES shape is reusable for the final partial group too. Only
 // positions below the active count participate, even for duplicate keys.
 inline result<std::string> relationship_sql(ast::relationship_statement request, std::string_view schema,
-    char prefix, std::size_t maximum, auto aggregate, auto order, auto cast)
+    char prefix, std::size_t maximum, auto aggregate, auto order, auto cast, sqlite_json_support support = {})
 {
     auto q = request.query;
     auto invalid = [] { return refql::unexpected(error{-1, -1, "invalid relationship query", "include"}); };
@@ -74,7 +74,7 @@ inline result<std::string> relationship_sql(ast::relationship_statement request,
     for (auto term : q.projection)
         if (term.aggregate != aggregate_kind::none)
             return invalid();
-    auto out = select_buffer(q);
+    auto out = select_buffer(q, support);
     out.append("WITH parents(pos");
     for (std::size_t i = 0; i < request.match.size(); ++i)
         out.append(", k").number(i);

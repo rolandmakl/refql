@@ -1184,6 +1184,17 @@ show most of the benefit comes from S6a. Revisit S6c if a real workload
 spends substantial time in a narrow set of integer operations. The
 prototype covered only 32-bit addition and multiplication.
 
+## S7 — SQLite JSON extraction
+
+| Step | Scope | Status |
+|---|---|---|
+| S7a | Extract one JSON token with `->` on SQLite 3.38+ and check integer syntax and range in a single callback. Keep divisor checks. | Complete |
+| S7b | Decode booleans from one `json_type` result, preserving missing, null and wrong-kind behavior. | Complete |
+| S7c | Use `jsonb_extract` on SQLite 3.45+ to distinguish strings from containers by storage class. Keep the existing fallback on older runtimes. | Complete |
+
+See the [decoder comparisons](tests/sqlite/checked.cpp) and
+[plain and checked SQL measurements](docs/benchmarks/m33.md#s7-and-p10).
+
 ## P8 — PostgreSQL one-shot writes
 
 | Step | Scope | Status |
@@ -1210,6 +1221,17 @@ protocol and ownership decisions.
 See [D121](docs/DECISIONS.md#d121--postgresql-decimal-aggregates),
 [regression tests](tests/postgres/decimal_aggregates.cpp) and the
 [before and after comparison](docs/benchmarks/m32.md#p9-postgresql-decimal-aggregates).
+
+## P10 — PostgreSQL JSON extraction
+
+| Step | Scope | Status |
+|---|---|---|
+| P10a | Decode JSON and JSONB booleans in a simple CASE over the extracted token. Inspect the kind again only for errors. | Complete |
+| P10b | Extract integers from nonempty JSON paths once, preserving lexical checks, range errors and rejection of quoted numbers. | Complete |
+| P10c | Reduce duplicate JSONB integer lookups. A direct cast rounds fractions and the safe alternatives showed no consistent gain. | Deferred |
+
+See [D123](docs/DECISIONS.md#d123--checked-json-extraction),
+[shared tests](tests/query/json.cpp) and [measurements](docs/benchmarks/m33.md#s7-and-p10).
 
 ## Cross-cutting learning track
 
@@ -1307,5 +1329,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | B14 — Relationship batch sizing and junction plans | Deferred |
 | S5 — SQLite relationship indexes and table layout | Deferred |
 | S6 — SQLite checked arithmetic | S6a and S6b complete. S6c deferred. |
+| S7 — SQLite JSON extraction | [S7a–S7c](#s7--sqlite-json-extraction) complete. |
 | P8 — PostgreSQL one-shot writes | P8a–P8f complete. P8g deferred. |
 | P9 — PostgreSQL decimal aggregates | [P9a–P9c](#p9--postgresql-decimal-aggregates) complete. |
+| P10 — PostgreSQL JSON extraction | [P10a and P10b](#p10--postgresql-json-extraction) complete. P10c deferred. |

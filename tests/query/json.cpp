@@ -9,6 +9,7 @@ namespace driver = refql::postgres;
 #endif
 #include <refql/pmr.hpp>
 #include <refql/relationships.hpp>
+#include <limits>
 
 namespace {
 using test::require;
@@ -189,6 +190,81 @@ void expressions(auto& db)
     CHECK(rows.size() == 2 && rows[0] == 32 && rows[1] == 32);
 }
 
+void scalar_checks(auto& db, auto& tx)
+{
+    auto mark = require(tx.make_savepoint());
+    constexpr auto values = R"({
+        "number":42, "lo":-2147483648, "hi":2147483647, "overflow":2147483648,
+        "zero":0, "one":1, "decimal":1.5, "real":1.0, "negative":-1, "exp":1e2,
+        "yes":true, "no":false, "empty":null, "quoted":"42", "literal":"null",
+        "flag":"true", "object":{"secret":"redact"}, "array":["redact"],
+        "word":"redact", "unicode":"a\u03b2", "list":[42,false,null]})";
+    require(refql::insert(db, product{3,refql::jsonb{values},refql::json{values}}));
+    require(refql::insert(db, product{4,refql::jsonb{" false "},refql::json{" false "}}));
+    require(refql::insert(db, product{5,refql::jsonb{" null "},refql::json{" null "}}));
+
+    auto q = refql::select<product>().where(id == 3);
+    auto rejected = [&](auto expression, bool range = false) {
+        auto save = require(tx.make_savepoint());
+        auto r = refql::execute(db, q.project(expression));
+        CHECK(!r);
+        CHECK(r.error().message.find("redact") == std::string::npos);
+#ifdef DB_sqlite
+        CHECK(r.error().code == (range ? SQLITE_MISMATCH : SQLITE_ERROR));
+#else
+        CHECK(r.error().sqlstate == (range ? "22003" : "22P02"));
+#endif
+        require(save.rollback());
+        require(save.commit());
+    };
+    auto check = [&](auto doc) {
+        auto number = [&](std::string key) { return json_value<int>(doc, {key}); };
+        auto make = [&](std::string key) { return q.project(number(key)); };
+        auto plan = require(refql::prepare_select(db, make("number")));
+        CHECK(require(plan.execute(make("lo"))).front() == std::numeric_limits<int>::min());
+        CHECK(require(plan.execute(make("hi"))).front() == std::numeric_limits<int>::max());
+        CHECK(!require(plan.execute(make("empty"))).front());
+        CHECK(!require(plan.execute(make("absent"))).front());
+        auto [yes, no, missing, empty, word, n, flag] = require(refql::one(db, q.project(
+            json_value<bool>(doc,{"yes"}), json_value<bool>(doc,{"no"}),
+            json_value<bool>(doc,{"absent"}), json_value<std::string>(doc,{"empty"}),
+            json_value<std::string>(doc,{"unicode"}), json_value<int>(doc,{"list",0}),
+            json_value<bool>(doc,{"list",1})))).value();
+        CHECK(yes == true && no == false && !missing && !empty && word == "aβ" && n == 42 && flag == false);
+        for (auto key : {"quoted","literal","yes","no","decimal","real","object","array","word"})
+            rejected(number(key));
+        rejected(number("overflow"), true);
+        for (std::string_view key : {"zero","one","flag","word","object","array"})
+            rejected(json_value<bool>(doc,{key}));
+        for (std::string_view key : {"yes","number","object","array"})
+            rejected(json_value<std::string>(doc,{key}));
+        auto zero = require(tx.make_savepoint());
+        CHECK(!refql::execute(db,q.project(number("number") / number("zero"))));
+        require(zero.rollback());
+        require(zero.commit());
+    };
+    check(data);
+    check(raw);
+    rejected(json_value<int>(raw, {"exp"}));
+    auto root = [&](int key) {
+        return require(refql::one(db, refql::select<product>().where(id == key).project(
+            json_value<bool>(raw), json_value<bool>(data)))).value();
+    };
+    auto [a,b] = root(4);
+    CHECK(a == false && b == false);
+    auto [c,d] = root(5);
+    CHECK(!c && !d);
+    auto dyn = refql::dynamic_select<product>();
+    auto input = require(dyn.resolve_as<std::optional<refql::json>>("raw"));
+    dyn.where(id == 3);
+    auto result = dyn.project(json_value<int>(input,{"number"}),json_value<bool>(input,{"no"}),
+                              json_value<std::string>(input,{"quoted"}));
+    auto [v,f,s] = require(refql::one(db,result)).value();
+    CHECK(v == 42 && f == false && s == "42");
+    require(mark.rollback());
+    require(mark.commit());
+}
+
 void failures(auto& db, auto& tx)
 {
     auto fails = [&](auto work) {
@@ -277,6 +353,7 @@ int main()
     storage(db);
     expressions(db);
     relationships(db);
+    scalar_checks(db,tx);
     failures(db,tx);
     change(db);
     require(tx.rollback());

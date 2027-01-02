@@ -57,7 +57,7 @@ enum class range_plan { filter, flat_union, limited_union };
 // compound SELECT. PostgreSQL also bounds the work inside each branch.
 inline std::string range_statement(ast::select_statement query, ast::predicate_node boundary,
                                    std::string_view schema, char prefix, auto aggregate, auto ordering,
-                                   range_plan plan, std::size_t max_branches = 0)
+                                   range_plan plan, std::size_t max_branches = 0, sqlite_json_support support = {})
 {
     boundary.operand_index += projection_slots(query);
     const bool calculated = !query.projected_counts.empty() || !query.windows.empty() || std::ranges::any_of(query.projection,
@@ -87,7 +87,7 @@ inline std::string range_statement(ast::select_statement query, ast::predicate_n
         arm.projection = fields;
     }
 
-    auto base = select_buffer(arm);
+    auto base = select_buffer(arm, support);
     std::size_t slot = 0;
     append_select(base, arm, schema, prefix, slot, aggregate, ordering);
     base.append(arm.predicate.empty() ? " WHERE " : " AND ");

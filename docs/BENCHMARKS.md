@@ -957,4 +957,5 @@ Run `./dev sqlite benchmark-json` or `./dev postgres benchmark-json`.
 The [100,000-document comparison](benchmarks/m33.md) measures whole
 documents, extraction, sums, selective scans, fixed-path indexed filters
 and updates with RETURNING. Checked SQL controls separate type validation
-from the cost of the query interface.
+from the cost of the query interface. The [S7 and P10 results](benchmarks/m33.md#s7-and-p10)
+include separate integer, boolean and string projections for both formats.

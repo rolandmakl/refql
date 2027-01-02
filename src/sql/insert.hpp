@@ -56,12 +56,12 @@ inline result<void> append_returning(builder& sql, const auto& query, std::strin
 }
 
 inline result<std::string> insert_sql(ast::insert_statement query, std::string_view schema, char prefix,
-                                      std::size_t maximum, auto render_select)
+                                      std::size_t maximum, auto render_select, sqlite_json_support support = {})
 {
     auto fail = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "insert"}); };
     const auto columns = query.table.columns;
     const auto targets = query.columns;
-    builder sql(100 + 50 * targets.size());
+    builder sql(100 + 50 * targets.size(), support);
     sql.append("INSERT INTO ").append(schema).identifier(query.table.name).append(" AS dest");
     for (std::size_t i = 0; i < targets.size(); ++i) {
         auto index = targets[i];

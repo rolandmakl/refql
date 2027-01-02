@@ -27,7 +27,8 @@ inline std::size_t parameter_count(ast::select_statement d)
 }
 
 inline result<std::string> combination_sql(ast::select_statement root, std::string_view schema, char prefix,
-                                           std::size_t maximum, auto aggregate, auto ordering)
+                                           std::size_t maximum, auto aggregate, auto ordering,
+                                           sqlite_json_support support = {})
 {
     auto invalid = [](const char* reason) { return refql::unexpected(error{-1, -1, reason, "select"}); };
     // A user-supplied low-level view may even point back to itself. Check
@@ -89,7 +90,7 @@ inline result<std::string> combination_sql(ast::select_statement root, std::stri
                 condition = std::move(ranges).finish();
                 query.predicate = ast::child(query.predicate, 0);
             }
-            auto text = select_buffer(query);
+            auto text = select_buffer(query, support);
             text.scope = depth;
             auto order = [&](builder& out, sort_term sort) { ordering(out, sort, query); };
             append_select(text, query, schema, prefix, start, aggregate, order, nullptr, condition);
@@ -182,7 +183,7 @@ inline result<std::string> combination_sql(ast::select_statement root, std::stri
             if (slot > maximum) return invalid("too many parameters");
             std::size_t operand = 0;
             auto field = [&](ast::select_statement d, column_ref col, std::size_t scope) -> result<std::string> {
-                builder name(32);
+                builder name(32, support);
                 name.scope = scope;
                 if (col.source_index == column_ref::computed) {
                     if (col.field_index != operand || operand >= node.operands.size())

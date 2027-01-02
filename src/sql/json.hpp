@@ -85,8 +85,43 @@ struct json_steps
     }
 };
 
+// These callbacks return the checked domain directly. SQLite's -> keeps
+// quotes, boolean tokens and number spelling. jsonb_extract returns BLOB
+// for containers, so only a JSON string can reach the callback as TEXT.
+constexpr const char* sqlite_json_check(ast::aggregate_input domain, sqlite_json_support support)
+{
+    using enum ast::aggregate_input;
+    if (support == sqlite_json_support::legacy) return nullptr;
+    switch (domain) {
+    case i8: return "refql_json_i8";
+    case u8: return "refql_json_u8";
+    case i16: return "refql_json_i16";
+    case u16: return "refql_json_u16";
+    case i32: return "refql_json_i32";
+    case u32: return "refql_json_u32";
+    case i64: return "refql_json_i64";
+    case u64: return "refql_json_u64";
+    case text: return support == sqlite_json_support::binary ? "refql_json_text" : nullptr;
+    default: return nullptr;
+    }
+}
+
+inline std::string postgres_json_integer(const std::string& value, std::string_view type)
+{
+    // A JSON number has none of these delimiters. A string, object or
+    // array starts with one, so only an empty token reaches the failing
+    // cast. Never echo the rejected payload in a PostgreSQL diagnostic.
+    // Keep 'null' distinct from the JSON string "null" and retain the
+    // integer input function's rejection of fractional/exponent syntax.
+    auto token = "(" + value + ")::text COLLATE \"C\"";
+    for (char delimiter : {'"', '{', '['})
+        token = "split_part(" + token + ",'" + delimiter + "',1)";
+    return "NULLIF(" + token + ",'null')::" + std::string(type);
+}
+
 inline std::string json_read(ast::value_operation op, ast::aggregate_input type, bool pg,
-                             bool binary, const json_steps& steps, std::string_view sql_type, const std::string& doc)
+                             bool binary, const json_steps& steps, std::string_view sql_type, const std::string& doc,
+                             sqlite_json_support support = {})
 {
     using enum ast::value_operation;
     using enum ast::aggregate_input;
@@ -97,6 +132,17 @@ inline std::string json_read(ast::value_operation op, ast::aggregate_input type,
     if (pg && steps.index)
         value = "(CASE WHEN " + std::string(binary ? "jsonb_typeof(" : "json_typeof(") +
                 steps.index_parent + ")='array' THEN " + value + " END)";
+    if (op == json_value && !pg) {
+        if (auto check = sqlite_json_check(type, support)) {
+            auto token = type == text ? "jsonb_extract(" + doc + "," + steps.path + ")" : value;
+            return std::string(check) + "(" + token + ")";
+        }
+    }
+    // A raw PostgreSQL JSON root may include surrounding whitespace.
+    // Keep its original type inspection and scalar extraction.
+    const bool raw_root = pg && !binary && steps.last.empty();
+    if (op == json_value && pg && !binary && !raw_root && type >= i8 && type <= u64)
+        return postgres_json_integer(value, sql_type);
     auto kind = pg ? (binary ? "jsonb_typeof(" : "json_typeof(") + value + ")"
                    : "json_type(" + doc + "," + steps.path + ")";
     auto sql_null = "CASE WHEN " + doc + " IS NULL THEN NULL ";
@@ -108,6 +154,15 @@ inline std::string json_read(ast::value_operation op, ast::aggregate_input type,
             " WHEN 'null' THEN 1 WHEN 'true' THEN 2 WHEN 'false' THEN 2 WHEN 'boolean' THEN 2"
             " WHEN 'integer' THEN 3 WHEN 'real' THEN 3 WHEN 'number' THEN 3 WHEN 'text' THEN 4"
             " WHEN 'string' THEN 4 WHEN 'array' THEN 5 WHEN 'object' THEN 6 ELSE 0 END END";
+    if (op == json_value && type == boolean && !raw_root) {
+        auto token = pg ? "(" + value + ")::text COLLATE \"C\"" : kind;
+        // Only a wrong kind needs another lookup for the PG diagnostic.
+        auto fail = pg ? "(('invalid JSON type '||" + kind + ")::integer)::text::boolean" : "json('')";
+        // SQLite columns named TRUE or FALSE shadow the boolean literals.
+        auto choices = pg ? " WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE"
+                          : " WHEN 'true' THEN 1 WHEN 'false' THEN 0";
+        return "CASE COALESCE(" + token + ",'null')" + choices + " WHEN 'null' THEN NULL ELSE " + fail + " END";
+    }
     // Check the expected type first. Missing and null values need a
     // separate branch, but successful extraction only inspects the kind once.
     auto result = "CASE WHEN " + kind;
@@ -236,7 +291,7 @@ inline void finish_json(builder& out, const ast::scalar_node& node, bool pg, std
         return;
     }
     auto expression = op <= json_array_length ?
-        json_read(op, node.domain, pg, input == ast::aggregate_input::json_binary, path, sql_type, source) :
+        json_read(op, node.domain, pg, input == ast::aggregate_input::json_binary, path, sql_type, source, out.json_support) :
         json_change(op, input, pg, path, child->domain);
     if (simple) {
         out.append("(").append(expression).append(")");

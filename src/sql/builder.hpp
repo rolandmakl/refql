@@ -9,6 +9,10 @@
 
 namespace refql::sql {
 
+// Only use syntax available in the linked SQLite library. The default
+// keeps the original json_type/json_extract implementation.
+enum class sqlite_json_support : unsigned char { legacy, arrow, binary };
+
 // Private statement-local storage. Only append trusted syntax, generated
 // numbers and quoted identifiers. Application values travel through bindings.
 class builder
@@ -19,7 +23,10 @@ public:
     std::size_t scope = 0;
     bool conflict = false;
 
-    explicit builder(std::size_t estimate) { text_.reserve(estimate); }
+    sqlite_json_support json_support;
+
+    explicit builder(std::size_t estimate, sqlite_json_support support = {})
+        : json_support(support) { text_.reserve(estimate); }
 
     builder& append(std::string_view text)
     {

@@ -119,6 +119,15 @@ tokens for integer extraction and mapped [decimal columns](DECIMALS.md)
 for exact money. Use well-formed UTF-8 and unique object keys for
 portable data. PostgreSQL JSONB also rejects escaped U+0000.
 
+Runtime paths can validate a scalar with one lookup. SQLite uses
+`json_type` for booleans, `->` for integers from 3.38 and `jsonb_extract`
+for strings from 3.45. Older versions retain the corresponding kind and
+value checks. PostgreSQL uses the extracted token for booleans and for
+integers in nonempty JSON paths. JSONB integers still require a separate
+kind check to avoid rounding fractional values. For PostgreSQL errors,
+use SQLSTATE rather than matching message text. See the
+[runtime path benchmarks](benchmarks/m33.md#s7-and-p10).
+
 ## Changes
 
 ```cpp

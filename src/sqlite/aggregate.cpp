@@ -5,6 +5,7 @@
 #include "temporal.hpp"
 #include "decimal.hpp"
 
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -91,6 +92,32 @@ void checked_scalar(sqlite3_context* context, int, sqlite3_value** args) noexcep
     }
 }
 
+// The input to an integer decoder is a complete JSON token emitted by
+// SQLite. Preserve the previous wrong-kind error separately from range
+// failures. Only the numeric token is parsed here, never a document.
+template<aggregate_input Domain>
+void json_scalar(sqlite3_context* context, int, sqlite3_value** args) noexcept
+{
+    auto* value = args[0];
+    const auto type = sqlite3_value_type(value);
+    if (type == SQLITE_NULL) return sqlite3_result_null(context);
+    if (type != SQLITE_TEXT) return sqlite3_result_error(context, "malformed JSON", -1);
+    if constexpr (Domain == aggregate_input::text) {
+        sqlite3_result_value(context, value);
+    } else {
+        const auto* start = reinterpret_cast<const char*>(sqlite3_value_text(value));
+        if (!start) return sqlite3_result_error_nomem(context);
+        const auto size = sqlite3_value_bytes(value);
+        if (std::string_view(start, size) == "null") return sqlite3_result_null(context);
+        sqlite3_int64 n{};
+        auto [end, ec] = std::from_chars(start, start + size, n);
+        if (end != start + size || ec == std::errc::invalid_argument)
+            return sqlite3_result_error(context, "malformed JSON", -1);
+        if (ec != std::errc{} || !valid_integer(n, Domain)) return mismatch(context);
+        sqlite3_result_int64(context, n);
+    }
+}
+
 // Keep the original three-argument function available to existing SQL.
 void checked_value(sqlite3_context* context, int, sqlite3_value** args) noexcept
 {
@@ -149,6 +176,13 @@ void check_input(sqlite3_context* context, int, sqlite3_value** args) noexcept
 
 } // namespace
 
+sql::sqlite_json_support json_support() noexcept
+{
+    using enum sql::sqlite_json_support;
+    const auto version = sqlite3_libversion_number();
+    return version >= 3045000 ? binary : version >= 3038000 ? arrow : legacy;
+}
+
 result<void> register_aggregate_check(sqlite3* db)
 {
     const int flags = SQLITE_UTF8 | SQLITE_DIRECTONLY | SQLITE_DETERMINISTIC;
@@ -179,6 +213,16 @@ result<void> register_aggregate_check(sqlite3* db)
     add.operator()<boolean>();
     add.operator()<text>();
     add.operator()<clock_time>();
+    const auto support = json_support();
+    auto add_json = [&]<aggregate_input Domain>() {
+        const auto* name = sql::sqlite_json_check(Domain, support);
+        if (rc == SQLITE_OK && name)
+            rc = sqlite3_create_function_v2(db, name, 1, flags, nullptr,
+                                            json_scalar<Domain>, nullptr, nullptr, nullptr);
+    };
+    [&]<aggregate_input... Domains>() {
+        (add_json.operator()<Domains>(), ...);
+    }.operator()<i8, u8, i16, u16, i32, u32, i64, u64, text>();
     if (rc == SQLITE_OK)
         rc = sqlite3_create_function_v2(db, "refql_temporal", -1, flags, nullptr, temporal_value, nullptr, nullptr, nullptr);
     if (rc == SQLITE_OK)

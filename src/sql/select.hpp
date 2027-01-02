@@ -664,11 +664,11 @@ inline std::size_t predicate_size(std::span<const ast::predicate_node> nodes)
     return size;
 }
 
-inline builder select_buffer(ast::select_statement query)
+inline builder select_buffer(ast::select_statement query, sqlite_json_support support = {})
 {
     auto width = query.projection.empty() ? query.sources.front().table.columns.size() : query.projection.size();
     return builder(96 + width * 32 + query.joins.size() * 64
-                   + predicate_size(query.predicate) + predicate_size(query.having));
+                   + predicate_size(query.predicate) + predicate_size(query.having), support);
 }
 
 template<class Extension = std::nullptr_t>
@@ -724,7 +724,7 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
         for (auto node : query.predicate) first += node.operand_count;
         auto next = first;
         for (const auto& key : query.key_expressions) {
-            builder text(64);
+            builder text(64, sql.json_support);
             text.scope = sql.scope;
             append_scalar(text, key.expression(), sources, schema, prefix, next);
             keys.push_back(std::move(text).finish());
@@ -736,7 +736,7 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
         else column(c);
     };
     auto subexpression = [&](const ast::condition& arg) {
-        builder text(64);
+        builder text(64, sql.json_support);
         text.scope = sql.scope;
         append_scalar(text, arg.expression(), sources, schema, prefix, slot);
         return std::move(text).finish();

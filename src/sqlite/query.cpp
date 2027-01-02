@@ -27,13 +27,14 @@ result<std::string> select_statement(sqlite3* db, sql::ast::select_statement que
 {
     if (query.combination)
         return sql::combination_sql(query, "main.", '?', max_slots, detail::append_aggregate,
-            [](sql::builder& text, sort_term sort, const auto&) { append_order(text, sort); });
+            [](sql::builder& text, sort_term sort, const auto&) { append_order(text, sort); }, detail::json_support());
     if (auto status = sql::validate(query, max_slots, SQLITE_MISUSE, SQLITE_TOOBIG); !status)
         return refql::unexpected(std::move(status.error()));
     if (auto boundary = sql::range_boundary(query.predicate))
         return sql::range_statement(query, *boundary, "main.", '?', detail::append_aggregate, append_order,
-                                    sql::range_plan::flat_union, sqlite3_limit(db, SQLITE_LIMIT_COMPOUND_SELECT, -1));
-    auto statement = sql::select_buffer(query);
+                                    sql::range_plan::flat_union, sqlite3_limit(db, SQLITE_LIMIT_COMPOUND_SELECT, -1),
+                                    detail::json_support());
+    auto statement = sql::select_buffer(query, detail::json_support());
     std::size_t slot = 0;
     sql::append_select(statement, query, "main.", '?', slot, detail::append_aggregate, append_order);
     if (query.has_limit)
@@ -55,7 +56,7 @@ std::size_t relationship_capacity(connection& db)
 result<statement> prepare_relationship(connection& db, table_metadata, relationship_request request)
 {
     auto text = sql::relationship_sql(request, "main.", '?', relationship_capacity(db),
-        detail::append_aggregate, append_order, [](sql::builder&, std::size_t) {});
+        detail::append_aggregate, append_order, [](sql::builder&, std::size_t) {}, detail::json_support());
     if (!text)
         return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);
@@ -68,7 +69,7 @@ result<statement> prepare_insert_handle(connection& db, sql::ast::insert_stateme
     auto maximum = sqlite3_limit(db.handle(), SQLITE_LIMIT_VARIABLE_NUMBER, -1);
     auto text = sql::insert_sql(description, "main.", '?', maximum, [&](sql::ast::select_statement source) {
         return select_statement(db.handle(), source, maximum);
-    });
+    }, detail::json_support());
     if (!text)
         return refql::unexpected(std::move(text.error()));
     return db.prepare(*text);

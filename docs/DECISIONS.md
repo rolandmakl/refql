@@ -2397,3 +2397,25 @@ indexed queries. A runtime key cannot generally use that expression index.
 PostgreSQL mutations use JSONB operations, so callers retaining the
 original spelling should preserve a separate copy. See the [guide](JSON.md)
 and [measurements](benchmarks/m33.md).
+
+## D123 — Checked JSON extraction
+
+For runtime paths, reuse one lookup when the engine preserves enough
+information to validate the requested type. Typed and dynamic queries
+share this decision. Keep fixed schema expressions unchanged so generated
+columns and expression indexes continue to match.
+
+SQLite's `->` preserves the token spelling. A direct-only deterministic
+callback checks complete integer consumption and the mapped range.
+`jsonb_extract` separates text from binary containers. Select the available
+operations from the linked library version and retain the original checks
+where necessary. Decode booleans directly from `json_type`.
+
+PostgreSQL can match boolean tokens under the C collation. For nonempty
+JSON paths, preserve the token's quotes through extraction. Replace strings
+and containers with an empty token before integer input conversion to keep
+their contents out of diagnostics. Wrong kinds still produce SQLSTATE
+`22P02`, though the message can differ. Keep the original raw JSON root
+handling for surrounding whitespace and the JSONB integer checks because
+a direct JSONB cast can round a fractional number. See the
+[comparison with SQL](benchmarks/m33.md#s7-and-p10).
