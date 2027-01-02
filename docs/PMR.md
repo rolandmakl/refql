@@ -47,6 +47,8 @@ SQL metadata, constraints and query construction.
 |---|---|
 | `std::string` | `refql::pmr::string` |
 | `std::vector<std::byte>` | `refql::pmr::bytes` |
+| [`refql::json`](JSON.md) | `refql::pmr::json` |
+| [`refql::jsonb`](JSON.md) | `refql::pmr::jsonb` |
 | `std::optional<U>` | Optional of the transformed value |
 | Allocator-aware domain members | Same type, constructed with the supplied resource |
 | Other members | Same type and ordinary copy semantics |

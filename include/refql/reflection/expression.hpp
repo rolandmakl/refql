@@ -2,6 +2,7 @@
 #define REFQL_REFLECTION_EXPRESSION_H
 
 #include <refql/query/temporal.hpp>
+#include <refql/query/json.hpp>
 #include <refql/sql/ast.hpp>
 #include <refql/sql/ast/detail/builder.hpp>
 
@@ -61,6 +62,36 @@ class schema_builder
 
     template<value Op, typed_field F>
     constexpr id emit(calendar_field<Op, F> field) { return emit(field.expression()); }
+
+    // A schema path is frozen by schema_expr. Keep each segment as a
+    // literal so backend lowering never parses a user-provided SQL path.
+    template<value Op, class V, typed_field D>
+    constexpr id emit(const json_function<Op, V, D>& e)
+    {
+        static_assert(Op == value::json_exists || Op == value::json_is_null || Op == value::json_type ||
+                      (Op == value::json_value && (std::same_as<V, int> || std::same_as<V, std::int64_t>
+                       || std::same_as<V, std::string> || std::same_as<V, bool>)),
+                      "refql: unsupported persistent JSON operation or result type");
+        if (!e.path.valid() || !e.path.size()) throw std::invalid_argument("refql: invalid schema JSON path");
+        auto start = position();
+        text() += D::value_type::binary ? "refql_jsonb_" : "refql_json_";
+        if constexpr (Op == value::json_exists) text() += "exists";
+        else if constexpr (Op == value::json_is_null) text() += "null";
+        else if constexpr (Op == value::json_type) text() += "kind";
+        else if constexpr (std::same_as<V, std::string>) text() += "text";
+        else if constexpr (std::same_as<V, bool>) text() += "bool";
+        else text() += sizeof(V) == 4 ? "int" : "bigint";
+        ast::text_id name{range(start)};
+        text() += '(';
+        std::vector<id> args{emit(e.document)};
+        auto add = [&](auto part) {
+            text() += ", ";
+            args.push_back(emit(part));
+        };
+        e.path.visit([&](auto key) { add(std::string(key)); }, add);
+        text() += ')';
+        return push(start, ast::function{name, builder_.append(args)});
+    }
 
     template<auto Build>
     constexpr id emit(schema_token<Build>) { return emit(Build()); }

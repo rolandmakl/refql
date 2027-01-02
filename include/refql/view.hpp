@@ -22,6 +22,7 @@ using byte_view = std::span<const std::byte>;
 template<class T> struct view_value { using type = T; };
 template<> struct view_value<std::string> { using type = std::string_view; };
 template<> struct view_value<std::vector<std::byte>> { using type = byte_view; };
+template<owning_document T> struct view_value<T> { using type = document<T::binary, std::string_view>; };
 template<class T> struct view_value<std::optional<T>>
 {
     using type = std::optional<typename view_value<T>::type>;
@@ -68,6 +69,8 @@ template<class V>
             output.[:fields[i]:] = refql::own(value.[:source:]);
         }
         return output;
+    } else if constexpr (detail::borrowed_document<V>) {
+        return detail::document<V::binary, std::string>(value.text());
     } else if constexpr (std::same_as<V, std::string_view>) {
         return std::string(value);
     } else if constexpr (std::same_as<V, detail::byte_view>) {

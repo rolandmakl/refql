@@ -41,6 +41,7 @@ namespace detail {
 template<class T> struct pmr_field { using type = T; };
 template<> struct pmr_field<std::string> { using type = pmr::string; };
 template<> struct pmr_field<std::vector<std::byte>> { using type = pmr::bytes; };
+template<owning_document T> struct pmr_field<T> { using type = document<T::binary, pmr::string>; };
 template<class T> struct pmr_field<std::optional<T>>
 {
     using type = std::optional<typename pmr_field<T>::type>;
@@ -73,6 +74,8 @@ Output copy_field(const auto& value, std::pmr::memory_resource& resource)
         if (!value)
             return std::nullopt;
         return Output(std::in_place, copy_field<typename Output::value_type>(*value, resource));
+    } else if constexpr (owning_document<Output>) {
+        return Output(value.text(), resource);
     } else if constexpr (pmr_column<Output>) {
         return pmr_copy(value, resource);
     } else if constexpr (std::uses_allocator_v<Output, std::pmr::polymorphic_allocator<>>) {

@@ -8,6 +8,44 @@
 
 #include <refql/error.hpp>
 #include <refql/query/dynamic_arithmetic.hpp>
+#include <refql/query/json.hpp>
+
+namespace refql::detail {
+
+// Runtime lookup can choose either document representation. The result
+// of scalar extraction is independent of that choice.
+template<class Scope>
+struct resolved_document : scalar_tag
+{
+    using value_type = json;
+    static constexpr bool runtime_shape = true;
+    column_ref column;
+    aggregate_input domain;
+    template<class S> static consteval bool accepts() { return resolved_scalar<Scope, json>::template accepts<S>(); }
+    template<class S> static consteval bool nullable() { return true; }
+    constexpr std::size_t node_count() const { return 1; }
+    template<class S> void emit(value_storage& storage) const
+    { storage.nodes.push_back({value_operation::field, domain, column}); }
+    void visit(auto&) const {}
+};
+
+template<class Scope>
+struct dynamic_json_value
+{
+    resolved_document<Scope> source;
+    json_path path;
+    aggregate_input domain;
+
+    template<json_scalar V>
+    [[nodiscard]] auto as() const -> result<decltype(refql::json_value<V>(source, path))>
+    {
+        if (domain != scalar_domain<V>())
+            return unexpected(error{-1, -1, "JSON scalar domain mismatch", "json_value"});
+        return refql::json_value<V>(source, path);
+    }
+};
+
+} // namespace refql::detail
 
 namespace refql {
 
@@ -111,6 +149,27 @@ public:
             }
         }
         std::unreachable();
+    }
+
+    [[nodiscard]] result<detail::dynamic_json_value<Scope>> json_value(json_path path, aggregate_input type) const
+    {
+        using enum aggregate_input;
+        auto c = column();
+        auto storage = Scope::sources[c.source_index].table.columns[c.field_index].document;
+        if (storage == document_storage::none || !path.valid() ||
+            !((type >= i8 && type <= real64) || type == text || type == boolean))
+            return unexpected(error{-1, -1, "invalid document field, path or scalar domain", "json_value"});
+        auto source = storage == document_storage::binary ? json_binary : json_text;
+        return detail::dynamic_json_value<Scope>{{{}, c, source}, std::move(path), type};
+    }
+
+    template<detail::json_scalar V>
+    [[nodiscard]] auto json_value(json_path path = {}) const
+        -> decltype(std::declval<detail::dynamic_json_value<Scope>>().template as<V>())
+    {
+        auto expr = json_value(std::move(path), detail::scalar_domain<V>());
+        if (!expr) return unexpected(std::move(expr.error()));
+        return expr->template as<V>();
     }
 
     [[nodiscard]] result<dynamic_number<Scope>> numeric() const

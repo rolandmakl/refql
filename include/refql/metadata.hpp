@@ -26,6 +26,7 @@ struct reference_metadata
     bool logical = false;
 };
 
+enum class document_storage : unsigned char { none, text, binary };
 enum class column_write { ordinary, defaulted, identity, generated };
 enum class generation_storage { stored, virtual_ };
 
@@ -41,6 +42,7 @@ struct column_metadata
     bool integer = false; // Built-in integer member, excluding bool and custom codecs.
 
     column_write write = column_write::ordinary;
+    document_storage document = document_storage::none;
 
     constexpr bool insertable() const noexcept
     {

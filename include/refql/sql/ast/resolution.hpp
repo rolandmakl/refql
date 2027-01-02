@@ -8,7 +8,7 @@ namespace refql::sql::ast {
 enum class type_kind
 {
     unknown, null, boolean, smallint, integer, bigint, real, double_precision, numeric,
-    text, blob, date, time, timestamp, timestamptz
+    text, blob, date, time, timestamp, timestamptz, json, jsonb
 };
 
 struct type

@@ -76,6 +76,8 @@ sql::ast::resolution_result resolve_expression(sql::ast::tree_view tree, const t
         case data_type::double_precision: types.push_back(kind::double_precision); break;
         case data_type::numeric: types.push_back(kind::numeric); break;
         case data_type::boolean: types.push_back(kind::boolean); break;
+        case data_type::json: types.push_back(kind::json); break;
+        case data_type::jsonb: types.push_back(kind::jsonb); break;
         case data_type::text: types.push_back(kind::text); break;
         case data_type::bytea: types.push_back(kind::blob); break;
         case data_type::date: types.push_back(kind::date); break;

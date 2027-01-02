@@ -56,6 +56,7 @@ CMake discovery from versions actually tested.
 | [INSERT SELECT, upserts and RETURNING](RELATIONAL_QUERIES.md#writing-rows) | Yes | Yes |
 | [Conditional upserts](RELATIONAL_QUERIES.md#conditional-upserts) | Stored and proposed fields, typed and dynamic SET and WHERE | Same |
 | [Computed assignments and RETURNING](RELATIONAL_QUERIES.md#computed-writes) | Row-local RETURNING, prepared writes | Row-local RETURNING, prepared writes |
+| [JSON paths, scalar extraction and changes](JSON.md) | JSON functions, JSONB needs 3.45+ | Native JSON and JSONB functions |
 | Aggregates, typed and runtime grouping, HAVING | Yes | Yes |
 | [CTEs and recursive queries](ANALYTICS.md#recursive-queries) | Typed, runtime and prepared | Typed, runtime and prepared |
 | [Computed grouping](GROUPING.md#computed-keys-and-having) and [filtered aggregates](AGGREGATES.md#computed-inputs-and-filters) | Typed and dynamic | Same |
@@ -84,6 +85,8 @@ CMake discovery from versions actually tested.
 | `double` | REAL | DOUBLE PRECISION |
 | `std::string` | TEXT including embedded NUL when sized | TEXT without embedded NUL |
 | `std::vector<std::byte>` | BLOB | BYTEA |
+| [`refql::json`](JSON.md) | Checked TEXT | JSON |
+| [`refql::jsonb`](JSON.md) | Checked SQLite JSONB BLOB | JSONB |
 | `std::chrono::sys_seconds` | INTEGER Unix seconds | TIMESTAMPTZ, whole seconds only |
 | `std::optional<T>` | Underlying type or NULL | Underlying type or typed NULL |
 

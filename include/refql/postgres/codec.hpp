@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <refql/decimal.hpp>
+#include <refql/json.hpp>
 #include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
@@ -148,6 +149,46 @@ struct codec<timestamptz>
     static constexpr auto type = data_type::timestamptz;
     static result<std::string> encode(const timestamptz&);
     static result<timestamptz> decode(std::string_view);
+};
+
+template<refql::detail::owning_document T>
+struct codec<T>
+{
+    static constexpr auto type = T::binary ? data_type::jsonb : data_type::json;
+    static result<std::string> encode(const T& v)
+    {
+        if (v.text().find('\0') != std::string_view::npos) return codec_error("embedded NUL in JSON");
+        std::string bytes;
+        bytes.reserve(v.text().size() + T::binary);
+        if constexpr (T::binary) bytes.push_back('\1');
+        bytes.append(v.text());
+        return bytes;
+    }
+    static result<std::string_view> view(std::string_view bytes)
+    {
+        if constexpr (T::binary) {
+            if (bytes.empty() || bytes.front() != 1) return codec_error("unsupported JSONB version");
+            bytes.remove_prefix(1);
+        }
+        return bytes;
+    }
+    static result<T> decode(std::string_view bytes)
+    { return view(bytes).transform([](auto text) { return T(text); }); }
+    static result<T> decode(std::string_view bytes, std::pmr::memory_resource& r)
+        requires std::same_as<typename T::storage_type, std::pmr::string>
+    { return view(bytes).transform([&](auto text) { return T(text, r); }); }
+};
+
+template<> struct codec<json_kind>
+{
+    static constexpr auto type = data_type::integer;
+    static result<std::string> encode(json_kind v) { return detail::pack<std::int32_t>(int(v)); }
+    static result<json_kind> decode(std::string_view bytes)
+    {
+        auto n = detail::unpack<std::int32_t>(bytes);
+        if (!n || *n < 0 || *n > int(json_kind::object)) return codec_error("invalid JSON kind");
+        return static_cast<json_kind>(*n);
+    }
 };
 
 template<refql::detail::decimal_value T>

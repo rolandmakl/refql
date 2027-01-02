@@ -44,8 +44,14 @@ enum class aggregate_input : std::uint8_t
     none, i8, u8, i16, u16, i32, u32, i64, u64, real32, real64, text, timestamp, boolean,
     date, clock_time, timestamp_ms, timestamp_us,
     span_days, span_hours, span_minutes, span_seconds, span_ms, span_us,
-    decimal_first, decimal_last = decimal_first + 18
+    decimal_first, decimal_last = decimal_first + 18,
+    json_text, json_binary, json_category
 };
+
+constexpr bool document_domain(aggregate_input d)
+{
+    return d == aggregate_input::json_text || d == aggregate_input::json_binary;
+}
 
 constexpr bool decimal_domain(aggregate_input d)
 {
@@ -78,7 +84,9 @@ enum class value_operation : std::uint8_t {
     start_week, start_month, start_quarter, start_year,
     floor_day, floor_hour, floor_minute, floor_second, floor_ms, floor_us,
     time_cast, span_cast, ticks, temporal_add, temporal_subtract, add_days, add_months, add_years,
-    decimal_add, decimal_subtract, decimal_multiply, decimal_divide, decimal_rescale
+    decimal_add, decimal_subtract, decimal_multiply, decimal_divide, decimal_rescale,
+    json_value, json_at, json_type, json_exists, json_is_null, json_array_length,
+    json_set, json_insert, json_replace, json_remove, json_append, json_array_insert, json_convert
 };
 
 // Only the typed schema builder can publish a native expression. Its
@@ -133,6 +141,9 @@ struct scalar_node
         case negate: case convert: case lower: case upper: case length: case trim:
         case absolute: case floor: case ceil: case is_null: case is_not_null: case logical_not:
             return 1;
+        case json_value: case json_at: case json_type: case json_exists: case json_is_null: case json_array_length:
+        case json_set: case json_insert: case json_replace: case json_remove: case json_append: case json_array_insert:
+        case json_convert:
         case conditional: case coalesce: case substring: case concat: return arguments;
         case replace: return 3;
         default: return 2;

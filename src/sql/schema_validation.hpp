@@ -3,6 +3,7 @@
 
 #include "column_expression.hpp"
 #include "indexes.hpp"
+#include "document.hpp"
 
 namespace refql::sql {
 
@@ -55,6 +56,19 @@ result<std::vector<index_column>> compare_objects(auto& db, const column_rules<D
         if (!check->validated) add(issue::check_mismatch, expected.name, "validated", "NOT VALID");
         compare(expected.name, expected.predicate, check->predicate, check_constraint, issue::check_mismatch);
         checks->erase(check);
+    }
+    if (!postgres) {
+        for (auto& column : table.columns) {
+            if (column.document == document_storage::none) continue;
+            auto constraint = document_check(column);
+            auto expected = rules.parse(constraint, {});
+            if (!expected) return unexpected(error{-1, -1, expected.error().message, "JSON check"});
+            auto found = std::ranges::find_if(*checks, [&](auto& candidate) {
+                return candidate.predicate && ast::compare(*expected, *candidate.predicate).equivalent();
+            });
+            if (found != checks->end()) checks->erase(found);
+            else add(issue::missing_check, column.name, constraint, "absent");
+        }
     }
     for (auto& check : *checks)
         add(check.predicate ? issue::unexpected_check : issue::expression_indeterminate,

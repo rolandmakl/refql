@@ -58,6 +58,9 @@ public:
     }
 
     std::size_t size() const { return text_.size(); }
+    std::string_view slice(std::size_t start, std::size_t length) const
+    { return std::string_view(text_).substr(start, length); }
+    void truncate(std::size_t size) { text_.resize(size); }
     std::string take_suffix(std::size_t start)
     {
         auto result = text_.substr(start);

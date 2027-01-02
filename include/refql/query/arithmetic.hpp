@@ -45,6 +45,8 @@ concept number = numeric_field<T> || (computed<T> && !programmed_aggregate<T> &&
 template<class T>
 consteval aggregate_input scalar_domain()
 {
+    if constexpr (json_document<T>) return T::binary ? aggregate_input::json_binary : aggregate_input::json_text;
+    if constexpr (std::same_as<T, json_kind>) return aggregate_input::json_category;
     if constexpr (std::same_as<T, bool>) return aggregate_input::boolean;
     return input_domain<T>();
 }

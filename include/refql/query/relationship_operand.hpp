@@ -16,7 +16,7 @@ namespace refql::detail {
 struct relationship_parameter
 {
     using scalar = std::variant<bool, signed char, unsigned char, short, unsigned short, int, unsigned,
-        long, unsigned long, long long, unsigned long long, float, double, std::string,
+        long, unsigned long, long long, unsigned long long, float, double, std::string, json, jsonb, json_kind,
         std::vector<std::byte>, std::chrono::sys_seconds, std::chrono::sys_days, time_of_day,
         std::chrono::sys_time<std::chrono::milliseconds>, std::chrono::sys_time<std::chrono::microseconds>,
         std::chrono::days, std::chrono::hours, std::chrono::minutes, std::chrono::seconds,
@@ -88,6 +88,8 @@ struct bound_relationship
     {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(operand)>, relationship_parameter>)
             values.push_back(operand);
+        else if constexpr (owning_document<std::remove_cvref_t<decltype(operand)>>)
+            add_scalar(document<std::remove_cvref_t<decltype(operand)>::binary, std::string>{operand.text()});
         else if constexpr (decimal_value<std::remove_cvref_t<decltype(operand)>>)
             add_scalar(operand.raw());
         else if constexpr (requires { relationship_operand(operand); })

@@ -62,6 +62,8 @@ refql::result<std::vector<attachment>> keep_small(auto& db)
 |---|---|---|
 | `std::string` | `std::string_view` | `std::string` |
 | `std::vector<std::byte>` | `std::span<const std::byte>` | `std::vector<std::byte>` |
+| [`refql::json`](JSON.md) | `refql::json_view` | `refql::json` |
+| [`refql::jsonb`](JSON.md) | `refql::jsonb_view` | `refql::jsonb` |
 | `std::optional<T>` | Optional transformed value | Optional owning value |
 | Numbers, timestamps, custom codec types | Original checked value | Copy of that value |
 

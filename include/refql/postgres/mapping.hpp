@@ -60,18 +60,32 @@ template<class T>
 [[nodiscard]] auto read_view_value(const row_view& row, int index)
 {
     using value = typename refql::detail::unwrap_optional<T>::type;
-    static_assert(std::same_as<value, std::string> || std::same_as<value, std::vector<std::byte>>);
-    constexpr auto type = std::to_underlying(codec<value>::type);
-    auto borrow = [](std::string_view bytes) {
-        if constexpr (std::same_as<value, std::string>)
-            return bytes;
+    if constexpr (refql::detail::owning_document<value>) {
+        using view = refql::detail::document<value::binary, std::string_view>;
+        auto read = [&]() -> result<view> {
+            return row.value(index, static_cast<unsigned>(codec<value>::type))
+                .and_then(codec<value>::view).transform([](auto text) { return view(text); });
+        };
+        if constexpr (refql::detail::is_optional<T>) {
+            return row.is_null(index).and_then([&](bool empty) -> result<std::optional<view>> {
+                if (empty) return std::nullopt;
+                return read().transform([](auto v) { return std::optional{v}; });
+            });
+        } else return read();
+    } else {
+        static_assert(std::same_as<value, std::string> || std::same_as<value, std::vector<std::byte>>);
+        constexpr auto type = std::to_underlying(codec<value>::type);
+        auto borrow = [](std::string_view bytes) {
+            if constexpr (std::same_as<value, std::string>)
+                return bytes;
+            else
+                return std::as_bytes(std::span(bytes));
+        };
+        if constexpr (refql::detail::is_optional<T>)
+            return row.nullable_value(index, type).transform([&](auto bytes) { return bytes.transform(borrow); });
         else
-            return std::as_bytes(std::span(bytes));
-    };
-    if constexpr (refql::detail::is_optional<T>)
-        return row.nullable_value(index, type).transform([&](auto bytes) { return bytes.transform(borrow); });
-    else
-        return row.value(index, type).transform(borrow);
+            return row.value(index, type).transform(borrow);
+    }
 }
 
 } // namespace refql::postgres

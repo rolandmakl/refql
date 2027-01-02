@@ -32,7 +32,10 @@ inline result<void> append_returning(builder& sql, const auto& query, std::strin
         if (!term.computed()) {
             if (term.column.source_index || term.column.field_index >= query.table.columns.size())
                 return fail("invalid RETURNING column");
-            sql.identifier(query.table.columns[term.column.field_index].name);
+            const auto& column = query.table.columns[term.column.field_index];
+            document_output(sql, prefix, column.document, [&] { sql.identifier(column.name); });
+            if (prefix == '?' && column.document != document_storage::none)
+                sql.append(" AS ").identifier(column.name);
             continue;
         }
         if (term.value_index != index++ || term.value_index >= query.returning_expressions.size()) return fail("missing RETURNING expression");
@@ -43,7 +46,10 @@ inline result<void> append_returning(builder& sql, const auto& query, std::strin
             if (!row_local(test)) return fail("subqueries are unsupported in RETURNING");
         if (auto ok = validate_scalar(shape, {&root, 1}, term.domain, maximum - slot, invalid, too_big); !ok)
             return ok;
+        bool binary = prefix == '?' && term.domain == aggregate_input::json_binary;
+        if (binary) sql.append("json(");
         append_scalar(sql, shape, {&root, 1}, schema, prefix, slot, true);
+        if (binary) sql.append(")");
     }
     if (index != query.returning_expressions.size()) return fail("unused RETURNING expression");
     return {};
@@ -75,13 +81,30 @@ inline result<std::string> insert_sql(ast::insert_statement query, std::string_v
         auto select = render_select(*query.source);
         if (!select)
             return refql::unexpected(std::move(select.error()));
-        sql.append(") ").append(*select);
+        // SQLite projections expose UTF-8 to the decoder. Restore binary
+        // storage for INSERT SELECT without relying on projection aliases.
+        if (prefix == '?' && std::ranges::any_of(targets, [&](auto index) {
+                return columns[index].document == document_storage::binary;
+            })) {
+            sql.append(") WITH refql_input(");
+            for (std::size_t i = 0; i < targets.size(); ++i)
+                sql.append(i ? ", c" : "c").number(i);
+            sql.append(") AS (").append(*select).append(") SELECT ");
+            for (std::size_t i = 0; i < targets.size(); ++i) {
+                if (i) sql.append(", ");
+                bool binary = columns[targets[i]].document == document_storage::binary;
+                if (binary) sql.append("jsonb(");
+                sql.append("c").number(i);
+                if (binary) sql.append(")");
+            }
+            sql.append(" FROM refql_input WHERE TRUE");
+        } else sql.append(") ").append(*select);
     } else {
         sql.append(") VALUES (");
         for (std::size_t i = 0; i < targets.size(); ++i) {
             if (i)
                 sql.append(", ");
-            sql.parameter(prefix, i + 1);
+            document_parameter(sql, prefix, i + 1, columns[targets[i]].document);
         }
         sql.append(")");
     }

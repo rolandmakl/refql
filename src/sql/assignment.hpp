@@ -46,7 +46,7 @@ inline result<void> append_change(builder& sql, ast::mutation_statement query, s
         sql.append(i ? ", " : " SET ");
         sql.identifier(query.table.columns[index].name).append(" = ");
         if (query.inputs.empty() || query.inputs[i].operation == assignment_kind::parameter) {
-            sql.parameter(prefix, ++slot);
+            document_parameter(sql, prefix, ++slot, query.table.columns[index].document);
         } else if (query.inputs[i].operation == assignment_kind::column && sql.conflict) {
             const auto field = query.inputs[i].column;
             if (field.source_index >= filter.sources.size() || field.field_index >= query.table.columns.size())

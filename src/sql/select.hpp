@@ -15,6 +15,8 @@
 
 // Private SQL helpers for the two compiled backends. Call validate before
 // indexing any borrowed source or traversing any expression tree.
+#include "document.hpp"
+
 namespace refql::sql {
 
 inline bool valid_projection(projection_term term)
@@ -448,6 +450,9 @@ inline result<void> validate(ast::select_statement query, std::size_t max_slots,
             || !valid_expression(sort.expression(), grouped)
             || (sort.direction != sort_direction::ascending && sort.direction != sort_direction::descending))
             return invalid_query("invalid ordering expression");
+        if (sort.aggregate == aggregate_kind::none &&
+            sources[sort.column.source_index].table.columns[sort.column.field_index].document != document_storage::none)
+            return invalid_query("order by a JSON scalar instead of a document");
     }
     if (ordered != query.ordered_counts.size())
         return invalid_query("unused count ordering");
@@ -800,16 +805,35 @@ inline void append_select(builder& sql, ast::select_statement query, std::string
     const bool outer = prefix == '$' && std::is_same_v<Extension, std::nullptr_t>
                        && begin_decimal_projection(sql, query);
     sql.append(query.distinct && !outer ? "SELECT DISTINCT " : "SELECT ");
+    auto output_column = [&](column_ref c) {
+        const auto& source = sources[c.source_index];
+        auto storage = source.table.columns[c.field_index].document;
+        if (source.cte && storage == document_storage::binary) storage = document_storage::text;
+        document_output(sql, prefix, storage, [&] { column(c); });
+    };
     auto project = [&](projection_term term) {
         if (term.related_count) {
             append_related(sql, query.projected_counts[term.value_index], sources, term.column.source_index, schema, prefix, slot);
             return;
         }
         if (term.computed()) {
-            scalar(query.expressions[term.value_index], term);
+            const auto& program = query.expressions[term.value_index];
+            // resolve_as<T> represents a column as a one-node program.
+            // Apply the same storage checks as for a reflected field.
+            if (prefix == '?' && ast::document_domain(term.domain) && term.window == window_kind::none &&
+                program.nodes.size() == 1 && program.nodes.front().operation == value_operation::field) {
+                output_column(program.nodes.front().column);
+                return;
+            }
+            bool binary = prefix == '?' && term.domain == aggregate_input::json_binary;
+            if (binary) sql.append("json(");
+            scalar(program, term);
+            if (binary) sql.append(")");
             return;
         }
-        expression(term);
+        if (prefix == '?' && term.aggregate == aggregate_kind::none && term.window == window_kind::none) {
+            output_column(term.column);
+        } else expression(term);
         if (!outer && term.aggregate == aggregate_kind::none && term.window == window_kind::none) {
             auto& table = sources[term.column.source_index].table;
             sql.append(" AS ").identifier(table.columns[term.column.field_index].name);

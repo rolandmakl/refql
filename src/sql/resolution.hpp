@@ -257,7 +257,27 @@ class resolver
             return fail(failure::non_deterministic_expression, "volatile function " + name);
 
         ast::type result;
-        if (rules_.fixed_types && (name == "timezone" || name == "date_trunc")) {
+        if (!rules_.fixed_types && (name == "json_type" || name == "json_extract")) {
+            if (args.size() != 2) return arity();
+            if ((type(args[0]).kind != kind::text && type(args[0]).kind != kind::blob) ||
+                type(args[1]).kind != kind::text) return incompatible();
+            result = {name == "json_type" ? kind::text : kind::unknown, true};
+        } else if (rules_.fixed_types && (name.starts_with("json_") || name.starts_with("jsonb_"))) {
+            auto doc = name.starts_with("jsonb_") ? kind::jsonb : kind::json;
+            auto fn = name.substr(doc == kind::jsonb ? 6 : 5);
+            if (fn == "typeof") {
+                if (args.size() != 1) return arity();
+                result = {kind::text, type(args[0]).nullable};
+            } else {
+                if (fn != "object_field" && fn != "object_field_text" &&
+                    fn != "array_element" && fn != "array_element_text")
+                    return fail(failure::unsupported_function, "unsupported JSON function " + name);
+                if (args.size() != 2) return arity();
+                if (type(args[1]).kind != (fn.starts_with("object") ? kind::text : kind::integer)) return incompatible();
+                result = {fn.ends_with("_text") ? kind::text : doc, true};
+            }
+            if (type(args[0]).kind != doc) return incompatible();
+        } else if (rules_.fixed_types && (name == "timezone" || name == "date_trunc")) {
             if (args.size() != 2) return arity();
             auto unit = args[0];
             if (auto cast = std::get_if<ast::cast>(&tree_.node(unit).value)) unit = cast->operand;

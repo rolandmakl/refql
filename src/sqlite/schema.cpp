@@ -1,6 +1,8 @@
 #include <refql/sqlite/schema.hpp>
+#include <refql/sqlite/extensions.hpp>
 
 #include "identifier.hpp"
+#include "../sql/document.hpp"
 #include "column_expression.hpp"
 #include "../sql/schema_objects.hpp"
 
@@ -31,6 +33,8 @@ static result<std::vector<std::string>> build_schema(table_definition table)
         sql += table.types[i];
         if (auto added = column_expressions.append(sql, table, i); !added)
             return unexpected(std::move(added.error()));
+        if (column.document != document_storage::none)
+            sql += " CHECK (" + sql::document_check(column) + ")";
         if (!column.nullable)
             sql += " NOT NULL";
         if (column.primary_key && table.key().size() == 1)
@@ -77,6 +81,13 @@ std::vector<std::string> schema_statements(table_definition table)
 
 result<void> execute_create_table(connection& db, table_definition table)
 {
+    if (std::ranges::any_of(table.columns, [](auto& c) { return c.document != document_storage::none; })) {
+        auto available = features(db);
+        if (!available) return unexpected(std::move(available.error()));
+        bool binary = std::ranges::any_of(table.columns, [](auto& c) { return c.document == document_storage::binary; });
+        if (!available->json || (binary && !available->jsonb))
+            return unexpected(error{-1, -1, "SQLite lacks the requested JSON storage support", "create table"});
+    }
     auto statements = detail::build_schema(table);
     if (!statements) return unexpected(std::move(statements.error()));
     for (const auto& sql : *statements) {

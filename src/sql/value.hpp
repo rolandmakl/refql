@@ -6,6 +6,8 @@
 #include "builder.hpp"
 #include "temporal.hpp"
 #include "decimal.hpp"
+#include "json.hpp"
+#include "document.hpp"
 #include "temporal_schema.hpp"
 
 namespace refql::sql {
@@ -22,6 +24,9 @@ inline arithmetic_domain postgres_domain(aggregate_input domain)
     using enum aggregate_input;
     if (ast::decimal_domain(domain)) return {"bigint"};
     switch (domain) {
+    case json_text: return {"json"};
+    case json_binary: return {"jsonb"};
+    case json_category: return {"integer"};
     case date: return {"date"};
     case clock_time: return {"time"};
     case timestamp: case timestamp_ms: case timestamp_us: return {"timestamptz"};
@@ -95,8 +100,9 @@ inline bool valid_arguments(const ast::scalar_node& node)
     };
     const bool ordered = numeric(type) || type == text || ast::decimal_domain(type) || ast::temporal_domain(type);
     if (node.operation == schema_value)
-        return node.fragment && !node.fragment->fields.empty() && (ordered || type == boolean);
+        return node.fragment && !node.fragment->fields.empty() && (ordered || type == boolean || type == json_category);
     if (node.arguments && node.arguments != count) return false;
+    if (json_operation(node.operation)) return valid_json(node);
     if (decimal_operation(node.operation))
         return valid_decimal(node, arg(0), count == 2 ? arg(1) : aggregate_input::none);
     if (ast::temporal_operation(node.operation))
@@ -105,7 +111,7 @@ inline bool valid_arguments(const ast::scalar_node& node)
     switch (node.operation) {
     case related_count: return type == i64;
     case reduction: return ordered;
-    case field: case parameter: case group_key: return ordered || type == boolean;
+    case field: case parameter: case group_key: return ordered || type == boolean || ast::document_domain(type) || type == json_category;
     case predicate: return type == boolean;
     case negate:
         return same() && (numeric(type) || ast::decimal_domain(type)) && type != u8 && type != u16 && type != u32 && type != u64;
@@ -239,6 +245,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         return parent == divide || parent == modulo;
     };
     auto checked = [&](const ast::scalar_node& node) {
+        if (ast::document_domain(node.domain) || node.domain == aggregate_input::json_category) return false;
         if (pg || node.native_test || node.operation == schema_value) return false;
         auto op = node.operation;
         if ((op != coalesce && op != nullif && op != conditional) || divisor(node)) return true;
@@ -248,6 +255,7 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
             if (!p->links.next) return false;
         }
     };
+    std::vector<std::size_t> json_offsets;
     std::size_t test = 0;
     auto enter = [&](const ast::scalar_node& node) {
         const auto op = node.operation;
@@ -266,6 +274,10 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
             out.append("(SELECT CASE WHEN x.v IS NULL OR x.v").append(domain.bounds)
                 .append(" THEN x.v ELSE ('invalid arithmetic ' || x.v::text)::")
                 .append(domain.type).append(" END FROM (SELECT ");
+        }
+        if (json_operation(op)) {
+            json_offsets.push_back(out.size());
+            return;
         }
         // SQLite ROUND returns a double even for float inputs.
         if (!pg && op == round && node.domain == aggregate_input::real32)
@@ -315,7 +327,10 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         } else if (op == predicate)
             condition(program.conditions[test++]);
         else if (op == parameter) {
-            out.parameter(prefix, ++slot);
+            if (!pg && ast::document_domain(node.domain))
+                document_parameter(out, prefix, ++slot, node.domain == aggregate_input::json_binary ?
+                                   document_storage::binary : document_storage::text);
+            else out.parameter(prefix, ++slot);
             if (pg) out.append("::").append(domain.type);
         } else {
             if (op == convert) {
@@ -327,6 +342,10 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         }
     };
     auto between = [&](const ast::scalar_node& parent, const ast::scalar_node& child) {
+        if (json_operation(parent.operation)) {
+            json_offsets.push_back(out.size());
+            return;
+        }
         if (decimal_operation(parent.operation)) return append_decimal(out, parent, pg, segment::between);
         if (ast::temporal_operation(parent.operation)) return append_temporal(out, parent, pg, segment::between);
         out.append(value_separator(parent, child, pg));
@@ -337,7 +356,9 @@ inline void append_program(builder& out, ast::scalar_view program, char prefix,
         if (ast::temporal_operation(op)) return append_temporal(out, node, pg, segment::after);
         if (external_value(op) || op == schema_value) return;
         const auto domain = postgres_domain(node.domain);
-        if (node.links.first) {
+        if (json_operation(op))
+            finish_json(out, node, pg, json_offsets, domain.type);
+        else if (node.links.first) {
             if (op == conditional) out.append(" END");
             if (op == is_null) out.append(" IS NULL");
             if (op == is_not_null) out.append(" IS NOT NULL");

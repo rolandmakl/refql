@@ -950,3 +950,11 @@ The [100,000-invoice comparison](benchmarks/m32.md) measures reads, an
 indexed range, tax calculation, exact sums and means, running balances
 and UPDATE with RETURNING. It also compares summing PostgreSQL BIGINT
 coefficients and native NUMERIC amounts.
+
+## M33 JSON and JSONB
+
+Run `./dev sqlite benchmark-json` or `./dev postgres benchmark-json`.
+The [100,000-document comparison](benchmarks/m33.md) measures whole
+documents, extraction, sums, selective scans, fixed-path indexed filters
+and updates with RETURNING. Checked SQL controls separate type validation
+from the cost of the query interface.

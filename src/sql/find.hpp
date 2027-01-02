@@ -4,6 +4,8 @@
 #include <refql/operations.hpp>
 #include "identifier.hpp"
 
+#include "document.hpp"
+
 namespace refql::sql {
 
 // Make the input the preserved side of a LEFT JOIN. The database applies
@@ -41,7 +43,9 @@ inline builder begin_bulk_find(const ast::record_statement& statement, char pref
     for (std::size_t i = 0; i < table.columns.size(); ++i) {
         if (i)
             sql.append(", ");
-        sql.append("t.").identifier(table.columns[i].name);
+        document_output(sql, prefix, table.columns[i].document, [&] { sql.append("t.").identifier(table.columns[i].name); });
+        if (prefix == '?' && table.columns[i].document != document_storage::none)
+            sql.append(" AS ").identifier(table.columns[i].name);
     }
     sql.append(" FROM wanted LEFT JOIN ");
     return sql;

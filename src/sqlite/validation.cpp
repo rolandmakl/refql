@@ -208,7 +208,8 @@ result<schema_report> execute_validate_table(connection& db, table_definition de
             return unexpected(std::move(valid.error()));
     }
 
-    if (info.ignored_checks && !definition.checks.empty())
+    if (info.ignored_checks && (!definition.checks.empty() || std::ranges::any_of(definition.columns,
+            [](auto& c) { return c.document != document_storage::none; })))
         report.issues.push_back({issue::enforcement_disabled, "", "CHECK", "ignore_check_constraints"});
     auto indexes = sql::compare_objects(db, detail::column_expressions, definition, mode, report, false);
     if (!indexes)

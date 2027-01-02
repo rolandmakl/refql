@@ -3,6 +3,7 @@
 
 #include <refql/sql/ast/tree.hpp>
 #include "builder.hpp"
+#include "json_schema.hpp"
 
 namespace refql::sql {
 
@@ -22,19 +23,29 @@ inline void append_schema_fragment(builder& out, ast::tree_view tree, bool pg, a
     // Lower each marker once. SQLite's integer overflow silently promotes
     // to REAL, so make that branch fail using a native, deterministic ABS.
     std::size_t marker = 0;
-    auto next_decimal = [&] {
+    auto next_marker = [&] {
         for (; marker < nodes.size(); ++marker) {
             auto f = std::get_if<ast::function>(&nodes[marker].value);
-            if (f && tree.text(f->name) == "decimal_checked") break;
+            if (f && (tree.text(f->name) == "decimal_checked" || document_function(tree.text(f->name)))) break;
         }
     };
-    next_decimal();
+    next_marker();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         auto& current = nodes[i];
         if (marker < nodes.size() && current.source.offset >= nodes[marker].source.offset) {
             auto range = nodes[marker].source;
             out.append(tree.source().substr(offset, range.offset - offset));
             auto f = std::get<ast::function>(nodes[marker].value);
+            if (document_function(tree.text(f.name))) {
+                auto start = out.size();
+                column(tree.node(tree.children(f.arguments).front()));
+                auto doc = out.take_suffix(start);
+                out.append(document_expression(tree, f, pg, doc));
+                offset = range.offset + range.length;
+                i = marker++;
+                next_marker();
+                continue;
+            }
             auto inner = tree.node(tree.children(f.arguments).front()).source;
             offset = inner.offset;
             auto start = out.size();
@@ -53,7 +64,7 @@ inline void append_schema_fragment(builder& out, ast::tree_view tree, bool pg, a
             }
             offset = range.offset + range.length;
             ++marker;
-            next_decimal();
+            next_marker();
             continue;
         }
         if (!std::holds_alternative<ast::column>(current.value)) continue;

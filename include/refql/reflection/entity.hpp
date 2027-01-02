@@ -2,6 +2,7 @@
 #define REFQL_ENTITY_H
 
 #include <refql/decimal.hpp>
+#include <refql/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -385,7 +386,12 @@ consteval column_metadata describe_column()
         .reference = describe_reference<Field>(),
         .integer = integer_value<typename unwrap_optional<type>::type>,
         .write = generated ? column_write::identity : formula ? column_write::generated :
-                 literal || clock ? column_write::defaulted : column_write::ordinary
+                 literal || clock ? column_write::defaulted : column_write::ordinary,
+        .document = [] {
+            using value = typename unwrap_optional<type>::type;
+            if constexpr (owning_document<value>) return value::binary ? document_storage::binary : document_storage::text;
+            else return document_storage::none;
+        }()
     };
 }
 

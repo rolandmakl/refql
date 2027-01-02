@@ -56,6 +56,25 @@ void partial_inserts(pool& workers)
     require(workers.submit([](auto& db) { return db.execute("DROP TABLE async_line"); }).get());
 }
 
+struct async_document
+{
+    [[=refql::primary_key{}]] int id;
+    refql::jsonb data;
+};
+
+void documents(pool& workers)
+{
+    require(workers.submit([](auto& db) { return refql::create_table<async_document>(db); }).get());
+    require(ra::insert(workers, async_document{1,refql::jsonb{R"({"n":42})"}}).get());
+    auto pending = [&] {
+        std::string key = "n";
+        return ra::execute(workers, refql::select<async_document>().project(
+            refql::json_value<int>(refql::field<^^async_document::data>, {key})));
+    }();
+    CHECK(require(pending.get()).front() == 42);
+    require(workers.submit([](auto& db) { return db.execute("DROP TABLE async_document"); }).get());
+}
+
 int main()
 {
 #ifdef DB_sqlite
@@ -67,6 +86,7 @@ int main()
     auto workers = require(ra::make_pool(driver::connection_factory{info}));
 #endif
     partial_inserts(workers);
+    documents(workers);
     require(workers.submit([](auto& db) { return refql::create_table<entry>(db); }).get());
     entry obj{0, "one"};
     auto op = ra::insert(workers, obj);

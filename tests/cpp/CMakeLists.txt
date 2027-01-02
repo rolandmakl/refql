@@ -24,7 +24,7 @@ foreach(standard IN LISTS hint_standards)
     add_test(NAME ${probe} COMMAND ${probe})
 endforeach()
 
-foreach(probe IN ITEMS decimal policy connection_factory connection_pool async_pool async_operation async_task async_delivery)
+foreach(probe IN ITEMS decimal json_types policy connection_factory connection_pool async_pool async_operation async_task async_delivery)
     add_executable(${probe} ${probe}.cpp)
     refql_use_cxx20(${probe})
     target_include_directories(${probe} PRIVATE ${PROJECT_SOURCE_DIR}/include)

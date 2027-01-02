@@ -24,7 +24,7 @@ template<class T>
 using scalar_type_t = typename decltype(scalar_type<T>())::type;
 
 template<class T>
-concept scalar_type_supported = decimal_value<T> || temporal<T> || numeric_type<T> || std::same_as<T, bool> || std::same_as<T, std::string>;
+concept scalar_type_supported = owning_document<T> || std::same_as<T, json_kind> || decimal_value<T> || temporal<T> || numeric_type<T> || std::same_as<T, bool> || std::same_as<T, std::string>;
 
 template<class V, class A>
 concept scalar_argument = (scalar_item<A> && std::same_as<V, scalar_type_t<A>>)
@@ -188,6 +188,7 @@ using comparison_type = std::conditional_t<scalar_item<L>, scalar_type_t<L>, sca
 
 template<class L, class R>
 concept comparable_values = (computed<std::remove_cvref_t<L>> || computed<std::remove_cvref_t<R>>)
+    && (!json_document<comparison_type<L, R>>)
     && (!count_item<std::remove_cvref_t<L>> || scalar_item<R>)
     && scalar_argument<comparison_type<L, R>, L> && scalar_argument<comparison_type<L, R>, R>;
 
@@ -265,6 +266,7 @@ template<detail::scalar_item First, class... Rest>
 
 template<detail::scalar_item First, class Second>
     requires detail::scalar_type_supported<typename First::value_type>
+          && (!detail::json_document<typename First::value_type>)
           && detail::scalar_argument<typename First::value_type, Second>
 [[nodiscard]] constexpr auto nullif(First first, Second&& second)
 {

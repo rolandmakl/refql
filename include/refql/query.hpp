@@ -2,6 +2,7 @@
 #define REFQL_QUERY_H
 
 #include <refql/query/decimal.hpp>
+#include <refql/query/json.hpp>
 #include <refql/query/prepared_select.hpp>
 #include <refql/query/mutation.hpp>
 #include <refql/query/insert.hpp>

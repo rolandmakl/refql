@@ -61,7 +61,7 @@ function(refql_benchmarks backend)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     target_link_libraries(${target} PRIVATE refql::${backend}_mapping benchmark::benchmark Threads::Threads)
 
-    foreach(workload IN ITEMS analytics analytics_compare expressions upsert ast constraints temporal decimal)
+    foreach(workload IN ITEMS analytics analytics_compare expressions upsert ast constraints temporal decimal json)
         set(target bench_${backend}_${workload})
         add_executable(${target} EXCLUDE_FROM_ALL ${workload}.cpp)
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${backend})
@@ -74,6 +74,7 @@ function(refql_benchmarks backend)
 
     target_compile_definitions(bench_${backend}_ast PRIVATE DB_${backend})
     target_compile_definitions(bench_${backend}_constraints PRIVATE DB_${backend})
+    target_compile_definitions(bench_${backend}_json PRIVATE DB_${backend})
     target_compile_definitions(bench_${backend}_decimal PRIVATE DB_${backend})
     target_compile_definitions(bench_${backend}_temporal PRIVATE DB_${backend})
 

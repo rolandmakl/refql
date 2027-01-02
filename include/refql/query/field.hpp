@@ -55,69 +55,72 @@ struct field_expression
     using member_type = [:std::meta::type_of(Member):];
     using value_type = typename detail::unwrap_optional<member_type>::type;
     static constexpr std::size_t index = detail::column_index<owner_type, Member>();
+    // SQL JSON has no portable equality or ordering. Compare a typed
+    // scalar extracted from the document instead.
+    static constexpr bool comparable = !detail::json_document<value_type>;
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator==(V&& value) const { return compare<expression_op::equal>(std::forward<V>(value)); }
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator!=(V&& value) const { return compare<expression_op::not_equal>(std::forward<V>(value)); }
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator<(V&& value) const { return compare<expression_op::less>(std::forward<V>(value)); }
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator<=(V&& value) const { return compare<expression_op::less_equal>(std::forward<V>(value)); }
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator>(V&& value) const { return compare<expression_op::greater>(std::forward<V>(value)); }
 
-    template<class V> requires detail::compatible_operand<value_type, V>
+    template<class V> requires comparable && detail::compatible_operand<value_type, V>
     constexpr auto operator>=(V&& value) const { return compare<expression_op::greater_equal>(std::forward<V>(value)); }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator==(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::equal>{};
     }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator!=(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::not_equal>{};
     }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator<(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::less>{};
     }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator<=(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::less_equal>{};
     }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator>(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::greater>{};
     }
 
     template<std::meta::info Other, class R>
-        requires std::same_as<value_type, typename field_expression<Other, R>::value_type>
+        requires comparable && std::same_as<value_type, typename field_expression<Other, R>::value_type>
     constexpr auto operator>=(field_expression<Other, R>) const
     {
         return detail::column_comparison<field_expression, field_expression<Other, R>, expression_op::greater_equal>{};
     }
 
     template<class A, class B>
-        requires detail::compatible_operand<value_type, A> && detail::compatible_operand<value_type, B>
+        requires comparable && detail::compatible_operand<value_type, A> && detail::compatible_operand<value_type, B>
     auto between(A&& low, B&& high) const
     {
         return (*this >= std::forward<A>(low)) && (*this <= std::forward<B>(high));
@@ -170,12 +173,12 @@ struct field_expression
     }
 
     template<detail::operand_range<value_type> R>
-    auto in(R&& values) const
+    auto in(R&& values) const requires comparable
     {
         return dynamic_predicate<owner_type, Role>::template membership<index>(std::forward<R>(values));
     }
 
-    template<class V = value_type> requires detail::compatible_operand<value_type, const V&>
+    template<class V = value_type> requires comparable && detail::compatible_operand<value_type, const V&>
     auto in(std::initializer_list<V> values) const
     {
         return dynamic_predicate<owner_type, Role>::template membership<index>(values);
@@ -187,12 +190,12 @@ struct field_expression
         return in(values | std::views::transform(&detail::text_array::view));
     }
 
-    constexpr auto ascending() const
+    constexpr auto ascending() const requires comparable
     {
         return detail::ordering<owner_type, Role, index, sort_direction::ascending>{};
     }
 
-    constexpr auto descending() const
+    constexpr auto descending() const requires comparable
     {
         return detail::ordering<owner_type, Role, index, sort_direction::descending>{};
     }

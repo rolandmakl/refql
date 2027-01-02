@@ -741,7 +741,33 @@ and the [equivalent SQL measurements](docs/benchmarks/m29.md).
 
 ## M33 — JSON storage, extraction and manipulation
 
-Planned. Explore checked JSON paths and updates. Distinguish missing paths, JSON null and SQL NULL.
+[Usage guide](docs/JSON.md) · [D122](docs/DECISIONS.md#d122--json-storage-and-typed-paths) · [SQL comparison](docs/benchmarks/m33.md)
+
+| Step | Scope | Status |
+|---|---|---|
+| M33a | Owning JSON and JSONB values with a UTF-8 interface in C++20. | Complete |
+| M33b | Caller-owned PMR documents and borrowed row views. | Complete |
+| M33c | Reflected document storage and optional fields. | Complete |
+| M33d | SQLite TEXT and native JSONB BLOB storage, capability and validity checks. | Complete |
+| M33e | PostgreSQL native JSON and versioned JSONB codecs. | Complete |
+| M33f | Owned paths with separate keys and array indexes. | Complete |
+| M33g | Scalar AST domains, argument validation and bound paths. | Complete |
+| M33h | Strict nullable scalar extraction and subtree selection. | Complete |
+| M33i | Kind, existence, JSON null and array length. | Complete |
+| M33j | Explicit representation changes and JSON null operands. | Complete |
+| M33k | Set, insert, replace and remove operations. | Complete |
+| M33l | Append and positional array insertion. | Complete |
+| M33m | Typed and resolved fields, runtime domain checks and projections. | Complete |
+| M33n | Predicates, relationships, CTEs, aggregates and windows. | Complete |
+| M33o | Record writes, INSERT SELECT, updates, upserts and RETURNING. | Complete |
+| M33p | Fixed-path CHECKs, generated columns, expression indexes and validation. | Complete |
+| M33q | Prepared queries, streams, async jobs and lifetime tests. | Complete |
+| M33r | Malformed documents, invalid paths, wrong kinds and NULL tests. | Complete |
+| M33s | Prepared SQL controls and column sizes on 100,000 documents. | Complete |
+| M33t | User guide, backend matrix and design decision. | Complete |
+
+Native containment, GIN configuration, table-valued expansion, JSON
+aggregation and JSON5 remain outside the portable API.
 
 ## M34 — Full-text search
 
@@ -1239,7 +1265,7 @@ Use the milestones to learn concepts, constant evaluation, ranges, `std::expecte
 | M30 — CHECK constraints, partial indexes and expression indexes | [M30a–M30q](#m30--check-constraints-partial-indexes-and-expression-indexes) complete. [SQL comparison](docs/benchmarks/m30.md). |
 | M31 — Date, time and duration expressions | [M31a–M31r](#m31--date-time-and-duration-expressions) complete. [SQL comparison](docs/benchmarks/m31.md). |
 | M32 — Exact decimals and monetary values | [M32a–M32r](#m32--exact-decimals-and-monetary-values) complete. [SQL comparison](docs/benchmarks/m32.md). |
-| M33 — JSON storage, extraction and manipulation | Planned |
+| M33 — JSON storage, extraction and manipulation | [M33a–M33t](#m33--json-storage-extraction-and-manipulation) complete. [SQL comparison](docs/benchmarks/m33.md). |
 | M34 — Full-text search | Planned |
 | M35 — Advanced window frames and ordered set operations | Planned |
 | C13 — Optional storage | Deferred |

@@ -2373,3 +2373,27 @@ and remainder, the requested rounding rule and the final BIGINT cast.
 Ordered and window queries keep rounding at the original query level.
 CTE fields have no independent relation type, so they retain the original
 input check. See the [measurements](benchmarks/m32.md#p9-postgresql-decimal-aggregates).
+
+## D122 — JSON storage and typed paths
+
+SQLite and PostgreSQL have incompatible JSONB storage formats. Use UTF-8
+at the C++ boundary for both document types. This permits portable owning,
+PMR and borrowed records without a DOM dependency. Serialization still
+costs time for binary documents. PostgreSQL uses its versioned wire value.
+SQLite uses native conversion functions, checks the physical class and
+validity at materialization, and includes validity constraints in DDL and
+explicit schema comparison. Native wrappers remain independent.
+
+A path owns typed key and index segments. Binding a segment per placeholder
+keeps user keys out of SQL and makes prepared shape comparisons distinguish
+object keys from array indexes. Scalar extraction checks the JSON kind
+before conversion. Subtree extraction preserves a JSON null, and inspection
+distinguishes absence, JSON null and an SQL NULL document. Mutations reuse
+the scalar tree, input bindings and ADL execution of ordinary updates.
+
+Schema expressions use the smaller deterministic subset of fixed paths.
+The same native lowering feeds generated columns, CHECKs, indexes and
+indexed queries. A runtime key cannot generally use that expression index.
+PostgreSQL mutations use JSONB operations, so callers retaining the
+original spelling should preserve a separate copy. See the [guide](JSON.md)
+and [measurements](benchmarks/m33.md).

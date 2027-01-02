@@ -7,6 +7,7 @@
 #include <refql/sqlite/statement.hpp>
 
 #include <refql/decimal.hpp>
+#include <refql/json.hpp>
 #include <refql/temporal.hpp>
 #include <cmath>
 #include <concepts>
@@ -184,6 +185,39 @@ struct codec<std::vector<std::byte>> : detail::builtin_reader<std::vector<std::b
     static result<std::vector<std::byte>> decode(std::span<const std::byte> bytes)
     {
         return std::vector<std::byte>(bytes.begin(), bytes.end());
+    }
+};
+
+// The SQL renderer converts SQLite JSONB at the statement boundary.
+// Raw statements use jsonb(?) on writes and json(column) on reads.
+template<refql::detail::owning_document T>
+struct codec<T>
+{
+    static constexpr auto storage = T::binary ? storage_class::blob : storage_class::text;
+    static result<void> bind(statement& stmt, int index, const T& v)
+    {
+        if (v.text().find('\0') != std::string_view::npos)
+            return codec_error("embedded NUL in JSON");
+        return stmt.bind(index, v.text());
+    }
+    static result<T> read(const row_view& row, int i)
+    {
+        return row.text(i).transform([](auto text) { return T(text); });
+    }
+    static result<T> read(const row_view& row, int i, std::pmr::memory_resource& r)
+        requires std::same_as<typename T::storage_type, std::pmr::string>
+    {
+        return row.text(i).transform([&](auto text) { return T(text, r); });
+    }
+};
+
+template<> struct codec<json_kind> : detail::builtin_reader<json_kind, storage_class::integer>
+{
+    static result<void> bind(statement& stmt, int index, json_kind v) { return stmt.bind(index, int(v)); }
+    static result<json_kind> decode(std::int64_t n)
+    {
+        if (n < 0 || n > int(json_kind::object)) return codec_error("invalid JSON kind");
+        return static_cast<json_kind>(n);
     }
 };
 

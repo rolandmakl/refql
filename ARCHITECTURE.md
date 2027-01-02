@@ -135,6 +135,14 @@ the prepared shape. Both drivers retain the existing ADL operation boundary.
 SQLite and host arithmetic share the C++20 kernel. PostgreSQL uses native
 integer and numeric operations. See [D120](docs/DECISIONS.md#d120--fixed-point-decimals-and-currency-tags).
 
+[M33](docs/JSON.md) records the document representation in column
+metadata. Scalar programs contain one child per path segment, preserving
+the difference between a text key and an integer index. Reflection freezes
+schema paths as literal leaves, while ordinary queries bind each segment.
+SQLite converts JSONB at the SQL boundary and PostgreSQL uses its native
+wire format. Both decoders expose UTF-8 through the existing ADL hooks.
+See [D122](docs/DECISIONS.md#d122--json-storage-and-typed-paths).
+
 M18 resolves [composite constraints](docs/COMPOSITE_KEYS.md) into ordered
 groups. Each primary component is immutable through updates. The group
 establishes uniqueness. The C++26 layer owns typed key values and maps

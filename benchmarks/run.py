@@ -153,7 +153,7 @@ if __name__ == "__main__":
                 command("cmake", "--build", tree, "--parallel", "3", "--target", target + "_memory")
                 command(tree / "benchmarks" / (target + "_memory"), "--allocations",
                         "--benchmark_out_format=json", f"--benchmark_out={tree / 'defaults_memory.json'}")
-    elif action in ("benchmark-temporal", "benchmark-decimal"):
+    elif action in ("benchmark-temporal", "benchmark-decimal", "benchmark-json"):
         name = action.removeprefix("benchmark-")
         target = f"bench_{backend}_{name}"
         command("cmake", "--build", tree, "--parallel", "3", "--target", target)
